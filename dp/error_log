@@ -1,0 +1,21 @@
+[27-Apr-2026 07:46:11 America/Fortaleza] PHP Warning:  Undefined array key "competencias_tecnicas" in /home2/mari5494/public_html/dp/rh_gestao_cargos.php on line 64
+[27-Apr-2026 07:46:11 America/Fortaleza] PHP Warning:  Undefined array key "os_necessarias" in /home2/mari5494/public_html/dp/rh_gestao_cargos.php on line 65
+[29-Apr-2026 09:18:56 America/Fortaleza] PHP Warning:  Undefined array key "setor" in /home2/mari5494/public_html/dp/gestao_dp.php on line 33
+[29-Apr-2026 13:33:05 America/Fortaleza] PHP Warning:  Undefined array key "turno" in /home2/mari5494/public_html/dp/gestao_dp.php on line 34
+[29-Apr-2026 13:33:05 America/Fortaleza] PHP Fatal error:  Uncaught mysqli_sql_exception: Data truncated for column 'turno' at row 1 in /home2/mari5494/public_html/dp/gestao_dp.php:51
+Stack trace:
+#0 /home2/mari5494/public_html/dp/gestao_dp.php(51): mysqli->query('UPDATE usuarios...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/dp/gestao_dp.php on line 51
+[29-Apr-2026 13:33:09 America/Fortaleza] PHP Warning:  Undefined array key "turno" in /home2/mari5494/public_html/dp/gestao_dp.php on line 34
+[29-Apr-2026 13:33:09 America/Fortaleza] PHP Fatal error:  Uncaught mysqli_sql_exception: Data truncated for column 'turno' at row 1 in /home2/mari5494/public_html/dp/gestao_dp.php:51
+Stack trace:
+#0 /home2/mari5494/public_html/dp/gestao_dp.php(51): mysqli->query('UPDATE usuarios...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/dp/gestao_dp.php on line 51
+[29-Apr-2026 13:33:40 America/Fortaleza] PHP Warning:  Undefined array key "turno" in /home2/mari5494/public_html/dp/gestao_dp.php on line 34
+[29-Apr-2026 13:33:40 America/Fortaleza] PHP Fatal error:  Uncaught mysqli_sql_exception: Data truncated for column 'turno' at row 1 in /home2/mari5494/public_html/dp/gestao_dp.php:51
+Stack trace:
+#0 /home2/mari5494/public_html/dp/gestao_dp.php(51): mysqli->query('UPDATE usuarios...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/dp/gestao_dp.php on line 51

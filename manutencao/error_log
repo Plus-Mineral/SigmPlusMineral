@@ -1,0 +1,231 @@
+[26-Mar-2026 21:56:19 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 21:56:34 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 21:56:55 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 21:58:15 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Data truncated for column 'status' at row 1 in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/atualizar_status_os.php:14
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/atualizar_status_os.php(14): mysqli->query('UPDATE manutenc...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/atualizar_status_os.php on line 14
+[26-Mar-2026 22:02:03 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:02:09 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:02:13 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:03:48 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:04:46 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 22:04:49 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 22:04:54 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 22:04:58 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 22:07:38 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:08:31 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:10:09 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:11:59 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:12:03 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:12:27 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:21:47 America/Sao_Paulo] PHP Warning:  Undefined array key "servico_executar" in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 183
+[26-Mar-2026 22:21:47 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 193
+[26-Mar-2026 22:21:47 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 386
+[26-Mar-2026 22:22:16 America/Sao_Paulo] PHP Warning:  Undefined array key "servico_executar" in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 183
+[26-Mar-2026 22:22:16 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 193
+[26-Mar-2026 22:22:16 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 386
+[26-Mar-2026 22:22:19 America/Sao_Paulo] PHP Warning:  Undefined array key "servico_executar" in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 183
+[26-Mar-2026 22:22:19 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 193
+[26-Mar-2026 22:22:19 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 386
+[26-Mar-2026 22:22:24 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 193
+[26-Mar-2026 22:22:24 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 386
+[26-Mar-2026 22:22:28 America/Sao_Paulo] PHP Warning:  Undefined array key "servico_executar" in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 183
+[26-Mar-2026 22:22:28 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 193
+[26-Mar-2026 22:22:28 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 386
+[26-Mar-2026 22:22:54 America/Sao_Paulo] PHP Warning:  Undefined array key "servico_executar" in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 183
+[26-Mar-2026 22:22:54 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 193
+[26-Mar-2026 22:22:54 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 386
+[26-Mar-2026 22:32:33 America/Sao_Paulo] PHP Warning:  Undefined array key "servico_executar" in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 183
+[26-Mar-2026 22:32:33 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 193
+[26-Mar-2026 22:32:33 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 386
+[26-Mar-2026 22:35:24 America/Fortaleza] PHP Parse error:  syntax error, unexpected token "endwhile", expecting end of file in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 212
+[26-Mar-2026 22:35:37 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 382
+[26-Mar-2026 22:36:23 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 389
+[26-Mar-2026 22:38:20 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 390
+[26-Mar-2026 23:17:53 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'u.nome' in 'field list' in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php:231
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php(231): mysqli->query('SELECT u.nome F...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 231
+[26-Mar-2026 23:18:17 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'u.nome' in 'field list' in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php:231
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php(231): mysqli->query('SELECT u.nome F...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 231
+[27-Mar-2026 08:45:28 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 279
+[27-Mar-2026 08:45:28 America/Sao_Paulo] PHP Warning:  Undefined variable $st in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 280
+[27-Mar-2026 08:45:28 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 279
+[27-Mar-2026 08:45:28 America/Sao_Paulo] PHP Warning:  Undefined variable $st in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 280
+[27-Mar-2026 08:45:43 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 279
+[27-Mar-2026 08:45:43 America/Sao_Paulo] PHP Warning:  Undefined variable $st in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 280
+[27-Mar-2026 08:45:43 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 279
+[27-Mar-2026 08:45:43 America/Sao_Paulo] PHP Warning:  Undefined variable $st in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 280
+[27-Mar-2026 08:47:27 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 279
+[27-Mar-2026 08:47:27 America/Sao_Paulo] PHP Warning:  Undefined variable $st in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 280
+[27-Mar-2026 08:47:27 America/Sao_Paulo] PHP Warning:  Undefined variable $badge in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 279
+[27-Mar-2026 08:47:27 America/Sao_Paulo] PHP Warning:  Undefined variable $st in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 280
+[27-Mar-2026 09:00:10 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'p.preco_unitario' in 'field list' in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php:249
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php(249): mysqli->query('SELECT m.quanti...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 249
+[27-Mar-2026 10:12:11 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'p.preco_unitario' in 'field list' in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php:243
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php(243): mysqli->query('SELECT m.quanti...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 243
+[27-Mar-2026 10:13:50 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'p.preco_unitario' in 'field list' in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php:249
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php(249): mysqli->query('SELECT m.quanti...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 249
+[27-Mar-2026 10:13:54 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'p.preco_unitario' in 'field list' in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php:249
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php(249): mysqli->query('SELECT m.quanti...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/manutencao/gerenciar_os.php on line 249
+[16-Apr-2026 08:31:16 America/Fortaleza] PHP Warning:  require_once(../config.php): Failed to open stream: No such file or directory in /home2/mari5494/public_html/manutencao/solicitar_servico.php on line 3
+[16-Apr-2026 08:31:16 America/Fortaleza] PHP Fatal error:  Uncaught Error: Failed opening required '../config.php' (include_path='.:/opt/cpanel/ea-php83/root/usr/share/pear') in /home2/mari5494/public_html/manutencao/solicitar_servico.php:3
+Stack trace:
+#0 {main}
+  thrown in /home2/mari5494/public_html/manutencao/solicitar_servico.php on line 3
+[21-Apr-2026 09:49:23 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os_planos_ia' doesn't exist in /home2/mari5494/public_html/manutencao/verificar_plano.php:9
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/verificar_plano.php(9): mysqli->prepare('SELECT html_pla...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/verificar_plano.php on line 9
+[21-Apr-2026 09:49:26 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os_planos_ia' doesn't exist in /home2/mari5494/public_html/manutencao/verificar_plano.php:9
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/verificar_plano.php(9): mysqli->prepare('SELECT html_pla...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/verificar_plano.php on line 9
+[21-Apr-2026 09:58:40 America/Sao_Paulo] PHP Warning:  Undefined variable $os_id in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 37
+[21-Apr-2026 09:58:40 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '' at line 13 in /home2/mari5494/public_html/manutencao/gerenciar_os.php:39
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/gerenciar_os.php(39): mysqli->query('SELECT \r\n      ...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 39
+[21-Apr-2026 10:00:27 America/Sao_Paulo] PHP Warning:  Undefined variable $os_id in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 37
+[21-Apr-2026 11:01:46 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os_planos_ia' doesn't exist in /home2/mari5494/public_html/manutencao/verificar_plano.php:9
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/verificar_plano.php(9): mysqli->prepare('SELECT html_pla...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/verificar_plano.php on line 9
+[21-Apr-2026 11:01:59 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os_planos_ia' doesn't exist in /home2/mari5494/public_html/manutencao/verificar_plano.php:9
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/verificar_plano.php(9): mysqli->prepare('SELECT html_pla...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/verificar_plano.php on line 9
+[21-Apr-2026 12:22:48 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os_planos_ia' doesn't exist in /home2/mari5494/public_html/manutencao/verificar_plano.php:9
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/verificar_plano.php(9): mysqli->prepare('SELECT html_pla...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/verificar_plano.php on line 9
+[21-Apr-2026 12:25:18 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os_planos_ia' doesn't exist in /home2/mari5494/public_html/manutencao/verificar_plano.php:9
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/verificar_plano.php(9): mysqli->prepare('SELECT html_pla...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/verificar_plano.php on line 9
+[21-Apr-2026 18:49:48 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Incorrect datetime value: '2026' for column 'data_conclusao' at row 1 in /home2/mari5494/public_html/manutencao/salvar_plano.php:37
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_plano.php(37): mysqli_stmt->execute()
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_plano.php on line 37
+[21-Apr-2026 18:52:32 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Incorrect datetime value: '2026' for column 'data_conclusao' at row 1 in /home2/mari5494/public_html/manutencao/salvar_plano.php:37
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_plano.php(37): mysqli_stmt->execute()
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_plano.php on line 37
+[21-Apr-2026 18:52:38 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Incorrect datetime value: '2026' for column 'data_conclusao' at row 1 in /home2/mari5494/public_html/manutencao/salvar_plano.php:37
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_plano.php(37): mysqli_stmt->execute()
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_plano.php on line 37
+[22-Apr-2026 14:42:24 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 140
+[22-Apr-2026 14:42:24 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 141
+[22-Apr-2026 14:42:24 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 142
+[22-Apr-2026 14:42:24 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 142
+[22-Apr-2026 14:42:24 America/Sao_Paulo] PHP Warning:  Trying to access array offset on null in /home2/mari5494/public_html/manutencao/gerenciar_os.php on line 142
+[22-Apr-2026 15:19:42 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os' doesn't exist in /home2/mari5494/public_html/manutencao/visualizar_os.php:13
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/visualizar_os.php(13): mysqli->query('SELECT * FROM m...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 13
+[22-Apr-2026 15:20:05 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_sistema_mineracao.manutencao_os' doesn't exist in /home2/mari5494/public_html/manutencao/visualizar_os.php:17
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/visualizar_os.php(17): mysqli->query('SELECT * FROM m...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 17
+[22-Apr-2026 15:21:11 America/Sao_Paulo] PHP Warning:  Undefined array key "numero_controle" in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 88
+[22-Apr-2026 22:01:07 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 181
+[22-Apr-2026 22:01:07 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:01:11 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 181
+[22-Apr-2026 22:01:11 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:02:58 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 181
+[22-Apr-2026 22:02:58 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:03:28 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 184
+[22-Apr-2026 22:03:28 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 196
+[22-Apr-2026 22:03:48 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 185
+[22-Apr-2026 22:03:48 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 197
+[22-Apr-2026 22:05:00 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:05:00 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 205
+[22-Apr-2026 22:05:03 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:05:03 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 205
+[22-Apr-2026 22:05:05 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:05:05 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 205
+[22-Apr-2026 22:05:06 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:05:06 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 205
+[22-Apr-2026 22:05:07 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 193
+[22-Apr-2026 22:05:07 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 205
+[22-Apr-2026 22:06:11 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 187
+[22-Apr-2026 22:06:11 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 199
+[22-Apr-2026 22:13:21 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 201
+[22-Apr-2026 22:13:21 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 213
+[22-Apr-2026 22:13:22 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 201
+[22-Apr-2026 22:13:22 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 213
+[22-Apr-2026 22:14:36 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 234
+[22-Apr-2026 22:14:36 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 246
+[22-Apr-2026 22:16:38 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 256
+[22-Apr-2026 22:16:38 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 268
+[22-Apr-2026 22:17:47 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 256
+[22-Apr-2026 22:17:47 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 268
+[22-Apr-2026 22:17:49 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 256
+[22-Apr-2026 22:17:49 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 268
+[22-Apr-2026 22:18:17 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 256
+[22-Apr-2026 22:18:17 America/Sao_Paulo] PHP Warning:  Undefined variable $id in /home2/mari5494/public_html/manutencao/executar_os.php on line 268
+[23-Apr-2026 08:52:37 America/Sao_Paulo] PHP Fatal error:  Uncaught ArgumentCountError: The number of elements in the type definition string must match the number of bind variables in /home2/mari5494/public_html/manutencao/salvar_os.php:56
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_os.php(56): mysqli_stmt->bind_param('issssssssssss', '1', 'Marcos Victor', '2026-04-23T08:4...', 'TCM', 'Corretiva', 'Mec\xC3\xA2nica', '- Elaborar proj...', 'M\xC3\xA9dia', '2026-04-24T12:0...', '1 dia 3h', 'PTA', '')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_os.php on line 56
+[23-Apr-2026 08:52:50 America/Sao_Paulo] PHP Fatal error:  Uncaught ArgumentCountError: The number of elements in the type definition string must match the number of bind variables in /home2/mari5494/public_html/manutencao/salvar_os.php:56
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_os.php(56): mysqli_stmt->bind_param('issssssssssss', '1', 'Marcos Victor', '2026-04-23T08:4...', 'TCM', 'Corretiva', 'Mec\xC3\xA2nica', '- Elaborar proj...', 'M\xC3\xA9dia', '2026-04-24T12:0...', '1 dia 3h', 'PTA', '')
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_os.php on line 56
+[23-Apr-2026 08:53:24 America/Sao_Paulo] PHP Fatal error:  Uncaught ArgumentCountError: The number of elements in the type definition string must match the number of bind variables in /home2/mari5494/public_html/manutencao/salvar_os.php:56
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_os.php(56): mysqli_stmt->bind_param('issssssssssss', '1', 'Marcos Victor', '2026-04-23T08:4...', 'TCM', 'Corretiva', 'Mec\xC3\xA2nica', '- Elaborar proj...', 'M\xC3\xA9dia', '2026-04-24T12:0...', '1 dia 3h', 'PTA', NULL)
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_os.php on line 56
+[23-Apr-2026 08:54:01 America/Sao_Paulo] PHP Fatal error:  Uncaught ArgumentCountError: The number of elements in the type definition string must match the number of bind variables in /home2/mari5494/public_html/manutencao/salvar_os.php:56
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_os.php(56): mysqli_stmt->bind_param('issssssssssss', '1', 'Marcos Victor', '2026-04-23T08:5...', 'TCM', 'Corretiva', 'Mec\xC3\xA2nica', '- Elaborar proj...', 'M\xC3\xA9dia', '2026-04-24T15:0...', '1 dia 6h', '', NULL)
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_os.php on line 56
+[23-Apr-2026 10:02:21 America/Sao_Paulo] PHP Fatal error:  Uncaught ArgumentCountError: The number of elements in the type definition string must match the number of bind variables in /home2/mari5494/public_html/manutencao/salvar_os.php:59
+Stack trace:
+#0 /home2/mari5494/public_html/manutencao/salvar_os.php(59): mysqli_stmt->bind_param('issssssssssss', '1', 'Marcos Victor', '2026-04-23T10:0...', 'TCM', 'Corretiva', 'Mec\xC3\xA2nica', '- Elaborar proj...', 'M\xC3\xA9dia', '2026-04-24T15:0...', '1 dia 5h', 'PTA', NULL)
+#1 {main}
+  thrown in /home2/mari5494/public_html/manutencao/salvar_os.php on line 59
+[23-Apr-2026 10:40:53 America/Sao_Paulo] PHP Warning:  Undefined variable $acumulado_horas in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 40
+[23-Apr-2026 10:40:53 America/Sao_Paulo] PHP Warning:  Undefined variable $acumulado_horas in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 41
+[23-Apr-2026 10:41:34 America/Sao_Paulo] PHP Warning:  Undefined variable $progresso in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 51
+[23-Apr-2026 10:41:34 America/Sao_Paulo] PHP Warning:  Undefined variable $progresso in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 51
+[23-Apr-2026 10:41:34 America/Sao_Paulo] PHP Warning:  Undefined variable $progresso in /home2/mari5494/public_html/manutencao/visualizar_os.php on line 51
+[23-Apr-2026 19:26:45 America/Fortaleza] PHP Parse error:  syntax error, unexpected token "endforeach", expecting "elseif" or "else" or "endif" in /home2/mari5494/public_html/manutencao/executar_os.php on line 297
+[23-Apr-2026 19:26:59 America/Fortaleza] PHP Parse error:  syntax error, unexpected token "endforeach", expecting "elseif" or "else" or "endif" in /home2/mari5494/public_html/manutencao/executar_os.php on line 297
+[23-Apr-2026 19:29:58 America/Fortaleza] PHP Parse error:  syntax error, unexpected token "endforeach", expecting "elseif" or "else" or "endif" in /home2/mari5494/public_html/manutencao/executar_os.php on line 297
+[23-Apr-2026 19:30:13 America/Fortaleza] PHP Parse error:  syntax error, unexpected token "endforeach", expecting "elseif" or "else" or "endif" in /home2/mari5494/public_html/manutencao/executar_os.php on line 297

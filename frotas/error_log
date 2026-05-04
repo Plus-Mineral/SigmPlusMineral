@@ -1,0 +1,61 @@
+[04-Apr-2026 09:48:00 America/Fortaleza] PHP Warning:  require_once(auth.php): Failed to open stream: No such file or directory in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php on line 2
+[04-Apr-2026 09:48:00 America/Fortaleza] PHP Fatal error:  Uncaught Error: Failed opening required 'auth.php' (include_path='.:/opt/cpanel/ea-php83/root/usr/share/pear') in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php:2
+Stack trace:
+#0 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php on line 2
+[04-Apr-2026 09:58:56 America/Sao_Paulo] PHP Warning:  Undefined array key "km_inicio" in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/salvar_checklist.php on line 26
+[04-Apr-2026 10:06:54 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_teste.vistorias_frota' doesn't exist in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php:67
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php(67): mysqli->query('\r\n    SELECT f....')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php on line 67
+[04-Apr-2026 10:07:02 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_teste.vistorias_frota' doesn't exist in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php:67
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php(67): mysqli->query('\r\n    SELECT f....')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php on line 67
+[04-Apr-2026 10:07:33 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_teste.vistorias_frota' doesn't exist in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php:67
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php(67): mysqli->query('\r\n    SELECT f....')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php on line 67
+[04-Apr-2026 10:08:15 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Table 'mari5494_teste.vistorias_frota' doesn't exist in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php:68
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php(68): mysqli->query('\r\n    SELECT f....')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/frota.php on line 68
+[04-Apr-2026 10:16:03 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'tipo_operacao' in 'where clause' in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/checklist_veiculo.php:22
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/frotas/checklist_veiculo.php(22): mysqli->query('SELECT * FROM v...')
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/checklist_veiculo.php on line 22
+[04-Apr-2026 10:18:17 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Data truncated for column 'tipo_operacao' at row 1 in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/salvar_checklist.php:54
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/frotas/salvar_checklist.php(54): mysqli_stmt->execute()
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/salvar_checklist.php on line 54
+[04-Apr-2026 11:34:22 America/Sao_Paulo] PHP Fatal error:  Uncaught mysqli_sql_exception: Data truncated for column 'tipo_operacao' at row 1 in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/salvar_checklist.php:54
+Stack trace:
+#0 /home2/mari5494/teste.sigmplusmineral.com.br/frotas/salvar_checklist.php(54): mysqli_stmt->execute()
+#1 {main}
+  thrown in /home2/mari5494/teste.sigmplusmineral.com.br/frotas/salvar_checklist.php on line 54
+[30-Apr-2026 10:01:25 America/Fortaleza] PHP Fatal error:  Uncaught mysqli_sql_exception: Unknown column 'tipo_operacao' in 'where clause' in /home2/mari5494/public_html/frotas/checklist_veiculo.php:22
+Stack trace:
+#0 /home2/mari5494/public_html/frotas/checklist_veiculo.php(22): mysqli->query('SELECT * FROM v...')
+#1 {main}
+  thrown in /home2/mari5494/public_html/frotas/checklist_veiculo.php on line 22
+[30-Apr-2026 10:33:02 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:33:02 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:33:02 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:33:02 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:33:17 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:33:17 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:33:17 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:33:17 America/Fortaleza] PHP Warning:  Undefined variable $cargo_user in /home2/mari5494/public_html/frotas/frota.php on line 277
+[30-Apr-2026 10:40:09 America/Fortaleza] PHP Parse error:  Unclosed '{' on line 51 in /home2/mari5494/public_html/frotas/frota.php on line 313
+[30-Apr-2026 10:40:11 America/Fortaleza] PHP Parse error:  Unclosed '{' on line 51 in /home2/mari5494/public_html/frotas/frota.php on line 313
+[30-Apr-2026 10:40:13 America/Fortaleza] PHP Parse error:  Unclosed '{' on line 51 in /home2/mari5494/public_html/frotas/frota.php on line 313
+[30-Apr-2026 10:40:13 America/Fortaleza] PHP Parse error:  Unclosed '{' on line 51 in /home2/mari5494/public_html/frotas/frota.php on line 313
+[30-Apr-2026 10:40:14 America/Fortaleza] PHP Parse error:  Unclosed '{' on line 51 in /home2/mari5494/public_html/frotas/frota.php on line 313
+[30-Apr-2026 10:40:27 America/Fortaleza] PHP Parse error:  Unclosed '{' on line 51 in /home2/mari5494/public_html/frotas/frota.php on line 313
+[30-Apr-2026 10:40:41 America/Fortaleza] PHP Parse error:  Unclosed '{' on line 51 in /home2/mari5494/public_html/frotas/frota.php on line 313

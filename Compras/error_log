@@ -1,0 +1,5 @@
+[15-Mar-2026 15:53:20 America/Fortaleza] PHP Warning:  require_once(auth.php): Failed to open stream: No such file or directory in /home2/mari5494/public_html/Compras/facilities.php on line 2
+[15-Mar-2026 15:53:20 America/Fortaleza] PHP Fatal error:  Uncaught Error: Failed opening required 'auth.php' (include_path='.:/opt/cpanel/ea-php83/root/usr/share/pear') in /home2/mari5494/public_html/Compras/facilities.php:2
+Stack trace:
+#0 {main}
+  thrown in /home2/mari5494/public_html/Compras/facilities.php on line 2
