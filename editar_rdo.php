@@ -86,6 +86,7 @@ $res_midias = $conn->query("SELECT * FROM rdo_fotos WHERE rdo_id = $id");
 
         <div class="card-body p-4 p-md-5">
             <form action="atualizar_rdo.php" method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="id" value="<?= $id ?>">
                 
                 <div class="row g-3 mb-4">

@@ -11,30 +11,42 @@ $mensagem = "";
 
 // 1. PROCESSAR ATUALIZAÇÃO
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    
-    // Processar Metas de Volume (dia, semana, mes)
-    if (isset($_POST['metas_vol'])) {
-        foreach ($_POST['metas_vol'] as $tipo => $valor) {
-            // INSERT ... ON DUPLICATE KEY garante que se o tipo existir, ele atualiza o valor_m3
-            $stmt = $conn->prepare("INSERT INTO metas_producao (tipo, valor_m3) VALUES (?, ?) 
-                                  ON DUPLICATE KEY UPDATE valor_m3 = VALUES(valor_m3)");
-            $stmt->bind_param("sd", $tipo, $valor);
-            $stmt->execute();
-        }
-    }
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $mensagem = "Requisição inválida. Atualize a página e tente novamente.";
+    } else {
+        // Processar Metas de Volume (dia, semana, mes)
+        if (isset($_POST['metas_vol']) && is_array($_POST['metas_vol'])) {
+            foreach ($_POST['metas_vol'] as $tipo => $valor) {
+                $tipo = sanitizeInput($tipo);
+                $valor = floatval($valor);
 
-    // Processar Preços por m³ (high, std, low)
-    if (isset($_POST['precos'])) {
-        foreach ($_POST['precos'] as $tipo => $valor) {
-            // Aqui atualizamos a coluna preco_m3 para os tipos de qualidade
-            $stmt = $conn->prepare("INSERT INTO metas_producao (tipo, preco_m3) VALUES (?, ?) 
-                                  ON DUPLICATE KEY UPDATE preco_m3 = VALUES(preco_m3)");
-            $stmt->bind_param("sd", $tipo, $valor);
-            $stmt->execute();
+                // CORREÇÃO: O VALUES() deve referenciar o nome da coluna correto (valor_m3)
+                $stmt = $conn->prepare("INSERT INTO metas_producao (tipo, valor_m3) VALUES (?, ?) 
+                                      ON DUPLICATE KEY UPDATE valor_m3 = VALUES(valor_m3)");
+                $stmt->bind_param("sd", $tipo, $valor);
+                $stmt->execute();
+            }
         }
+
+        // Processar Preços por m³ (high, std, low)
+        if (isset($_POST['precos']) && is_array($_POST['precos'])) {
+            foreach ($_POST['precos'] as $tipo => $valor) {
+                $tipo = sanitizeInput($tipo);
+                $valor = floatval($valor);
+
+                // CORREÇÃO: Para evitar o erro de "default value", 
+                // primeiro verificamos se o registro existe ou usamos um INSERT que contemple valor_m3.
+                // A melhor abordagem aqui, já que são configurações fixas, é o UPDATE direto ou 
+                // garantir que valor_m3 receba 0 caso seja um insert novo.
+                $stmt = $conn->prepare("INSERT INTO metas_producao (tipo, preco_m3, valor_m3) VALUES (?, ?, 0) 
+                                      ON DUPLICATE KEY UPDATE preco_m3 = VALUES(preco_m3)");
+                $stmt->bind_param("sd", $tipo, $valor);
+                $stmt->execute();
+            }
+        }
+        
+        $mensagem = "Configurações sincronizadas com o banco de dados!";
     }
-    
-    $mensagem = "Configurações sincronizadas com o banco de dados!";
 }
 
 // 2. BUSCAR DADOS ATUAIS
@@ -81,6 +93,7 @@ while($row = $metas_db->fetch_assoc()) {
 
             <div class="card card-meta p-4">
                 <form method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                     <div class="mb-4">
                         <h6 class="fw-bold text-primary mb-3"><i class="bi bi-graph-up-arrow me-2"></i>Metas de Produção (m³)</h6>
                         <div class="row g-3">

@@ -23,8 +23,13 @@ function deveBaterPonto($funcao, $acesso_gerencial, $acesso_administrativo) {
 
 // Função auxiliar para calcular horas com a regra de 1h de intervalo pré-assinalado
 function calcularResumoMensal($user_id, $mes, $conn) {
-    $sql = "SELECT * FROM registro_ponto WHERE usuario_id = $user_id AND data_registro LIKE '$mes%'";
-    $result = $conn->query($sql);
+    $mes = preg_replace('/[^0-9\-]/', '', $mes);
+    $mes_pattern = $mes . '%';
+    $sql = "SELECT * FROM registro_ponto WHERE usuario_id = ? AND data_registro LIKE ?";
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param('is', $user_id, $mes_pattern);
+    $stmt->execute();
+    $result = $stmt->get_result();
     
     $total_horas = 0;
     $total_extras = 0;

@@ -9,38 +9,45 @@ require_once(__DIR__ . '/../config.php');
 //    exit();
 //}
 
-// Lógica de Reset de Senha
-if (isset($_POST['resetar_senha'])) {
-    $id = $_POST['id'];
-    // Senha padrão: 123456
-    $nova_senha = password_hash('123456', PASSWORD_DEFAULT);
-    
-    // Além de resetar a senha, limpamos a pergunta/resposta secreta 
-    // para forçar o usuário a configurar novamente por segurança.
-    $sql = "UPDATE usuarios SET senha=?, pergunta_secreta=NULL, resposta_secreta=NULL WHERE id=?";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("si", $nova_senha, $id);
-    
-    if ($stmt->execute()) {
-        $sucesso = "Senha do usuário resetada para: 123456";
-    }
-}
+// Lógica de processamento de formulário
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Requisição inválida. Atualize a página e tente novamente.";
+    } else {
+        // Lógica de Reset de Senha
+        if (isset($_POST['resetar_senha'])) {
+            $id = filter_var($_POST['id'], FILTER_VALIDATE_INT);
+            if ($id && $id > 0) {
+                $nova_senha = password_hash('123456', PASSWORD_DEFAULT);
+                $sql = "UPDATE usuarios SET senha=?, pergunta_secreta=NULL, resposta_secreta=NULL WHERE id=?";
+                $stmt = $conn->prepare($sql);
+                $stmt->bind_param("si", $nova_senha, $id);
+                if ($stmt->execute()) {
+                    $sucesso = "Senha do usuário resetada para: 123456";
+                }
+            }
+        }
 
-// Lógica de Atualização de Dados (Nome, Cargo, Status)
-if (isset($_POST['atualizar'])) {
-    $id = $_POST['id'];
-    $nome = $_POST['nome'];
-    $funcao = $_POST['funcao'];
-    $status = $_POST['status'];
-    $data_adm = $_POST['data_adm'];
-    $data_dem = !empty($_POST['data_dem']) ? $_POST['data_dem'] : null;
+        // Lógica de Atualização de Dados (Nome, Cargo, Status)
+        if (isset($_POST['atualizar'])) {
+            $id = filter_var($_POST['id'], FILTER_VALIDATE_INT);
+            $nome = sanitizeInput($_POST['nome'] ?? '');
+            $funcao = sanitizeInput($_POST['funcao'] ?? '');
+            $status = sanitizeInput($_POST['status'] ?? 'Ativo');
+            $data_adm = sanitizeInput($_POST['data_adm'] ?? '');
+            $data_dem = !empty($_POST['data_dem']) ? sanitizeInput($_POST['data_dem']) : null;
 
-    $sql = "UPDATE usuarios SET nome_completo=?, funcao=?, status_conta=?, data_contratacao=?, data_desligamento=? WHERE id=?";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("sssssi", $nome, $funcao, $status, $data_adm, $data_dem, $id);
-    
-    if ($stmt->execute()) {
-        $sucesso = "Dados atualizados com sucesso!";
+            if ($id && $id > 0 && !empty($nome) && !empty($funcao) && !empty($status)) {
+                $sql = "UPDATE usuarios SET nome_completo=?, funcao=?, status_conta=?, data_contratacao=?, data_desligamento=? WHERE id=?";
+                $stmt = $conn->prepare($sql);
+                $stmt->bind_param("sssssi", $nome, $funcao, $status, $data_adm, $data_dem, $id);
+                if ($stmt->execute()) {
+                    $sucesso = "Dados atualizados com sucesso!";
+                }
+            } else {
+                $erro = "Dados inválidos. Verifique os campos obrigatórios.";
+            }
+        }
     }
 }
 
@@ -81,6 +88,7 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC");
                         <?php while($u = $usuarios->fetch_assoc()): ?>
                         <tr>
                             <form method="POST">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                                 <input type="hidden" name="id" value="<?= $u['id'] ?>">
                                 <td class="small fw-bold text-muted">#<?= $u['id'] ?> | <?= $u['matricula'] ?></td>
                                 <td><input type="text" name="nome" class="form-control form-control-sm" value="<?= $u['nome_completo'] ?>"></td>

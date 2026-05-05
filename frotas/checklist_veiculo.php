@@ -4,22 +4,24 @@ require_once('../auth.php');
 require_once(__DIR__ . '/../../config.php');
 
 $veiculo_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
-$tipo_checklist = isset($_GET['tipo']) ? $_GET['tipo'] : 'inspecao'; 
+$tipo_checklist = sanitizeInput($_GET['tipo'] ?? 'inspecao');
+$allowed_checklists = ['inspecao', 'saida', 'baixa'];
+$tipo_checklist = in_array($tipo_checklist, $allowed_checklists, true) ? $tipo_checklist : 'inspecao';
 $veiculo = null;
 $dados_saida = null;
 $respostas_anteriores = [];
 
 if ($veiculo_id > 0) {
-    // 1. Busca dados do veículo
-    $res = $conn->query("SELECT * FROM frota_alugada WHERE id = $veiculo_id");
-    $veiculo = $res->fetch_assoc();
+    $stmt_veiculo = $conn->prepare("SELECT * FROM frota_alugada WHERE id = ?");
+    $stmt_veiculo->bind_param('i', $veiculo_id);
+    $stmt_veiculo->execute();
+    $veiculo = $stmt_veiculo->get_result()->fetch_assoc();
 
-    // 2. LÓGICA NOVA: Se for BAIXA, busca o último checklist de SAÍDA para comparação
-    if ($tipo_checklist == 'baixa' && $veiculo) {
-        $sql_saida = "SELECT * FROM vistorias_veiculos 
-                      WHERE veiculo_id = $veiculo_id AND tipo_operacao = 'saida' 
-                      ORDER BY data_hora DESC LIMIT 1";
-        $res_saida = $conn->query($sql_saida);
+    if ($tipo_checklist === 'baixa' && $veiculo) {
+        $stmt_saida = $conn->prepare("SELECT * FROM vistorias_veiculos WHERE veiculo_id = ? AND tipo_operacao = 'saida' ORDER BY data_hora DESC LIMIT 1");
+        $stmt_saida->bind_param('i', $veiculo_id);
+        $stmt_saida->execute();
+        $res_saida = $stmt_saida->get_result();
         if ($res_saida && $res_saida->num_rows > 0) {
             $dados_saida = $res_saida->fetch_assoc();
             // Decodifica as respostas JSON armazenadas na saída
@@ -45,7 +47,7 @@ $cor_header = ($tipo_checklist == 'baixa') ? 'bg-danger' : 'bg-plus';
     <meta charset="UTF-8">
     <meta name="theme-color" content="#073532">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <title>Checklist <?= $titulo_acao ?> - <?= $veiculo['prefixo'] ?></title>
+    <title>Checklist <?= htmlspecialchars($titulo_acao, ENT_QUOTES, 'UTF-8') ?> - <?= htmlspecialchars($veiculo['prefixo'], ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
@@ -76,8 +78,9 @@ $cor_header = ($tipo_checklist == 'baixa') ? 'bg-danger' : 'bg-plus';
 
         <div class="card-body p-3 p-md-4">
             <form action="salvar_checklist.php" id="full-checklist" method="POST" enctype="multipart/form-data">
-                <input type="hidden" name="veiculo_id" value="<?= $veiculo['id'] ?>">
-                <input type="hidden" name="tipo_operacao" value="<?= $tipo_checklist ?>">
+<input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                        <input type="hidden" name="veiculo_id" value="<?= htmlspecialchars($veiculo['id'], ENT_QUOTES, 'UTF-8') ?>">
+                        <input type="hidden" name="tipo_operacao" value="<?= htmlspecialchars($tipo_checklist, ENT_QUOTES, 'UTF-8') ?>">
                 
                 <div class="row g-3 mb-4 bg-light p-3 rounded-3 border">
                     <div class="col-md-6">

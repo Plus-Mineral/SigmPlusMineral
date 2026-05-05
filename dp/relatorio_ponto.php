@@ -2,11 +2,23 @@
 require_once('auth.php');
 require_once(__DIR__ . '/../../config.php');
 
-$user_id = (int)$_GET['id'];
-$mes_ref = $_GET['mes'];
+$user_id = filter_var($_GET['id'] ?? 0, FILTER_VALIDATE_INT);
+$mes_ref = sanitizeInput($_GET['mes'] ?? '');
+
+// Validação básica
+if (!$user_id || empty($mes_ref)) {
+    die('Parâmetros inválidos.');
+}
 
 // Dados do Funcionário
-$user = $conn->query("SELECT * FROM usuarios WHERE id = $user_id")->fetch_assoc();
+$stmt = $conn->prepare("SELECT * FROM usuarios WHERE id = ?");
+$stmt->bind_param("i", $user_id);
+$stmt->execute();
+$user = $stmt->get_result()->fetch_assoc();
+
+if (!$user) {
+    die('Usuário não encontrado.');
+}
 
 // Dias do mês
 $qtd_dias = cal_days_in_month(CAL_GREGORIAN, date('m', strtotime($mes_ref)), date('Y', strtotime($mes_ref)));
@@ -120,7 +132,10 @@ $qtd_dias = cal_days_in_month(CAL_GREGORIAN, date('m', strtotime($mes_ref)), dat
                 $data_loop = $mes_ref . "-" . str_pad($d, 2, '0', STR_PAD_LEFT);
                 $dia_semana = date('N', strtotime($data_loop)); // 1 (seg) a 7 (dom)
                 
-                $p = $conn->query("SELECT * FROM registro_ponto WHERE usuario_id = $user_id AND data_registro = '$data_loop'")->fetch_assoc();
+                $stmt_p = $conn->prepare("SELECT * FROM registro_ponto WHERE usuario_id = ? AND data_registro = ?");
+                $stmt_p->bind_param("is", $user_id, $data_loop);
+                $stmt_p->execute();
+                $p = $stmt_p->get_result()->fetch_assoc();
                 
                 $h_sistema = 0;
                 if($p && $p['entrada_1'] && $p['saida_2']) {

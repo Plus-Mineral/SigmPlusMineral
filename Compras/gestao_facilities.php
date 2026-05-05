@@ -10,6 +10,11 @@ if (!$is_master && !$is_gerente && !$is_admin) {
 
 // LÓGICA DE APROVAÇÃO / REPROVAÇÃO
 if (isset($_POST['acao_oc'])) {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
+    
     $id_oc = (int)$_POST['id_oc'];
     $decisao = $_POST['decisao']; // 'Aprovado' ou 'Reprovado'
     $aprovador = $_SESSION['nome_completo'];
@@ -95,6 +100,7 @@ $ocs_pendentes = $conn->query($sql);
                 </div>
                 <div class="card-footer bg-white d-flex justify-content-end gap-2 py-3">
                     <form method="POST">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                         <input type="hidden" name="id_oc" value="<?= $oc['id'] ?>">
                         <button type="submit" name="acao_oc" value="Reprovado" class="btn btn-outline-danger fw-bold shadow-sm">
                             <i class="bi bi-x-lg me-1"></i> Reprovar

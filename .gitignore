@@ -1,0 +1,56 @@
+# ============================================
+# SIGM - Git Ignore
+# Proteção de dados sensíveis
+# ============================================
+
+# Variáveis de ambiente com credenciais
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs/
+*.log
+error_log
+
+# Uploads e arquivos temporários
+uploads/
+uploads_rdo/
+temp/
+tmp/
+
+# Backup de banco de dados
+*.sql
+backup_*.sql
+backups/
+
+# Cache
+.cache/
+*.cache
+node_modules/
+vendor/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Arquivos de sistema
+Thumbs.db
+.folder
+desktop.ini
+
+# Assinaturas (dados sensíveis)
+assinaturas/
+
+# Fotos de usuários (se contiverem dados sensíveis)
+# Se não quiser versioná-las, descomente:
+# frotas/uploads/
+# uploads/checklists/
+
+# Configurações locais
+config.local.php
+database.local.php

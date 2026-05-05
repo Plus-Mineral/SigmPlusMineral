@@ -2,15 +2,20 @@
 require_once(__DIR__ . '/../config.php');
 
 if (isset($_GET['matricula'])) {
-    $matricula = $conn->real_escape_string($_GET['matricula']);
-    
-    // Ajustado para buscar na coluna 'nome_completo'
-    $res = $conn->query("SELECT nome_completo FROM usuarios WHERE matricula = '$matricula' LIMIT 1");
-    
-    if ($row = $res->fetch_assoc()) {
-        echo trim($row['nome_completo']);
-    } else {
-        echo "Colaborador não encontrado";
+    $matricula = sanitizeInput($_GET['matricula']);
+
+    try {
+        $stmt = executeQuery($conn, 'SELECT nome_completo FROM usuarios WHERE matricula = ? LIMIT 1', 's', $matricula);
+        $result = $stmt->get_result();
+
+        if ($row = $result->fetch_assoc()) {
+            echo htmlspecialchars(trim($row['nome_completo']), ENT_QUOTES, 'UTF-8');
+        } else {
+            echo 'Colaborador não encontrado';
+        }
+    } catch (Exception $e) {
+        error_log('get_colaborador error: ' . $e->getMessage());
+        echo 'Erro ao buscar colaborador';
     }
 }
 ?>

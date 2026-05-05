@@ -6,10 +6,13 @@ require_once(__DIR__ . '/../config.php'); // Garante que a conexão e a validaç
 $mensagem = "";
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nova_licenca'])) {
-    $nova_chave = trim($_POST['nova_licenca']);
-    
-    // Chama a função ofuscada que está no config.php
-    $teste = _sigm_core_init($nova_chave);
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $mensagem = "<div class='alert alert-danger'>❌ Requisição inválida. Atualize a página e tente novamente.</div>";
+    } else {
+        $nova_chave = sanitizeInput(trim($_POST['nova_licenca']));
+        
+        // Chama a função ofuscada que está no config.php
+        $teste = _sigm_core_init($nova_chave);
     
     if ($teste === true) {
         // 1. Verifica se já existe algum registro na tabela
@@ -35,13 +38,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nova_licenca'])) {
             $mensagem = "<div class='alert alert-danger'>❌ Erro na preparação do SQL: " . $conn->error . "</div>";
         }
     } else {
-        $mensagem = "<div class='alert alert-danger'>❌ Esta chave é inválida para este domínio ou está expirada. Erro: <b>$teste</b></div>";
+        $mensagem = "<div class='alert alert-danger'>❌ Esta chave é inválida para este domínio ou está expirada. Erro: <b>" . htmlspecialchars($teste, ENT_QUOTES, 'UTF-8') . "</b></div>";
+    }
     }
 }
 
 // Busca a licença atual para exibir no campo
 $res = $conn->query("SELECT chave_licenca FROM configuracoes_sistema LIMIT 1");
 $licenca_no_banco = ($res && $res->num_rows > 0) ? $res->fetch_assoc()['chave_licenca'] : "";
+$csrfToken = generateCsrfToken();
 ?>
 
 <!DOCTYPE html>
@@ -69,13 +74,14 @@ $licenca_no_banco = ($res && $res->num_rows > 0) ? $res->fetch_assoc()['chave_li
                 <div class="mb-4">
                     <label class="form-label fw-bold text-muted small uppercase">Licença Ativa no Sistema</label>
                     <div class="token-display">
-                        <?= $licenca_no_banco ?: "Nenhuma licença encontrada." ?>
+                        <?= htmlspecialchars($licenca_no_banco, ENT_QUOTES, 'UTF-8') ?: "Nenhuma licença encontrada." ?>
                     </div>
                 </div>
 
                 <hr>
 
                 <form method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <div class="mb-3">
                         <label class="form-label fw-bold">Inserir Nova Chave de Licença</label>
                         <textarea name="nova_licenca" class="form-control" rows="4" placeholder="Cole aqui o código gerado pelo seu Gerador Offline..." required></textarea>

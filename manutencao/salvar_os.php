@@ -9,6 +9,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     die("Acesso negado.");
 }
 
+if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+    http_response_code(400);
+    exit('Requisição inválida. Atualize a página e tente novamente.');
+}
+
 // 1. RECEBIMENTO DOS CAMPOS
 $id_ss                = $_POST['id_ss'] ?? null;
 $tecnico_abertura     = $_POST['tecnico_abertura'] ?? '';

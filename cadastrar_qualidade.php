@@ -5,33 +5,37 @@ require_once(__DIR__ . '/../config.php');
 
 $mensagem = "";
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $data = $_POST['data_amostra'];
-    $hora = $_POST['hora_amostra'];
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $mensagem = "Requisição inválida. Atualize a página e tente novamente.";
+    } else {
+        $data = sanitizeInput($_POST['data_amostra']);
+        $hora = sanitizeInput($_POST['hora_amostra']);
 
-    // FUNÇÃO PARA LIMPAR E CONVERTER: Transforma "61,12" em 61.12
-    function limparValor($valor) {
-        $valor = str_replace(',', '.', $valor); // Troca vírgula por ponto
-        return (float)filter_var($valor, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
-    }
+        // FUNÇÃO PARA LIMPAR E CONVERTER: Transforma "61,12" em 61.12
+        function limparValor($valor) {
+            $valor = str_replace(',', '.', $valor); // Troca vírgula por ponto
+            return (float)filter_var($valor, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
+        }
 
-    $fe  = limparValor($_POST['concentrado_fe']);
-    $si  = limparValor($_POST['concentrado_si']);
-    $ali = limparValor($_POST['alimentacao_fe']);
-    $rej = limparValor($_POST['rejeito_fe']);
+        $fe  = limparValor($_POST['concentrado_fe']);
+        $si  = limparValor($_POST['concentrado_si']);
+        $ali = limparValor($_POST['alimentacao_fe']);
+        $rej = limparValor($_POST['rejeito_fe']);
 
-    // SQL de Inserção
-    $sql = "INSERT INTO qualidade (data_amostra, hora_amostra, concentrado_fe, concentrado_si, alimentacao_fe, rejeito_fe) 
-            VALUES (?, ?, ?, ?, ?, ?)";
-    
-    $stmt = $conn->prepare($sql);
-    
-    // "ssdddd" -> strings para data/hora e doubles para os teores
-    $stmt->bind_param("ssdddd", $data, $hora, $fe, $si, $ali, $rej);
+        // SQL de Inserção
+        $sql = "INSERT INTO qualidade (data_amostra, hora_amostra, concentrado_fe, concentrado_si, alimentacao_fe, rejeito_fe) 
+                VALUES (?, ?, ?, ?, ?, ?)";
+        
+        $stmt = $conn->prepare($sql);
+        
+        // "ssdddd" -> strings para data/hora e doubles para os teores
+        $stmt->bind_param("ssdddd", $data, $hora, $fe, $si, $ali, $rej);
 
     if ($stmt->execute()) {
         $mensagem = "<div class='alert alert-success shadow-sm'>Análise registrada com sucesso! (Teor: $fe%)</div>";
     } else {
         $mensagem = "<div class='alert alert-danger shadow-sm'>Erro ao salvar: " . $conn->error . "</div>";
+    }
     }
 }
 ?>
@@ -78,6 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         </div>
         <div class="card-body p-4">
             <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <div class="row g-3 mb-4">
                     <div class="col-6">
                         <label class="form-label">Data da Amostra</label>

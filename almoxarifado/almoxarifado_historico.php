@@ -2,33 +2,43 @@
 require_once('../auth.php');
 require_once(__DIR__ . '/../../config.php');
 
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
 // --- LÓGICA DE EXCLUSÃO ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_excluir'])) {
-    $id_mov = (int)$_POST['id_movimentacao'];
-    
-    $res_busca = $conn->query("SELECT m.*, e.id as estoque_id FROM almoxarifado_movimentacao m 
-                                JOIN almoxarifado_estoque e ON m.produto_id = e.produto_id 
-                                AND m.tamanho = e.tamanho AND m.codigo_ca = e.codigo_ca 
-                                WHERE m.id = $id_mov");
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
+
+    $id_mov = (int)($_POST['id_movimentacao'] ?? 0);
+
+    $stmt_busca = $conn->prepare("SELECT m.*, e.id as estoque_id FROM almoxarifado_movimentacao m 
+                                  JOIN almoxarifado_estoque e ON m.produto_id = e.produto_id 
+                                  AND m.tamanho = e.tamanho AND m.codigo_ca = e.codigo_ca 
+                                  WHERE m.id = ?");
+    $stmt_busca->bind_param('i', $id_mov);
+    $stmt_busca->execute();
+    $res_busca = $stmt_busca->get_result();
     $dados = $res_busca->fetch_assoc();
 
     if ($dados) {
         $qtd = (int)$dados['quantidade'];
         $tipo = $dados['tipo'];
-        $estoque_id = $dados['estoque_id'];
+        $estoque_id = (int)$dados['estoque_id'];
 
-        // Estorno no estoque
-        if ($tipo == 'Saida') {
-            $conn->query("UPDATE almoxarifado_estoque SET quantidade = quantidade + $qtd WHERE id = $estoque_id");
+        if ($tipo === 'Saida') {
+            $stmt_update = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
+            $stmt_update->bind_param('ii', $qtd, $estoque_id);
         } else {
-            $conn->query("UPDATE almoxarifado_estoque SET quantidade = quantidade - $qtd WHERE id = $estoque_id");
+            $stmt_update = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ?");
+            $stmt_update->bind_param('ii', $qtd, $estoque_id);
         }
-        
-        $conn->query("DELETE FROM almoxarifado_movimentacao WHERE id = $id_mov");
+
+        $stmt_update->execute();
+
+        $stmt_delete = $conn->prepare("DELETE FROM almoxarifado_movimentacao WHERE id = ?");
+        $stmt_delete->bind_param('i', $id_mov);
+        $stmt_delete->execute();
+
         header("Location: " . $_SERVER['PHP_SELF'] . "?" . $_SERVER['QUERY_STRING']);
         exit;
     }
@@ -36,45 +46,119 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_excluir'])) {
 
 // --- LÓGICA DE ATUALIZAÇÃO (EDIÇÃO) ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_editar'])) {
-    $id_mov = (int)$_POST['id_movimentacao'];
-    $nova_qtd = (int)$_POST['quantidade'];
-    $nova_obs = $_POST['observacao'];
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
 
-    $res_antigo = $conn->query("SELECT m.*, e.id as estoque_id FROM almoxarifado_movimentacao m 
-                                JOIN almoxarifado_estoque e ON m.produto_id = e.produto_id 
-                                AND m.tamanho = e.tamanho AND m.codigo_ca = e.codigo_ca 
-                                WHERE m.id = $id_mov");
+    $id_mov = (int)($_POST['id_movimentacao'] ?? 0);
+    $nova_qtd = (int)($_POST['quantidade'] ?? 0);
+    $nova_obs = sanitizeInput($_POST['observacao'] ?? '');
+
+    $stmt_antigo = $conn->prepare("SELECT m.*, e.id as estoque_id FROM almoxarifado_movimentacao m 
+                                  JOIN almoxarifado_estoque e ON m.produto_id = e.produto_id 
+                                  AND m.tamanho = e.tamanho AND m.codigo_ca = e.codigo_ca 
+                                  WHERE m.id = ?");
+    $stmt_antigo->bind_param('i', $id_mov);
+    $stmt_antigo->execute();
+    $res_antigo = $stmt_antigo->get_result();
     $dados_antigos = $res_antigo->fetch_assoc();
 
     if ($dados_antigos) {
         $qtd_antiga = (int)$dados_antigos['quantidade'];
         $tipo = $dados_antigos['tipo'];
-        $estoque_id = $dados_antigos['estoque_id'];
+        $estoque_id = (int)$dados_antigos['estoque_id'];
         $diferenca = $nova_qtd - $qtd_antiga;
 
         $stmt_up = $conn->prepare("UPDATE almoxarifado_movimentacao SET quantidade = ?, observacao = ? WHERE id = ?");
-        $stmt_up->bind_param("isi", $nova_qtd, $nova_obs, $id_mov);
-        
+        $stmt_up->bind_param('isi', $nova_qtd, $nova_obs, $id_mov);
+
         if ($stmt_up->execute()) {
-            if ($tipo == 'Saida') {
-                $conn->query("UPDATE almoxarifado_estoque SET quantidade = quantidade - ($diferenca) WHERE id = $estoque_id");
+            if ($tipo === 'Saida') {
+                $stmt_stock = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ?");
             } else {
-                $conn->query("UPDATE almoxarifado_estoque SET quantidade = quantidade + ($diferenca) WHERE id = $estoque_id");
+                $stmt_stock = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
             }
+            $stmt_stock->bind_param('ii', $diferenca, $estoque_id);
+            $stmt_stock->execute();
             $sucesso_edit = true;
         }
     }
 }
 
 // --- FILTROS E BUSCA ---
-$data_inicio  = $_GET['data_inicio'] ?? date('Y-m-01');
-$data_fim     = $_GET['data_fim'] ?? date('Y-m-d');
-$matricula    = $_GET['matricula'] ?? '';
-$material     = $_GET['material'] ?? '';
-$colaborador  = $_GET['colaborador'] ?? ''; // Novo campo de busca por nome
-$tipo_filtro  = $_GET['tipo'] ?? '';
-$setor_filtro = $_GET['setor'] ?? ''; // Novo filtro de setor
-$status_filtro = $_GET['status_conta'] ?? '';
+$data_inicio  = validateDate($_GET['data_inicio'] ?? '') ?: date('Y-m-01');
+$data_fim     = validateDate($_GET['data_fim'] ?? '') ?: date('Y-m-d');
+$matricula    = sanitizeInput($_GET['matricula'] ?? '');
+$material     = sanitizeInput($_GET['material'] ?? '');
+$colaborador  = sanitizeInput($_GET['colaborador'] ?? '');
+$tipo_filtro  = sanitizeInput($_GET['tipo'] ?? '');
+$setor_filtro = sanitizeInput($_GET['setor'] ?? '');
+$status_filtro = sanitizeInput($_GET['status_conta'] ?? '');
+
+$allowedTipos = ['Entrada', 'Saida', 'Devolucao'];
+$allowedSetores = ['Almoxarifado', 'Segurança do Trabalho', 'Ferramentas'];
+$allowedStatus = ['Ativo', 'Inativo'];
+
+$whereClauses = ["DATE(m.data_movimento) BETWEEN ? AND ?"];
+$params = 'ss';
+$values = [$data_inicio, $data_fim];
+
+if ($matricula !== '') {
+    $whereClauses[] = 'm.usuario_matricula LIKE ?';
+    $params .= 's';
+    $values[] = "%$matricula%";
+}
+
+if ($material !== '') {
+    $whereClauses[] = 'p.nome LIKE ?';
+    $params .= 's';
+    $values[] = "%$material%";
+}
+
+if ($colaborador !== '') {
+    $whereClauses[] = 'u.nome_completo LIKE ?';
+    $params .= 's';
+    $values[] = "%$colaborador%";
+}
+
+if (in_array($tipo_filtro, $allowedTipos, true)) {
+    $whereClauses[] = 'm.tipo = ?';
+    $params .= 's';
+    $values[] = $tipo_filtro;
+}
+
+if (in_array($setor_filtro, $allowedSetores, true)) {
+    $whereClauses[] = 'p.local_setor = ?';
+    $params .= 's';
+    $values[] = $setor_filtro;
+}
+
+if (in_array($status_filtro, $allowedStatus, true)) {
+    $whereClauses[] = 'u.status_conta = ?';
+    $params .= 's';
+    $values[] = $status_filtro;
+}
+
+$where = 'WHERE ' . implode(' AND ', $whereClauses);
+
+$sql = "SELECT m.*, 
+               p.nome as produto_nome, 
+               p.local_setor, 
+               u.status_conta, 
+               u.nome_completo as colaborador_nome 
+        FROM almoxarifado_movimentacao m 
+        JOIN almoxarifado_produtos p ON m.produto_id = p.id 
+        LEFT JOIN usuarios u ON (m.usuario_matricula COLLATE utf8mb4_unicode_ci = u.matricula COLLATE utf8mb4_unicode_ci) 
+        $where 
+        ORDER BY m.data_movimento DESC";
+
+$stmt = $conn->prepare($sql);
+if ($params !== '') {
+    $stmt->bind_param($params, ...$values);
+}
+$stmt->execute();
+$res = $stmt->get_result();
 
 // Base da query com o JOIN para trazer o nome do colaborador
 $where = "WHERE DATE(m.data_movimento) BETWEEN '$data_inicio' AND '$data_fim'";
@@ -187,7 +271,7 @@ $res = $conn->query($sql);
 
                 <div class="col-md-1">
                     <label class="form-label small fw-bold text-secondary">Matrícula</label>
-                    <input type="text" name="matricula" class="form-control form-control-sm" placeholder="ID" value="<?= $matricula ?>">
+                    <input type="text" name="matricula" class="form-control form-control-sm" placeholder="ID" value="<?= htmlspecialchars($matricula, ENT_QUOTES, 'UTF-8') ?>">
                 </div>
 
                 <div class="col-md-2">
@@ -286,6 +370,7 @@ $res = $conn->query($sql);
             </div>
             <div class="modal-body">
                 <input type="hidden" name="id_movimentacao" id="edit_id">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
                 
                 <div class="mb-3">
                     <label class="form-label">Produto</label>
@@ -327,8 +412,8 @@ $res = $conn->query($sql);
 <div class="modal fade" id="modalDevolucao" tabindex="-1">
     <div class="modal-dialog">
         <form action="almoxarifado_movimentar.php" method="POST" class="modal-content border-0">
-            <input type="hidden" name="redirect_url" value="<?= htmlspecialchars($_SERVER['PHP_SELF'] . '?' . $_SERVER['QUERY_STRING']) ?>">
-            <input type="hidden" name="tipo" value="Devolucao">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="redirect_url" value="<?= htmlspecialchars($_SERVER['PHP_SELF'] . '?' . $_SERVER['QUERY_STRING'], ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="produto_id" id="dev_prod_id">
             <input type="hidden" name="id_origem" id="dev_id_origem"> 
             

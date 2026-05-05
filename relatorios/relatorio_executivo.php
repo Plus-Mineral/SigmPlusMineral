@@ -100,15 +100,17 @@ function calcularVolumesCronologicos($conn, $data, $turno, $m3_hora_base, $h_tot
 $query = "SELECT p.*, u.nome_completo AS operador FROM producao_mineracao p 
           LEFT JOIN usuarios u ON p.operador_id = u.id 
           WHERE p.data_registro BETWEEN ? AND ?";
-if ($turno_selecionado) $query .= " AND p.turno = '$turno_selecionado'";
+if ($turno_selecionado) {
+    $query .= " AND p.turno = ?";
+}
 $query .= " ORDER BY p.data_registro DESC, p.turno ASC";
 
 $stmt = $conn->prepare($query);
-$stmt->bind_param("ss", $data_inicio, $data_fim);
-$stmt->execute();
-$result = $stmt->get_result();
-
-$rows = [];
+if ($turno_selecionado) {
+    $stmt->bind_param("sss", $data_inicio, $data_fim, $turno_selecionado);
+} else {
+    $stmt->bind_param("ss", $data_inicio, $data_fim);
+}
 $stats_turno = ['A'=>['high'=>0,'std'=>0,'low'=>0], 'B'=>['high'=>0,'std'=>0,'low'=>0], 'C'=>['high'=>0,'std'=>0,'low'=>0], 'D'=>['high'=>0,'std'=>0,'low'=>0]];
 $total_geral = ['high'=>0,'std'=>0,'low'=>0];
 

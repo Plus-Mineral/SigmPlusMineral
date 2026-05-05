@@ -22,14 +22,18 @@ if (isset($_GET['acao']) && $_GET['acao'] == 'status_variacao') {
 }
 
 // --- SUA LÓGICA EXISTENTE DE CADASTRO E EDIÇÃO ---
-if (isset($_POST['acao']) && ($_POST['acao'] == 'editar_produto' || $_POST['acao'] == 'cadastrar_produto')) {
-    
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && ($_POST['acao'] == 'editar_produto' || $_POST['acao'] == 'cadastrar_produto')) {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        header("Location: almoxarifado_dashboard.php?erro=csrf");
+        exit;
+    }
+
     // 1. Captura e Sanitização
     $id         = isset($_POST['produto_id']) ? (int)$_POST['produto_id'] : 0;
-    $nome       = trim($_POST['nome']);
-    $codigo     = !empty($_POST['codigo_produto']) ? trim($_POST['codigo_produto']) : null;
-    $minimo     = (int)$_POST['estoque_minimo'];
-    $patrimonio = !empty($_POST['codigo_patrimonio']) ? trim($_POST['codigo_patrimonio']) : 'N/A';
+    $nome       = sanitizeInput($_POST['nome'] ?? '');
+    $codigo     = !empty($_POST['codigo_produto']) ? sanitizeInput($_POST['codigo_produto']) : null;
+    $minimo     = filter_var($_POST['estoque_minimo'] ?? 0, FILTER_VALIDATE_INT) ?: 0;
+    $patrimonio = !empty($_POST['codigo_patrimonio']) ? sanitizeInput($_POST['codigo_patrimonio']) : 'N/A';
     
     // Checkbox de limpeza (Nova Lógica)
     $limpar_existentes = isset($_POST['limpar_grade']) && $_POST['limpar_grade'] == '1';

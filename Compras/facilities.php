@@ -7,6 +7,14 @@ checkPageAccess($acesso_administrativo);
 
 $msg_feedback = "";
 
+// Validação CSRF para todas as operações POST
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
+}
+
 // A) PROCESSAR NOVA ORDEM DE COMPRA (OC) MULTI-ITENS
 if (isset($_POST['gerar_oc_multi'])) {
     $solicitante = $_SESSION['usuario'] ?? $_SESSION['nome'] ?? 'Usuário Sem Nome';
@@ -112,6 +120,7 @@ if (isset($_FILES['xml_nfe']) && $_FILES['xml_nfe']['error'] == 0) {
                         <div class="col-md-5 border-end">
                             <h6>1. Importar XML</h6>
                             <form method="POST" enctype="multipart/form-data" class="bg-white p-3 border rounded">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                                 <input type="file" name="xml_nfe" class="form-control mb-2" accept=".xml" required>
                                 <button type="submit" class="btn btn-primary w-100">Extrair Dados</button>
                             </form>
@@ -119,6 +128,7 @@ if (isset($_FILES['xml_nfe']) && $_FILES['xml_nfe']['error'] == 0) {
                         <div class="col-md-7">
                             <h6>2. Conferência</h6>
                             <form action="salvar_nfe.php" method="POST" class="bg-white p-3 border rounded">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                                 <label class="small fw-bold">Fornecedor</label>
                                 <input type="text" class="form-control mb-2 bg-light" value="<?= $dados_nfe['emitente'] ?? '' ?>" readonly>
                                 <label class="small fw-bold">Vincular à OC</label>
@@ -203,6 +213,7 @@ if (isset($_FILES['xml_nfe']) && $_FILES['xml_nfe']['error'] == 0) {
 <div class="modal fade" id="modalNovaOC" tabindex="-1">
     <div class="modal-dialog modal-xl">
         <form method="POST" class="modal-content">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <div class="modal-header bg-plus text-white">
                 <h5 class="modal-title">Nova Solicitação</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>

@@ -34,6 +34,11 @@ if (!$dados) die("Registro não encontrado.");
 
 // 3. PROCESSAR ATUALIZAÇÃO
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
+    
     $entrada = $_POST['entrada_m3'];
     $conc = $_POST['concentrado_m3'];
     $rej = $_POST['rejeito_global_m3'];
@@ -82,6 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         <div class="card-body p-4">
             <?= $msg ?>
             <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <div class="row g-3">
                     <div class="col-md-4">
                         <label class="form-label">Entrada (m³/h)</label>

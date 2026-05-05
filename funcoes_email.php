@@ -10,12 +10,12 @@ function enviarComprovanteEPI($dados_epi, $dados_usuario) {
     try {
         // Configurações do Servidor (Exemplo Gmail/Outlook)
         $mail->isSMTP();
-        $mail->Host       = 'smtp.seuservidor.com.br';
+        $mail->Host       = getenv('MAIL_HOST') ?: 'smtp.seuservidor.com.br';
         $mail->SMTPAuth   = true;
-        $mail->Username   = 'sistema@plusmineral.com.br';
-        $mail->Password   = 'sua_senha_secreta';
-        $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-        $mail->Port       = 587;
+        $mail->Username   = getenv('MAIL_USER') ?: 'sistema@plusmineral.com.br';
+        $mail->Password   = getenv('MAIL_PASSWORD') ?: 'sua_senha_secreta';
+        $mail->SMTPSecure = getenv('MAIL_SECURE') === 'ssl' ? PHPMailer::ENCRYPTION_SMTPS : PHPMailer::ENCRYPTION_STARTTLS;
+        $mail->Port       = (int)(getenv('MAIL_PORT') ?: 587);
 
         // Destinatários
         $mail->setFrom('sistema@plusmineral.com.br', 'Sistema Plus Mineral');

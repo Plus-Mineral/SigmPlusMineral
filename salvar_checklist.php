@@ -21,6 +21,10 @@ function prepararFoto($campoBase) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['finalizar_checklist'])) {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
     
     $veiculo_id   = (int)$_POST['veiculo_id'];
     $km_inicio    = (int)$_POST['km_inicio'];

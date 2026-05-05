@@ -270,6 +270,7 @@ $res_monitor = $conn->query($sql_monitor);
         <hr>
         
         <form action="salvar_os.php" method="POST">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="id_ss" id="id_ss_input">
             
             <div class="row g-3 mb-3">

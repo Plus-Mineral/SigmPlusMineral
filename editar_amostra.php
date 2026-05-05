@@ -19,15 +19,19 @@ if (!$amostra) {
 // 2. PROCESSA A ATUALIZAÇÃO
 $mensagem = "";
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $data_amostra = $_POST['data_amostra'];
-    $hora_amostra = $_POST['hora_amostra'];
-    $concentrado_fe = $_POST['concentrado_fe'];
-    $concentrado_si = $_POST['concentrado_si'];
-    $alimentacao_fe = $_POST['alimentacao_fe'];
-    $rejeito_fe = $_POST['rejeito_fe'];
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $mensagem = "Requisição inválida. Atualize a página e tente novamente.";
+    } else {
+        $data_amostra = sanitizeInput($_POST['data_amostra']);
+        $hora_amostra = sanitizeInput($_POST['hora_amostra']);
+        $concentrado_fe = filter_var($_POST['concentrado_fe'], FILTER_VALIDATE_FLOAT);
+        $concentrado_si = filter_var($_POST['concentrado_si'], FILTER_VALIDATE_FLOAT);
+        $alimentacao_fe = filter_var($_POST['alimentacao_fe'], FILTER_VALIDATE_FLOAT);
+        $rejeito_fe = filter_var($_POST['rejeito_fe'], FILTER_VALIDATE_FLOAT);
 
-    $sql_update = "UPDATE qualidade SET 
-                    data_amostra = ?, 
+        if ($concentrado_fe !== false && $concentrado_si !== false && $alimentacao_fe !== false && $rejeito_fe !== false) {
+            $sql_update = "UPDATE qualidade SET 
+                            data_amostra = ?,
                     hora_amostra = ?, 
                     concentrado_fe = ?, 
                     concentrado_si = ?, 
@@ -43,6 +47,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         exit;
     } else {
         $mensagem = "<div class='alert alert-danger'>Erro ao atualizar: " . $conn->error . "</div>";
+    }
+        } else {
+            $mensagem = "<div class='alert alert-danger'>Dados inválidos. Verifique os valores numéricos.</div>";
+        }
     }
 }
 ?>
@@ -81,6 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 </div>
                 <div class="card-body p-4">
                     <form method="POST">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label">Data da Amostra</label>

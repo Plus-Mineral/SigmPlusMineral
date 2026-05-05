@@ -11,6 +11,11 @@ $funcionario = $conn->query("SELECT * FROM usuarios WHERE id = $user_id")->fetch
 
 // Lógica para Salvar Alterações
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_ponto'])) {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
+    
     foreach ($_POST['ponto'] as $data => $campos) {
         $e1 = !empty($campos['e1']) ? "'".$campos['e1']."'" : "NULL";
         $s1 = !empty($campos['s1']) ? "'".$campos['s1']."'" : "NULL";
@@ -76,6 +81,7 @@ $quantidade_dias = cal_days_in_month(CAL_GREGORIAN, date('m', strtotime($mes_ref
     <?php endif; ?>
 
     <form method="POST">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <div class="card border-0 shadow-sm overflow-hidden" style="border-radius: 15px;">
             <table class="table table-hover align-middle mb-0 table-ponto">
                 <thead class="table-dark">

@@ -26,7 +26,7 @@ $nome_exibicao = $_SESSION['nome_completo'] ?? $_SESSION['usuario_nome'] ?? $_SE
     <meta charset="UTF-8">
     <meta name="theme-color" content="#073532">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <title>Checklist - <?= $veiculo['prefixo'] ?></title>
+    <title>Checklist - <?= htmlspecialchars($veiculo['prefixo'], ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
@@ -49,25 +49,26 @@ $nome_exibicao = $_SESSION['nome_completo'] ?? $_SESSION['usuario_nome'] ?? $_SE
     <div class="card shadow-sm border-0 rounded-4 overflow-hidden">
         <div class="card-header bg-plus p-3 text-center">
             <h6 class="mb-1 opacity-75">SISTEMA PLUS MINERAL</h6>
-            <h5 class="mb-0 fw-bold">INSPEÇÃO VEICULAR OBRIGATÓRIA - <?= $veiculo['prefixo'] ?></h5>
+            <h5 class="mb-0 fw-bold">INSPEÇÃO VEICULAR OBRIGATÓRIA - <?= htmlspecialchars($veiculo['prefixo'], ENT_QUOTES, 'UTF-8') ?></h5>
         </div>
 
         <div class="card-body p-3 p-md-4">
             <form action="salvar_checklist.php" id="full-checklist" method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="veiculo_id" value="<?= $veiculo['id'] ?>">
                 
                 <div class="row g-3 mb-4 bg-light p-3 rounded-3 border">
                     <div class="col-md-6">
                     <label class="small fw-bold text-muted">CONDUTOR/INSPETOR:</label>
-                    <input type="text" class="form-control bg-white" value="<?= $nome_exibicao ?>" readonly>
+                    <input type="text" class="form-control bg-white" value="<?= htmlspecialchars($nome_exibicao, ENT_QUOTES, 'UTF-8') ?>" readonly>
                 </div>
                     <div class="col-6 col-md-3">
                         <label class="small fw-bold text-muted">PLACA:</label>
-                        <input type="text" class="form-control bg-white" value="<?= $veiculo['placa'] ?>" readonly>
+                        <input type="text" class="form-control bg-white" value="<?= htmlspecialchars($veiculo['placa'], ENT_QUOTES, 'UTF-8') ?>" readonly>
                     </div>
                     <div class="col-6 col-md-3">
                         <label class="small fw-bold text-danger">KM ATUAL:</label>
-                        <input type="number" name="km_inicio" class="form-control border-danger fw-bold" value="<?= $veiculo['km_atual'] ?>" required>
+                        <input type="number" name="km_inicio" class="form-control border-danger fw-bold" value="<?= htmlspecialchars($veiculo['km_atual'], ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                 </div>
 

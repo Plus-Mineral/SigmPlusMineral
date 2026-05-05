@@ -4,33 +4,19 @@
  * Reorganizado para máxima proteção sem alterar as chaves das arrays.
  */
 
-if (session_status() === PHP_SESSION_NONE) {
-    // Configurações de Cookie de Sessão para maior segurança (Apenas via HTTP e impede JS)
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path' => '/',
-        'domain' => $_SERVER['HTTP_HOST'],
-        'secure' => true,     // Ativar se usar HTTPS
-        'httponly' => true,   // Impede que scripts JS acessem o ID da sessão
-        'samesite' => 'Lax'
-    ]);
-    session_start();
-}
-// Captura o IP real, mesmo atrás de proxies ou balanceadores de carga
-function get_user_ip() {
-    if (!empty($_SERVER['HTTP_CLIENT_IP'])) {
-        $ip = $_SERVER['HTTP_CLIENT_IP'];
-    } elseif (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        // Pega o primeiro IP da lista (caso haja múltiplos proxies)
-        $ip = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0];
-    } else {
-        $ip = $_SERVER['REMOTE_ADDR'];
+require_once(__DIR__ . '/../config.php');
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && array_key_exists('csrf_token', $_POST)) {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        error_log('CSRF validation failed for ' . ($_SERVER['REQUEST_URI'] ?? 'unknown'));
+        http_response_code(400);
+        exit('Requisição inválida. Por favor, recarregue a página e tente novamente.');
     }
-    return filter_var($ip, FILTER_VALIDATE_IP) ?: '0.0.0.0';
 }
 
-// Armazena na sessão para uso posterior (auditoria de assinatura)
-$_SESSION['user_ip'] = get_user_ip();
+if (!isset($_SESSION['user_ip'])) {
+    $_SESSION['user_ip'] = getUserIP();
+}
 
 // 1. VERIFICAÇÃO DE LOGIN E INTEGRIDADE
 if (!isset($_SESSION['usuario_id']) || empty($_SESSION['usuario_id'])) {
@@ -40,24 +26,35 @@ if (!isset($_SESSION['usuario_id']) || empty($_SESSION['usuario_id'])) {
     exit();
 }
 
-/* * 2. PROTEÇÃO CONTRA SEQUESTRO DE SESSÃO 
- * DESATIVADO PARA MOBILE: O User Agent do celular muda ao abrir a câmera/galeria 
- * em alguns modelos, o que causava o logout inesperado.
- */
-/*
-if (isset($_SESSION['user_agent'])) {
-    if ($_SESSION['user_agent'] !== $_SERVER['HTTP_USER_AGENT']) {
-        session_unset();
-        session_destroy();
-        header("Location: index.php?erro=seguranca_violada");
-        exit();
-    }
-} else {
-    $_SESSION['user_agent'] = $_SERVER['HTTP_USER_AGENT'];
-}
-*/
+// 2. PROTEÇÃO CONTRA SEQUESTRO DE SESSÃO (FINGERPRINTING ROBUSTO)
+// Usa combinação de IP, User-Agent e timestamp para detectar mudanças suspeitas
+$current_fingerprint = hash('sha256', $_SESSION['user_ip'] . $_SERVER['HTTP_USER_AGENT'] . session_id());
+$stored_fingerprint = $_SESSION['session_fingerprint'] ?? null;
 
-// 3. DEFINIÇÃO DAS REGRAS DE ACESSO (MANTIDAS CONFORME SOLICITADO)
+if ($stored_fingerprint === null) {
+    // Primeira visita - armazena fingerprint
+    $_SESSION['session_fingerprint'] = $current_fingerprint;
+    $_SESSION['session_start'] = time();
+} elseif ($current_fingerprint !== $stored_fingerprint) {
+    // Fingerprint mudou - possível sequestro
+    error_log("Session hijacking detected for user ID: " . $_SESSION['usuario_id'] . " from IP: " . getUserIP());
+    session_unset();
+    session_destroy();
+    header("Location: index.php?erro=seguranca_violada");
+    exit();
+}
+
+// 3. TIMEOUT DE SESSÃO (1 hora)
+$session_timeout = SESSION_TIMEOUT; // definido em config.php
+if (isset($_SESSION['last_activity']) && (time() - $_SESSION['last_activity']) > $session_timeout) {
+    session_unset();
+    session_destroy();
+    header("Location: index.php?erro=sessao_expirada");
+    exit();
+}
+$_SESSION['last_activity'] = time();
+
+// 4. DEFINIÇÃO DAS REGRAS DE ACESSO (MANTIDAS CONFORME SOLICITADO)
 $acesso_master         = ['Developer', 'Analista de Sistemas'];
 $acesso_gerencial      = ['Developer', 'Diretor', 'Gestor de Contrato', 'Consultor de Engenharia', 'Engenheiro Mecânico', 'Engenheiro de Segurança do Trabalho', 'Cordenador Administrativo', 'Supervisor de Produção', 'Analista de Sistemas'];
 $acesso_administrativo = ['Developer', 'Diretor', 'Gestor de Contrato', 'Cordenador Administrativo', 'Analista de Facilities', 'Analista de Sistemas'];

@@ -398,6 +398,7 @@ if ($is_dp || $is_almoxarifado) {
 <div class="modal fade" id="modalEditarProduto" tabindex="-1">
     <div class="modal-dialog modal-lg">
         <form action="almoxarifado_acoes.php" method="POST" class="modal-content border-0 shadow">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="acao" value="editar_produto">
             <input type="hidden" name="produto_id" id="edit_prod_id">
             
@@ -468,6 +469,7 @@ if ($is_dp || $is_almoxarifado) {
 <div class="modal fade" id="modalEntrada" tabindex="-1">
     <div class="modal-dialog">
         <form action="almoxarifado_movimentar.php" method="POST" class="modal-content border-0">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="tipo" value="Entrada">
             <input type="hidden" name="produto_id" class="hidden_prod_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">
@@ -521,6 +523,7 @@ if ($is_dp || $is_almoxarifado) {
 <div class="modal fade" id="modalSaida" tabindex="-1">
     <div class="modal-dialog">
         <form action="almoxarifado_movimentar.php" method="POST" class="modal-content border-0">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="tipo" value="Saida">
             <input type="hidden" name="produto_id" class="hidden_prod_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">
@@ -588,6 +591,7 @@ if ($is_dp || $is_almoxarifado) {
 <div class="modal fade" id="modalDevolucao" tabindex="-1">
     <div class="modal-dialog">
         <form action="almoxarifado_movimentar.php" method="POST" class="modal-content border-0">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="tipo" value="Devolucao">
             <input type="hidden" name="produto_id" class="hidden_prod_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">

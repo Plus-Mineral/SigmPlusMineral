@@ -11,40 +11,47 @@ if (isset($_SESSION['usuario_id'])) {
 $erro = "";
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $matricula = $_POST['matricula'];
-    $senha = $_POST['senha'];
-
-    // Buscamos o usuário e sua função específica para o controle de acesso (ACL)
-    $stmt = $conn->prepare("SELECT id, nome_completo, senha, funcao, status_conta FROM usuarios WHERE matricula = ?");
-    $stmt->bind_param("s", $matricula);
-    $stmt->execute();
-    $result = $stmt->get_result();
-
-    if ($user = $result->fetch_assoc()) {
-        // 1. Verifica se a conta está ativa
-        if ($user['status_conta'] == 'Inativo') {
-            $erro = "Esta conta foi desativada. Procure o RH ou Gerência.";
-        } 
-        // 2. Verifica a senha usando o hash do banco
-        elseif (password_verify($senha, $user['senha'])) {
-            
-            // PREENCHIMENTO DA SESSÃO
-            $_SESSION['usuario_id'] = $user['id'];
-            $_SESSION['nome'] = $user['nome_completo'];
-            $_SESSION['funcao'] = $user['funcao']; // Ex: 'Engenheiro', 'Mecânico', etc.
-			
-			// ADICIONE ESTA LINHA ABAIXO PARA COMPATIBILIDADE:
-			$_SESSION['nivel'] = $user['funcao'];
-
-            header("Location: dashboard.php");
-            exit();
-        } else {
-            $erro = "Matrícula ou senha incorretos.";
-        }
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Requisição inválida. Por favor, atualize a página e tente novamente.";
     } else {
-        $erro = "Usuário não encontrado em nossa base de dados.";
+        $matricula = sanitizeInput($_POST['matricula'] ?? '');
+        $senha = $_POST['senha'] ?? '';
+
+        // Buscamos o usuário e sua função específica para o controle de acesso (ACL)
+        $stmt = $conn->prepare("SELECT id, nome_completo, senha, funcao, status_conta FROM usuarios WHERE matricula = ?");
+        $stmt->bind_param("s", $matricula);
+        $stmt->execute();
+        $result = $stmt->get_result();
+
+        if ($user = $result->fetch_assoc()) {
+            // 1. Verifica se a conta está ativa
+            if ($user['status_conta'] == 'Inativo') {
+                $erro = "Esta conta foi desativada. Procure o RH ou Gerência.";
+            } 
+            // 2. Verifica a senha usando o hash do banco
+            elseif (password_verify($senha, $user['senha'])) {
+                session_regenerate_id(true);
+
+                // PREENCHIMENTO DA SESSÃO
+                $_SESSION['usuario_id'] = $user['id'];
+                $_SESSION['nome'] = $user['nome_completo'];
+                $_SESSION['funcao'] = $user['funcao']; // Ex: 'Engenheiro', 'Mecânico', etc.
+                
+                // ADICIONE ESTA LINHA ABAIXO PARA COMPATIBILIDADE:
+                $_SESSION['nivel'] = $user['funcao'];
+
+                header("Location: dashboard.php");
+                exit();
+            } else {
+                $erro = "Matrícula ou senha incorretos.";
+            }
+        } else {
+            $erro = "Usuário não encontrado em nossa base de dados.";
+        }
     }
 }
+
+$csrfToken = generateCsrfToken();
 ?>
 
 <!DOCTYPE html>
@@ -75,14 +82,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 </div>
 
                 <?php if($erro): ?>
-                    <div class="alert alert-danger p-2 small text-center"><?php echo $erro; ?></div>
+                    <div class="alert alert-danger p-2 small text-center"><?= htmlspecialchars($erro) ?></div>
                 <?php endif; ?>
 
                 <?php if(isset($_GET['msg'])): ?>
-                    <div class="alert alert-success p-2 small text-center"><?php echo $_GET['msg']; ?></div>
+                    <div class="alert alert-success p-2 small text-center"><?= htmlspecialchars($_GET['msg']) ?></div>
                 <?php endif; ?>
 
                 <form method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Matrícula</label>
                         <input type="text" name="matricula" class="form-control" placeholder="Digite sua matrícula" required>

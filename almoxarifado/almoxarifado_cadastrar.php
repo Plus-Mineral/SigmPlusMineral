@@ -2,20 +2,26 @@
 require_once('../auth.php'); 
 require_once(__DIR__ . '/../../config.php');
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    // Agora não recebemos mais o código_produto manualmente
-    $nome = $_POST['nome'];
-    $local_setor = $_POST['local_setor'];
-    $unidade = $_POST['unidade_medida'];
-    $estoque_minimo = (int)$_POST['estoque_minimo'];
-    
-    $patrimonio = !empty($_POST['codigo_patrimonio']) ? $_POST['codigo_patrimonio'] : 'N/A';
-    
-    $cas_raw = !empty($_POST['codigo_ca']) ? $_POST['codigo_ca'] : 'N/A';
-    $cas_array = array_map('trim', explode(',', $cas_raw));
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
 
-    $tamanhos_raw = !empty($_POST['tamanhos']) ? $_POST['tamanhos'] : 'Único';
-    $tamanhos_array = array_map('trim', explode(',', $tamanhos_raw));
+    $nome = sanitizeInput($_POST['nome'] ?? '');
+    $local_setor = sanitizeInput($_POST['local_setor'] ?? 'Almoxarifado');
+    $unidade = sanitizeInput($_POST['unidade_medida'] ?? 'UN');
+    $estoque_minimo = filter_var($_POST['estoque_minimo'] ?? 0, FILTER_VALIDATE_INT);
+    if ($estoque_minimo === false || $estoque_minimo < 0) {
+        $estoque_minimo = 0;
+    }
+
+    $patrimonio = !empty($_POST['codigo_patrimonio']) ? sanitizeInput($_POST['codigo_patrimonio']) : 'N/A';
+    $cas_raw = !empty($_POST['codigo_ca']) ? sanitizeInput($_POST['codigo_ca']) : 'N/A';
+    $cas_array = array_filter(array_map('trim', explode(',', $cas_raw)));
+
+    $tamanhos_raw = !empty($_POST['tamanhos']) ? sanitizeInput($_POST['tamanhos']) : 'Único';
+    $tamanhos_array = array_filter(array_map('trim', explode(',', $tamanhos_raw)));
 
     // 1. Inserir Produto (Removido codigo_produto da query manual)
     $sql_produto = "INSERT INTO almoxarifado_produtos 
@@ -75,6 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     </div>
                     <div class="card-body p-4">
                         <form method="POST">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                             <div class="row g-3">
                                 <div class="col-md-12">
                                     <label class="form-label fw-bold small">Nome do Produto</label>
@@ -127,6 +134,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                 </div>
 
                                 <div class="col-12 mt-4 d-flex gap-2">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
                                     <button type="submit" class="btn btn-success px-5 fw-bold py-2">
                                         <i class="bi bi-check-lg me-1"></i> FINALIZAR CADASTRO
                                     </button>

@@ -7,25 +7,37 @@ error_reporting(E_ALL);
 require_once('../auth.php');
 require_once(__DIR__ . '/../../config.php');
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $produto_id = intval($_POST['produto_id']);
-    $tamanho    = trim($_POST['tamanho']);
-    $qtd        = intval($_POST['quantidade']);
-    $tipo       = $_POST['tipo']; 
-    $observacao = trim($_POST['observacao'] ?? '');
-    $matricula  = $_POST['matricula'] ?? null;
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        $redirect = $_POST['redirect_url'] ?? 'almoxarifado_dashboard.php';
+        header('Location: ' . $redirect . '?erro=' . urlencode('Requisição inválida. Atualize a página e tente novamente.'));
+        exit;
+    }
+
+    $produto_id = intval($_POST['produto_id'] ?? 0);
+    $tamanho    = sanitizeInput($_POST['tamanho'] ?? '');
+    $qtd        = intval($_POST['quantidade'] ?? 0);
+    $tipo       = sanitizeInput($_POST['tipo'] ?? 'Entrada');
+    $observacao = sanitizeInput($_POST['observacao'] ?? '');
+    $matricula  = sanitizeInput($_POST['matricula'] ?? '');
     
     // Captura o setor
-    $setor_item = $_POST['setor_item'] ?? 'Almoxarifado';
+    $setor_item = sanitizeInput($_POST['setor_item'] ?? 'Almoxarifado');
     
     // CORREÇÃO DA SINTAXE: Usando in_array para verificar múltiplos setores
     $setores_com_assinatura = ['Segurança do Trabalho', 'Ferramentas'];
-    $status_inicial = in_array($setor_item, $setores_com_assinatura) ? 'pendente' : 'assinado';
+    $allowed_tipos = ['Entrada', 'Saida', 'Devolucao'];
+    $allowed_destinos = ['estoque', 'manutencao', 'descarte', 'substituicao'];
+    $tipo = in_array($tipo, $allowed_tipos, true) ? $tipo : 'Entrada';
+
+    $status_inicial = in_array($setor_item, $setores_com_assinatura, true) ? 'pendente' : 'assinado';
 
     // Padronização do CA
-    $codigo_ca = (!empty($_POST['codigo_ca']) && $_POST['codigo_ca'] !== 'N/A') ? trim($_POST['codigo_ca']) : 'N/A';
+    $codigo_ca = !empty($_POST['codigo_ca']) && $_POST['codigo_ca'] !== 'N/A' ? sanitizeInput($_POST['codigo_ca']) : 'N/A';
 
-    $data_manual = $_POST['data_movimento'] ?? $_POST['data_devolucao'] ?? date('Y-m-d');
+    $data_manual_raw = $_POST['data_movimento'] ?? $_POST['data_devolucao'] ?? '';
+    $data_manual = validateDate($data_manual_raw) ?: date('Y-m-d');
     $data_final  = $data_manual . ' ' . date('H:i:s');
     
     $conn->begin_transaction();
@@ -73,8 +85,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
 
         // 3. LÓGICA DE DEVOLUÇÃO
-        elseif ($tipo == 'Devolucao') {
-            $destino = $_POST['destino'] ?? 'estoque'; 
+        elseif ($tipo === 'Devolucao') {
+            $destino = sanitizeInput($_POST['destino'] ?? 'estoque');
+            $destino = in_array($destino, $allowed_destinos, true) ? $destino : 'estoque';
             $id_origem = intval($_POST['id_origem'] ?? 0);
             $tamanho_formatado = trim($tamanho);
 
