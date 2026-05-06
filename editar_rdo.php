@@ -86,8 +86,8 @@ $res_midias = $conn->query("SELECT * FROM rdo_fotos WHERE rdo_id = $id");
 
         <div class="card-body p-4 p-md-5">
             <form action="atualizar_rdo.php" method="POST" enctype="multipart/form-data">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="id" value="<?= $id ?>">
+                <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
                 
                 <div class="row g-3 mb-4">
                     <div class="col-md-3">
@@ -225,22 +225,77 @@ $res_midias = $conn->query("SELECT * FROM rdo_fotos WHERE rdo_id = $id");
                     <?php endwhile; ?>
                 </div>
 
-                <div class="section-title mt-4">Controle de Densidade</div>
-                <div class="card border-0 bg-white p-3 shadow-sm">
-                    <table class="table table-sm">
-                        <thead><tr><th>Horário</th><th>Densidade (t/m³)</th><th width="50"></th></tr></thead>
-                        <tbody id="container-amostras">
-                            <?php while($d = $res_dens->fetch_assoc()): ?>
-                            <tr>
-                                <td><input type="time" name="densidade_hora[]" class="form-control" value="<?= $d['horario_amostra'] ?>"></td>
-								<td><input type="text" name="densidade_valor[]" class="form-control" value="<?= number_format($d['valor_densidade'], 2, ',', '.') ?>"></td>
-                                <td><button type="button" class="btn btn-sm btn-outline-danger border-0" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
-                            </tr>
-                            <?php endwhile; ?>
-                        </tbody>
-                    </table>
-                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addAmostra()">+ Adicionar Amostra</button>
-                </div>
+                
+                <div class="row">
+    <!-- Vazão de Entrada -->
+    <div class="col-md-6">
+        <div class="section-title mt-4">Vazão de Entrada</div>
+        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr class="text-secondary small">
+                        <th>Horário</th>
+                        <th>M³/h</th>
+                        <th>g/Cm³</th>
+                        <th width="40"></th>
+                    </tr>
+                </thead>
+                <!-- Exemplo para Entrada (Repetir lógica para Saída) -->
+<tbody id="container-entrada">
+    <?php 
+    $res_dens->data_seek(0); // Volta o ponteiro do resultado
+    while($d = $res_dens->fetch_assoc()): 
+        if($d['tipo'] != 'entrada') continue;
+    ?>
+    <tr>
+        <td><input type="time" name="dens_hora[entrada][]" class="form-control form-control-sm" value="<?= $d['horario_amostra'] ?>" required></td>
+        <td><input type="number" step="0.01" name="dens_vazao[entrada][]" class="form-control form-control-sm" value="<?= $d['vazao_m3h'] ?>" required></td>
+        <td><input type="number" step="0.001" name="dens_valor[entrada][]" class="form-control form-control-sm" value="<?= $d['valor_densidade'] ?>" required></td>
+        <td><button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
+    </tr>
+    <?php endwhile; ?>
+</tbody>
+            </table>
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill w-auto" onclick="addAmostra('entrada')">
+                <i class="bi bi-plus-lg me-1"></i> Adicionar Entrada
+            </button>
+        </div>
+    </div>
+
+    <!-- Vazão de Saída -->
+    <div class="col-md-6">
+        <div class="section-title mt-4">Vazão de Saída</div>
+        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr class="text-secondary small">
+                        <th>Horário</th>
+                        <th>M³/h</th>
+                        <th>g/Cm³</th>
+                        <th width="40"></th>
+                    </tr>
+                </thead>
+                <tbody id="container-saida">
+                <?php 
+    $res_dens->data_seek(0); // Volta o ponteiro do resultado
+    while($d = $res_dens->fetch_assoc()): 
+        if($d['tipo'] != 'saida') continue;
+    ?>
+    <tr>
+        <td><input type="time" name="dens_hora[saida][]" class="form-control form-control-sm" value="<?= $d['horario_amostra'] ?>" required></td>
+        <td><input type="number" step="0.01" name="dens_vazao[saida][]" class="form-control form-control-sm" value="<?= $d['vazao_m3h'] ?>" required></td>
+        <td><input type="number" step="0.001" name="dens_valor[saida][]" class="form-control form-control-sm" value="<?= $d['valor_densidade'] ?>" required></td>
+        <td><button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
+    </tr>
+    <?php endwhile; ?>
+</tbody>
+            </table>
+            <button type="button" class="btn btn-sm btn-outline-success rounded-pill w-auto" onclick="addAmostra('saida')">
+                <i class="bi bi-plus-lg me-1"></i> Adicionar Saída
+            </button>
+        </div>
+    </div>
+</div>
 				
 				<div class="section-title mt-4">Evidências e Mídias</div>
 <div class="card border-0 bg-white p-3 shadow-sm">
@@ -280,6 +335,30 @@ $res_midias = $conn->query("SELECT * FROM rdo_fotos WHERE rdo_id = $id");
     </div>
 </div>
 
+
+<script>
+    function addAmostra(tipo) {
+    const container = document.getElementById('container-' + tipo);
+    const novaLinha = document.createElement('tr');
+    novaLinha.innerHTML = `
+        <td><input type="time" name="dens_hora[${tipo}][]" class="form-control form-control-sm border-0 bg-light" required></td>
+        <td><input type="number" step="0.01" name="dens_vazao[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="m³/h" required></td>
+        <td><input type="number" step="0.001" name="dens_valor[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="g/cm³" required></td>
+        <td class="text-end">
+            <button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()">
+                <i class="bi bi-trash"></i>
+            </button>
+        </td>
+    `;
+    container.appendChild(novaLinha);
+}
+
+// Opcional: Adicionar uma linha inicial de cada um ao carregar a página
+window.onload = function() {
+    addAmostra('entrada');
+    addAmostra('saida');
+};
+</script>
 <script>
     const mapaSalvo = "<?= $rdo['mapa_obstrucao'] ?>";
     const bicosSelecionados = mapaSalvo ? mapaSalvo.split('|') : [];
@@ -374,15 +453,7 @@ $res_midias = $conn->query("SELECT * FROM rdo_fotos WHERE rdo_id = $id");
         container.appendChild(div);
     }
 
-    function addAmostra() {
-        const container = document.getElementById('container-amostras');
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td><input type="time" name="densidade_hora[]" class="form-control" required></td>
-            <td><input type="text" name="densidade_valor[]" class="form-control" placeholder="0,000" required></td>
-            <td><button type="button" class="btn btn-sm btn-outline-danger border-0" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>`;
-        container.appendChild(tr);
-    }
+    
 
     window.onload = () => {
         if(document.getElementById('mapa_obstrucao').value !== "") gerarGrade();

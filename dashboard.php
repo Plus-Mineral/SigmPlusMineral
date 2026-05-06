@@ -387,7 +387,7 @@ require_once('dashboard_logic.php');
                     <i class="bi bi-person-fill text-white"></i>
                 </div>
                 <div class="text-start overflow-hidden">
-                    <div class="fw-bold text-white small text-truncate"><?= explode(' ', $nome_user)[0] ?></div>
+                    <div class="fw-bold text-white small text-truncate"><?= explode(' ', $nome_usuario ?? 'Usuário')[0] ?></div>
                     <div class="text-white-50 text-truncate" style="font-size: 0.6rem;"><?= $cargo_usuario ?></div>
                 </div>
             </a>
@@ -404,7 +404,7 @@ require_once('dashboard_logic.php');
             class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-4 gap-3">
             <div>
                 <h4 class="fw-bold mb-0 text-dark">Painel Operacional</h4>
-                <p class="text-muted small mb-0"><?= $nome_user ?> | <?= $cargo_usuario ?></p>
+                <p class="text-muted small mb-0"><?= $nome_usuario ?> | <?= $cargo_usuario ?></p>
             </div>
 
             <div

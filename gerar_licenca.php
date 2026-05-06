@@ -1,46 +1,59 @@
 <?php
 /**
  * SIGM MASTER - GERADOR DE LICENÇAS DINÂMICO v3.2
- *1 Versão: Nome do Cliente + Domínio + Data + Randomizador
+ * 1 Versão: Nome do Cliente + Domínio + Data + Randomizador
  */
 
-// Chaves Mestras (Devem ser as mesmas no config.php do cliente)
-$secret_key = 'SIGM_MASTER_ULTRA_SECRET_KEY'; 
-$secret_iv  = 'SIGM_IV_VECTOR_123';
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once(__DIR__ . '/config.php');
+
+$secret_key = env('LICENSE_SECRET_KEY', 'SIGM_MASTER_ULTRA_SECRET_KEY');
+$secret_iv  = env('LICENSE_SECRET_IV', 'SIGM_IV_VECTOR_123');
 
 function gerarTokenLicenca($cliente, $dominio, $expiracao, $key, $iv) {
-    // Criamos um array estruturado - O campo 'r' garante que o código mude sempre
     $dados_array = [
         'c' => trim($cliente),
         'd' => trim($dominio),
-        'e' => $expiracao, 
-        'r' => uniqid()    
+        'e' => $expiracao,
+        'r' => uniqid('', true),
     ];
-    
+
     $json_dados = json_encode($dados_array);
-    $metodo = "AES-256-CBC";
+    $metodo = 'AES-256-CBC';
     $hash_key = hash('sha256', $key);
     $hash_iv = substr(hash('sha256', $iv), 0, 16);
-    
+
     $encrypted = openssl_encrypt($json_dados, $metodo, $hash_key, 0, $hash_iv);
-    
     return base64_encode($encrypted);
 }
 
-// --- CORREÇÃO: INICIALIZAÇÃO PARA EVITAR "UNDEFINED VARIABLE" ---
-$token_gerado = "";
-$cliente_nome = "";
-$cliente_dominio = "";
+$token_gerado = '';
+$cliente_nome = '';
+$cliente_dominio = '';
 $data_validade = date('Y-12-31');
+$mensagem = '';
 
-// Processamento do POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $cliente_nome = $_POST['cliente'] ?? "";
-    $cliente_dominio = $_POST['dominio'] ?? "";
-    $data_validade = $_POST['validade'] ?? date('Y-12-31');
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $mensagem = "<div class='alert alert-danger'>❌ Requisição inválida. Atualize a página e tente novamente.</div>";
+    } else {
+        $cliente_nome = sanitizeInput($_POST['cliente'] ?? '');
+        $cliente_dominio = sanitizeInput($_POST['dominio'] ?? '');
+        $data_validade = sanitizeInput($_POST['validade'] ?? date('Y-12-31'));
 
-    if (!empty($cliente_dominio) && !empty($cliente_nome)) {
-        $token_gerado = gerarTokenLicenca($cliente_nome, $cliente_dominio, $data_validade, $secret_key, $secret_iv);
+        $dominio_valido = filter_var('http://' . preg_replace('#^https?://#i', '', $cliente_dominio), FILTER_VALIDATE_URL);
+
+        if (empty($cliente_nome) || empty($cliente_dominio)) {
+            $mensagem = "<div class='alert alert-danger'>❌ Cliente e domínio são obrigatórios.</div>";
+        } elseif (!$dominio_valido) {
+            $mensagem = "<div class='alert alert-danger'>❌ Domínio inválido.</div>";
+        } else {
+            $token_gerado = gerarTokenLicenca($cliente_nome, $cliente_dominio, $data_validade, $secret_key, $secret_iv);
+            $mensagem = "<div class='alert alert-success'>✅ Licença gerada com sucesso.</div>";
+        }
     }
 }
 ?>
@@ -70,8 +83,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <h3 class="fw-bold mb-1">Gerador SIGM</h3>
                     <p class="text-muted small">Licenciamento Origens Technology</p>
                 </div>
+
+                <?= $mensagem ?>
                 
                 <form method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                     <div class="mb-3">
                         <label class="label-custom mb-1">Nome do Cliente / Empresa</label>
                         <input type="text" name="cliente" class="form-control bg-light border-0" value="<?= htmlspecialchars($cliente_nome) ?>" required>

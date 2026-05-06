@@ -78,6 +78,7 @@ $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
 
         <div class="card-body p-4 p-md-5">
             <form action="processar_rdo.php" method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
                 
                 <div class="row g-3 mb-4">
                     <div class="col-md-3">
@@ -168,22 +169,49 @@ $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
                 </div>
 
                 <div class="section-title mt-4">Controle de Densidade</div>
-                <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
-                    <table class="table table-sm align-middle">
-                        <thead>
-                            <tr class="text-secondary small">
-                                <th>Horário da Coleta</th>
-                                <th>Densidade (t/m³)</th>
-                                <th width="50"></th>
-                            </tr>
-                        </thead>
-                        <tbody id="container-amostras">
-                            </tbody>
-                    </table>
-                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill w-auto" onclick="addAmostra()">
-                        <i class="bi bi-plus-lg me-1"></i> Adicionar Amostra
-                    </button>
-                </div>
+                <div class="row">
+    <!-- Vazão de Entrada -->
+    <div class="col-md-6">
+        <div class="section-title mt-4">Vazão de Entrada</div>
+        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr class="text-secondary small">
+                        <th>Horário</th>
+                        <th>M³/h</th>
+                        <th>g/Cm³</th>
+                        <th width="40"></th>
+                    </tr>
+                </thead>
+                <tbody id="container-entrada"></tbody>
+            </table>
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill w-auto" onclick="addAmostra('entrada')">
+                <i class="bi bi-plus-lg me-1"></i> Adicionar Entrada
+            </button>
+        </div>
+    </div>
+
+    <!-- Vazão de Saída -->
+    <div class="col-md-6">
+        <div class="section-title mt-4">Vazão de Saída</div>
+        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr class="text-secondary small">
+                        <th>Horário</th>
+                        <th>M³/h</th>
+                        <th>g/Cm³</th>
+                        <th width="40"></th>
+                    </tr>
+                </thead>
+                <tbody id="container-saida"></tbody>
+            </table>
+            <button type="button" class="btn btn-sm btn-outline-success rounded-pill w-auto" onclick="addAmostra('saida')">
+                <i class="bi bi-plus-lg me-1"></i> Adicionar Saída
+            </button>
+        </div>
+    </div>
+</div>
 
                 <div class="section-title mt-4">
                     Registro de Paradas e Ocorrências
@@ -220,6 +248,30 @@ $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
 </div>
 
 <script>
+    function addAmostra(tipo) {
+    const container = document.getElementById('container-' + tipo);
+    const novaLinha = document.createElement('tr');
+    novaLinha.innerHTML = `
+        <td><input type="time" name="dens_hora[${tipo}][]" class="form-control form-control-sm border-0 bg-light" required></td>
+        <td><input type="number" step="0.01" name="dens_vazao[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="m³/h" required></td>
+        <td><input type="number" step="0.001" name="dens_valor[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="g/cm³" required></td>
+        <td class="text-end">
+            <button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()">
+                <i class="bi bi-trash"></i>
+            </button>
+        </td>
+    `;
+    container.appendChild(novaLinha);
+}
+
+// Opcional: Adicionar uma linha inicial de cada um ao carregar a página
+window.onload = function() {
+    addAmostra('entrada');
+    addAmostra('saida');
+};
+</script>
+
+<script>
     // 1. AJAX: LISTA DE PRESENÇA
     function atualizarListaPresenca(turno) {
         const container = document.getElementById('containerPresenca');
@@ -232,18 +284,7 @@ $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
             .catch(err => { container.innerHTML = '<p class="text-danger">Erro ao carregar equipe.</p>'; });
     }
 
-    // 2. CONTROLE DE DENSIDADE
-    function addAmostra() {
-        const container = document.getElementById('container-amostras');
-        const novaLinha = document.createElement('tr');
-        novaLinha.innerHTML = `
-            <td><input type="time" name="densidade_hora[]" class="form-control shadow-sm border-0 bg-light" required></td>
-            <td><input type="number" step="0.01" name="densidade_valor[]" class="form-control shadow-sm border-0 bg-light" placeholder="Ex: 1.45" required></td>
-            <td class="text-end"><button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-trash fs-5"></i></button></td>
-        `;
-        container.appendChild(novaLinha);
-    }
-
+    
      // Gerenciar Paradas com Horário de Início e Término
     function addParada() {
         const container = document.getElementById('container-paradas');

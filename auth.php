@@ -4,7 +4,11 @@
  * Reorganizado para máxima proteção sem alterar as chaves das arrays.
  */
 
-require_once(__DIR__ . '/../config.php');
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once(__DIR__ . '/cfg/config.php');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && array_key_exists('csrf_token', $_POST)) {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {

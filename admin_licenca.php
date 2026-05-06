@@ -1,5 +1,12 @@
 <?php
-require_once(__DIR__ . '/../config.php'); // Garante que a conexão e a validação atual existam
+// Inicia sessão antes de tudo
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once(__DIR__ . '/cfg/config.php');
+
+require_once(__DIR__ . '/auth.php');
 
 
 

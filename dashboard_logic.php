@@ -9,6 +9,11 @@
 // -------------------------------------------------------------------------
 require_once('auth.php'); // Certifique-se que session_start() está aqui
 require_once(__DIR__ . '/../config.php');
+
+// Inicializar ErrorHandler para capturar erros e salvar logs
+require_once(__DIR__ . '/helpers/ErrorHandler.php');
+ErrorHandler::init();
+
 date_default_timezone_set('America/Sao_Paulo');
 
 $id_logado   = $_SESSION['usuario_id'] ?? $_SESSION['id'];
@@ -207,6 +212,28 @@ while($row = $res_master->fetch_assoc()) {
 
 $hoje = date('Y-m-d');
 
+// Preparar cards de metas
+$metas_cards = [];
+foreach($metas as $tipo => $valor) {
+    $pct = $valor > 0 ? ($prod_mes / $valor) * 100 : 0;
+    $cor = $pct >= 100 ? 'success' : ($pct >= 80 ? 'warning' : 'danger');
+    $metas_cards[] = [$tipo, $valor, $pct, $cor];
+}
+
+// Calcular mix de qualidade mensal
+$vol_high = 0; $vol_std = 0; $vol_low = 0;
+$stmt_mix = $conn->prepare("SELECT * FROM producao_mineracao WHERE MONTH(data_registro) = ? AND YEAR(data_registro) = ?");
+$stmt_mix->bind_param("ii", $mes_atual, $ano_atual);
+$stmt_mix->execute();
+$res_mix = $stmt_mix->get_result();
+
+while($row = $res_mix->fetch_assoc()) {
+    $mix = calcularMixSincronizado($conn, $row['data_registro'], $row['turno'], ($row['horas_totais_turno'] ?: 12), $row['concentrado_m3']);
+    $vol_high += $mix['high'] ?? 0;
+    $vol_std += $mix['std'] ?? 0;
+    $vol_low += $mix['low'] ?? 0;
+}
+
 // -------------------------------------------------------------------------
 // 5. INDICADORES DO PERÍODO SELECIONADO (FILTRO)
 // -------------------------------------------------------------------------
@@ -262,6 +289,14 @@ if ($per_min_cal > 0) {
     // UT = (Calendário - P1 - P2 - HM_que_não_foi_aproveitado)
     $total_perdas = $per_res['p1'] + $per_res['p2'] + $per_res['manut_para_df'];
     $per_ut_pct = (max(0, $per_min_cal - $total_perdas)) / $per_min_cal * 100;
+}
+
+// Definir cor baseada na utilização efetiva
+$per_cor_meta = 'danger';
+if (isset($per_ut_pct)) {
+    if ($per_ut_pct >= 80) $per_cor_meta = 'success';
+    elseif ($per_ut_pct >= 60) $per_cor_meta = 'warning';
+    else $per_cor_meta = 'danger';
 }
 
 // -------------------------------------------------------------------------

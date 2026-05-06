@@ -1,184 +1,150 @@
-﻿<?php
+<?php
 require_once('auth.php');
 require_once(__DIR__ . '/../config.php');
 
-function calculateDurationMinutes(string $start, string $end): int {
-    $startDate = new DateTime($start);
-    $endDate = new DateTime($end);
-    if ($endDate < $startDate) {
-        $endDate->modify('+1 day');
-    }
-    $interval = $startDate->diff($endDate);
-    return ($interval->days * 1440) + ($interval->h * 60) + $interval->i;
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
-        http_response_code(400);
-        exit('Requisição inválida. Atualize a página e tente novamente.');
+if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+    // Validar token CSRF
+    if (!isset($_POST['csrf_token']) || !validateCsrfToken($_POST['csrf_token'])) {
+        die("Erro de segurança: Token CSRF inválido.");
     }
     
-    $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
-    if (!$id) {
-        http_response_code(400);
-        exit('Identificador do RDO inválido.');
-    }
-
+    $id = (int)$_POST['id'];
+    
+    // Iniciar transação para segurança dos dados
     $conn->begin_transaction();
 
     try {
-        $data_rdo       = validateDate($_POST['data_rdo'] ?? '');
-        $turno          = sanitizeInput($_POST['turno'] ?? '');
-        $clima          = sanitizeInput($_POST['clima'] ?? '');
-        $lider_turno    = sanitizeInput($_POST['lider_turno'] ?? '');
-        $nivel_agua     = filter_var($_POST['nivel_agua_ok'] ?? 0, FILTER_VALIDATE_INT);
-        $obstrucao      = filter_var($_POST['obstrucao_bicos'] ?? 0, FILTER_VALIDATE_INT);
-        $mapa_obstrucao = sanitizeInput($_POST['mapa_obstrucao'] ?? '');
-        $comentarios    = sanitizeInput($_POST['comentarios'] ?? '');
+        // 1. DADOS MESTRES (RDO)
+        $data_rdo       = $_POST['data_rdo'];
+        $turno          = $_POST['turno'];
+        $clima          = $_POST['clima'];
+        $lider_turno    = $_POST['lider_turno'];
+        $nivel_agua     = (int)$_POST['nivel_agua_ok'];
+        $obstrucao      = (int)$_POST['obstrucao_bicos'];
+        $mapa_obstrucao = $_POST['mapa_obstrucao'] ?? '';
+        $comentarios    = $_POST['comentarios'] ?? '';
 
-        if ($nivel_agua === false) {
-            $nivel_agua = 0;
-        }
-
-        if ($obstrucao === false) {
-            $obstrucao = 0;
-        }
-
-        executeQuery(
-            $conn,
-            'UPDATE rdo_mineracao SET data_rdo = ?, turno = ?, clima = ?, lider_turno = ?, nivel_agua_ok = ?, obstrucao_bicos = ?, mapa_obstrucao = ?, comentarios = ? WHERE id = ?',
-            'sssiiisi',
-            $data_rdo,
-            $turno,
-            $clima,
-            $lider_turno,
-            $nivel_agua,
-            $obstrucao,
-            $mapa_obstrucao,
-            $comentarios,
-            $id
+        $sql_update = "UPDATE rdo_mineracao SET 
+                        data_rdo = ?, 
+                        turno = ?, 
+                        clima = ?, 
+                        lider_turno = ?,
+                        nivel_agua_ok = ?,
+                        obstrucao_bicos = ?,
+                        mapa_obstrucao = ?,
+                        comentarios = ? 
+                       WHERE id = ?";
+        
+        $stmt_update = $conn->prepare($sql_update);
+        $stmt_update->bind_param("sssiisssi", 
+            $data_rdo, $turno, $clima, $lider_turno, $nivel_agua, 
+            $obstrucao, $mapa_obstrucao, $comentarios, $id
         );
+        
+        if (!$stmt_update->execute()) {
+            throw new Exception("Erro ao atualizar dados mestres");
+        }
 
-        executeQuery($conn, 'DELETE FROM rdo_paradas WHERE rdo_id = ?', 'i', $id);
+        // 2. ATUALIZAR PARADAS
+        $conn->query("DELETE FROM rdo_paradas WHERE rdo_id = $id");
         if (isset($_POST['area_parada']) && is_array($_POST['area_parada'])) {
             foreach ($_POST['area_parada'] as $key => $area) {
-                $area = sanitizeInput((string)$area);
-                if ($area === '') {
-                    continue;
-                }
+                if (empty($area)) continue;
+                
+                $area      = $conn->real_escape_string($area);
+                $h_inicio  = $conn->real_escape_string($_POST['hora_inicio'][$key]);
+                $h_termino = $conn->real_escape_string($_POST['hora_termino'][$key]);
+                $motivo    = $conn->real_escape_string($_POST['motivo_parada'][$key]);
+                $h_retomada = !empty($_POST['horario_retomada'][$key]) ? $conn->real_escape_string($_POST['horario_retomada'][$key]) : '00:00:00';
 
-                $h_inicio   = validateTime((string)($_POST['hora_inicio'][$key] ?? ''));
-                $h_termino  = validateTime((string)($_POST['hora_termino'][$key] ?? ''));
-                $motivo     = sanitizeInput($_POST['motivo_parada'][$key] ?? '');
-                $h_retomada = !empty($_POST['horario_retomada'][$key]) ? validateTime((string)$_POST['horario_retomada'][$key]) : '00:00:00';
-                $minutos_reais = calculateDurationMinutes($h_inicio, $h_termino);
+                // Cálculo de tempo real
+                $start = new DateTime($h_inicio);
+                $end   = new DateTime($h_termino);
+                if ($end < $start) { $end->modify('+1 day'); }
+                $intervalo = $start->diff($end);
+                $minutos_reais = ($intervalo->days * 24 * 60) + ($intervalo->h * 60) + $intervalo->i;
 
-                executeQuery(
-                    $conn,
-                    'INSERT INTO rdo_paradas (rdo_id, area, hora_inicio, horario_retomada, hora_termino, real_min, motivo) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                    'isssiss',
-                    $id,
-                    $area,
-                    $h_inicio,
-                    $h_retomada,
-                    $h_termino,
-                    $minutos_reais,
-                    $motivo
-                );
+                $conn->query("INSERT INTO rdo_paradas (rdo_id, area, hora_inicio, horario_retomada, hora_termino, real_min, motivo) 
+                              VALUES ($id, '$area', '$h_inicio', '$h_retomada', '$h_termino', $minutos_reais, '$motivo')");
             }
         }
 
-        executeQuery($conn, 'DELETE FROM rdo_densidades WHERE rdo_id = ?', 'i', $id);
-        if (isset($_POST['densidade_hora']) && is_array($_POST['densidade_hora'])) {
-            foreach ($_POST['densidade_hora'] as $key => $hora) {
-                $hora = sanitizeInput((string)$hora);
-                if ($hora === '') {
-                    continue;
-                }
+        // 3. ATUALIZAR DENSIDADES (Limpa os registros anteriores e insere os novos)
+$conn->query("DELETE FROM rdo_densidades WHERE rdo_id = $id");
 
-                $valor_final = parseBrazilianDecimal((string)($_POST['densidade_valor'][$key] ?? '0'));
-                executeQuery($conn, 'INSERT INTO rdo_densidades (rdo_id, horario_amostra, valor_densidade) VALUES (?, ?, ?)', 'isd', $id, $hora, $valor_final);
-            }
+if (isset($_POST['dens_hora']) && is_array($_POST['dens_hora'])) {
+    // Preparar a query para evitar SQL Injection e lidar com as novas colunas
+    $stmt_den = $conn->prepare("INSERT INTO rdo_densidades (rdo_id, horario_amostra, valor_densidade, vazao_m3h, tipo) VALUES (?, ?, ?, ?, ?)");
+    
+    foreach ($_POST['dens_hora'] as $tipo => $horas) { 
+        // $tipo será 'entrada' ou 'saida' vindo das chaves do array do formulário
+        foreach ($horas as $key => $hora) {
+            if (empty($hora)) continue;
+
+            // Dentro do loop de densidades
+$dens_raw = $_POST['dens_valor'][$tipo][$key];
+// Substitui vírgula por ponto, mas mantém o ponto se já existir
+$dens_limpa = str_replace(',', '.', $dens_raw);
+$valor_dens_final = (float)$dens_limpa;
+
+$vazao_raw = $_POST['dens_vazao'][$tipo][$key];
+$vazao_limpa = str_replace(',', '.', $vazao_raw);
+$valor_vazao_final = (float)$vazao_limpa;
+
+            // Vincula os parâmetros: i (int), s (string), d (double/float), d (double/float), s (string)
+            $stmt_den->bind_param("isdds", $id, $hora, $valor_dens_final, $valor_vazao_final, $tipo);
+            $stmt_den->execute();
         }
+    }
+}
 
-        executeQuery($conn, 'DELETE FROM rdo_presenca WHERE rdo_id = ?', 'i', $id);
+        // 4. ATUALIZAR PRESENÇA
+        $conn->query("DELETE FROM rdo_presenca WHERE rdo_id = $id");
         if (isset($_POST['presenca']) && is_array($_POST['presenca'])) {
-            $stmt_pre = $conn->prepare('INSERT INTO rdo_presenca (rdo_id, usuario_id, status) VALUES (?, ?, ?)');
-            if (!$stmt_pre) {
-                throw new Exception('Falha ao preparar inserção de presença: ' . $conn->error);
-            }
-
+            $stmt_pre = $conn->prepare("INSERT INTO rdo_presenca (rdo_id, usuario_id, status) VALUES (?, ?, ?)");
             foreach ($_POST['presenca'] as $usuario_id => $status) {
-                $usuario_id = filter_var($usuario_id, FILTER_VALIDATE_INT);
-                if ($usuario_id === false) {
-                    continue;
-                }
-
-                $status = sanitizeInput((string)$status);
-                $stmt_pre->bind_param('iis', $id, $usuario_id, $status);
+                $stmt_pre->bind_param("iis", $id, $usuario_id, $status);
                 $stmt_pre->execute();
             }
         }
 
-        if (isset($_POST['delete_midias']) && is_array($_POST['delete_midias'])) {
-            $stmt_select_midia = $conn->prepare('SELECT caminho FROM rdo_fotos WHERE id = ?');
-            $stmt_delete_midia = $conn->prepare('DELETE FROM rdo_fotos WHERE id = ?');
-            if (!$stmt_select_midia || !$stmt_delete_midia) {
-                throw new Exception('Falha ao preparar remoção de mídias: ' . $conn->error);
-            }
-
+        // 5. DELETAR MÍDIAS MARCADAS
+        if (isset($_POST['delete_midias'])) {
             foreach ($_POST['delete_midias'] as $midia_id) {
-                $midia_id = filter_var($midia_id, FILTER_VALIDATE_INT);
-                if ($midia_id === false) {
-                    continue;
+                $midia_id = (int)$midia_id;
+                $res = $conn->query("SELECT caminho FROM rdo_fotos WHERE id = $midia_id");
+                if ($row = $res->fetch_assoc()) {
+                    $caminho_arquivo = __DIR__ . "/" . $row['caminho'];
+                    if (file_exists($caminho_arquivo)) unlink($caminho_arquivo);
                 }
+                $conn->query("DELETE FROM rdo_fotos WHERE id = $midia_id");
+            }
+        }
 
-                $stmt_select_midia->bind_param('i', $midia_id);
-                $stmt_select_midia->execute();
-                $result = $stmt_select_midia->get_result();
-
-                if ($row = $result->fetch_assoc()) {
-                    $uploadPath = __DIR__ . '/' . ltrim($row['caminho'], '/');
-                    if (is_file($uploadPath)) {
-                        unlink($uploadPath);
+        // 6. UPLOAD DE NOVAS MÍDIAS (Adicionado)
+        if (isset($_FILES['novas_midias']) && !empty($_FILES['novas_midias']['name'][0])) {
+            $diretorio_fisico = __DIR__ . "/uploads/";
+            foreach ($_FILES['novas_midias']['tmp_name'] as $key => $tmp_name) {
+                if ($_FILES['novas_midias']['error'][$key] === UPLOAD_ERR_OK) {
+                    $ext = strtolower(pathinfo($_FILES['novas_midias']['name'][$key], PATHINFO_EXTENSION));
+                    $nome_unico = "RDO_EDIT_" . $id . "_" . uniqid() . "." . $ext;
+                    
+                    if (move_uploaded_file($tmp_name, $diretorio_fisico . $nome_unico)) {
+                        $caminho_db = "uploads/" . $nome_unico;
+                        $conn->query("INSERT INTO rdo_fotos (rdo_id, caminho) VALUES ($id, '$caminho_db')");
                     }
                 }
-
-                $stmt_delete_midia->bind_param('i', $midia_id);
-                $stmt_delete_midia->execute();
             }
         }
 
-        if (isset($_FILES['novas_midias']) && is_array($_FILES['novas_midias']['tmp_name'])) {
-            foreach ($_FILES['novas_midias']['tmp_name'] as $index => $tmpName) {
-                if (empty($tmpName) || $_FILES['novas_midias']['error'][$index] !== UPLOAD_ERR_OK) {
-                    continue;
-                }
-
-                $upload = safeUploadFile(
-                    [
-                        'name' => $_FILES['novas_midias']['name'][$index],
-                        'tmp_name' => $tmpName,
-                        'error' => $_FILES['novas_midias']['error'][$index],
-                        'size' => $_FILES['novas_midias']['size'][$index],
-                    ],
-                    ['jpg', 'jpeg', 'png', 'pdf'],
-                    10 * 1024 * 1024,
-                    __DIR__ . '/uploads'
-                );
-
-                $caminho_db = 'uploads/' . $upload['filename'];
-                executeQuery($conn, 'INSERT INTO rdo_fotos (rdo_id, caminho) VALUES (?, ?)', 'is', $id, $caminho_db);
-            }
-        }
-
+        // Se chegou aqui, confirma todas as alterações
         $conn->commit();
-        header('Location: listar_rdos.php?status=sucesso');
-        exit();
+        header("Location: listar_rdos.php?status=sucesso");
+        exit;
+
     } catch (Exception $e) {
+        // Se deu erro, desfaz tudo
         $conn->rollback();
-        error_log('RDO update failure: ' . $e->getMessage());
-        header('Location: listar_rdos.php?status=erro');
-        exit();
+        die("Erro ao atualizar: " . $e->getMessage());
     }
 }

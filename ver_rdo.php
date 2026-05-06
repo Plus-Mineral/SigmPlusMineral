@@ -26,14 +26,45 @@ $stmt_e->bind_param("i", $id);
 $stmt_e->execute();
 $equipe = $stmt_e->get_result();
 
-// Buscar amostras de densidade para o Gráfico
-$sql_densidade = "SELECT horario_amostra, valor_densidade FROM rdo_densidades WHERE rdo_id = " . (int)$id . " ORDER BY horario_amostra ASC";
-$res_densidade = $conn->query($sql_densidade);
-$labels_densidade = [];
-$valores_densidade = [];
+// 1. Busca todas as amostras uma única vez
+$sql_densidade = "SELECT horario_amostra, valor_densidade, vazao_m3h, tipo FROM rdo_densidades WHERE rdo_id = ? ORDER BY horario_amostra ASC";
+$stmt_dens = $conn->prepare($sql_densidade);
+$stmt_dens->bind_param("i", $id);
+$stmt_dens->execute();
+$res_densidade = $stmt_dens->get_result();
+
+// 2. Inicializa os arrays que serão usados no HTML e no JS
+$amostras_entrada = [];
+$amostras_saida = [];
+$amostras_por_hora = []; // Para organizar o gráfico
+
 while($d = $res_densidade->fetch_assoc()) {
-    $labels_densidade[] = date('H:i', strtotime($d['horario_amostra']));
-    $valores_densidade[] = $d['valor_densidade'];
+    $hora = date('H:i', strtotime($d['horario_amostra']));
+    
+    // Organiza para as Tabelas HTML
+    if ($d['tipo'] == 'entrada') {
+        $amostras_entrada[] = $d;
+    } else {
+        $amostras_saida[] = $d;
+    }
+
+    // Organiza para o Gráfico (agrupa por hora para evitar labels duplicados no eixo X)
+    $amostras_por_hora[$hora][$d['tipo']] = (float)$d['valor_densidade'];
+}
+
+// 3. Prepara as variáveis específicas para o Chart.js
+$labels = [];
+$dens_entrada_grafico = [];
+$dens_saida_grafico = [];
+
+// Ordena as chaves (horários) para garantir a ordem cronológica no gráfico
+ksort($amostras_por_hora);
+
+foreach($amostras_por_hora as $hora => $tipos) {
+    $labels[] = $hora;
+    // Se não houver leitura de um tipo em determinada hora, envia null para o gráfico não quebrar
+    $dens_entrada_grafico[] = $tipos['entrada'] ?? null;
+    $dens_saida_grafico[] = $tipos['saida'] ?? null;
 }
 
 // 2. Busca Paradas
@@ -176,27 +207,65 @@ $midias = $stmt_m->get_result();
             </div>
             
             <div class="card card-detalhe p-4">
-                <div class="section-title">Controle de Densidade</div>
-                <div style="height: 250px; margin-bottom: 30px;">
-                    <canvas id="graficoDensidade"></canvas>
-                </div>
-                <div class="row g-2">
-                    <?php 
-                    if ($res_densidade && $res_densidade->num_rows > 0):
-                        $res_densidade->data_seek(0); 
-                        while($d = $res_densidade->fetch_assoc()): 
-                    ?>
-                    <div class="col-md-2 col-4">
-                        <div class="p-2 border rounded bg-light text-center" style="font-size: 0.85rem;">
-                            <small class="d-block text-muted"><?= date('H:i', strtotime($d['horario_amostra'])) ?></small>
-                            <span class="fw-bold text-dark"><?= number_format($d['valor_densidade'], 2, ',', '.') ?></span>
-                        </div>
-                    </div>
-                    <?php endwhile; else: ?>
-                        <div class="col-12 text-center text-muted small">Nenhuma densidade registrada neste turno.</div>
-                    <?php endif; ?>
-                </div>
+    <div class="section-title">Controle de Vazão e Densidade</div>
+    
+    <!-- Gráfico Unificado -->
+    <div style="height: 250px; margin-bottom: 30px;">
+        <canvas id="graficoDensidade"></canvas>
+    </div>
+
+    <div class="row">
+        <!-- Tabela Entrada -->
+        <div class="col-md-6 border-end">
+            <h6 class="fw-bold text-primary small mb-3"><i class="bi bi-arrow-right-circle"></i> VAZÃO DE ENTRADA</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover" style="font-size: 0.85rem;">
+                    <thead class="bg-light">
+                        <tr>
+                            <th>Horário</th>
+                            <th>M³/h</th>
+                            <th>g/Cm³</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach($amostras_entrada as $am): ?>
+                        <tr>
+                            <td><?= date('H:i', strtotime($am['horario_amostra'])) ?></td>
+                            <td><?= number_format($am['vazao_m3h'], 2, ',', '.') ?></td>
+                            <td class="fw-bold"><?= number_format($am['valor_densidade'], 3, ',', '.') ?></td>
+                        </tr>
+                        <?php endforeach; if(empty($amostras_entrada)) echo '<tr><td colspan="3" class="text-center text-muted">Nenhum registro.</td></tr>'; ?>
+                    </tbody>
+                </table>
             </div>
+        </div>
+
+        <!-- Tabela Saída -->
+        <div class="col-md-6">
+            <h6 class="fw-bold text-success small mb-3"><i class="bi bi-arrow-left-circle"></i> VAZÃO DE SAÍDA</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover" style="font-size: 0.85rem;">
+                    <thead class="bg-light">
+                        <tr>
+                            <th>Horário</th>
+                            <th>M³/h</th>
+                            <th>g/Cm³</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach($amostras_saida as $am): ?>
+                        <tr>
+                            <td><?= date('H:i', strtotime($am['horario_amostra'])) ?></td>
+                            <td><?= number_format($am['vazao_m3h'], 2, ',', '.') ?></td>
+                            <td class="fw-bold"><?= number_format($am['valor_densidade'], 3, ',', '.') ?></td>
+                        </tr>
+                        <?php endforeach; if(empty($amostras_saida)) echo '<tr><td colspan="3" class="text-center text-muted">Nenhum registro.</td></tr>'; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
 
             <div class="card card-detalhe p-4">
                 <div class="section-title">Relatório Descritivo do Turno</div>
@@ -276,25 +345,41 @@ if (ctx) {
     new Chart(ctx, {
         type: 'line',
         data: {
-            labels: <?php echo json_encode($labels_densidade); ?>,
-            datasets: [{
-                label: 'Densidade (t/m³)',
-                data: <?php echo json_encode($valores_densidade); ?>,
-                borderColor: '#b08d57',
-                backgroundColor: 'rgba(176, 141, 87, 0.1)',
-                borderWidth: 2,
-                fill: true,
-                tension: 0.3,
-                pointRadius: 4
-            }]
+            labels: <?php echo json_encode($labels); ?>,
+            datasets: [
+                {
+                    label: 'Entrada (g/cm³)',
+                    data: <?php echo json_encode($dens_entrada_grafico); ?>,
+                    borderColor: '#0d6efd',
+                    backgroundColor: '#0d6efd',
+                    borderWidth: 3,
+                    tension: 0.4,
+                    pointStyle: 'circle',
+                    pointRadius: 5
+                },
+                {
+                    label: 'Saída (g/cm³)',
+                    data: <?php echo json_encode($dens_saida_grafico); ?>,
+                    borderColor: '#e95939',
+                    borderDash: [5, 5],
+                    borderWidth: 2,
+                    tension: 0.4,
+                    pointStyle: 'rect',
+                    pointRadius: 5
+                }
+            ]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
+            plugins: {
+                legend: { position: 'top', labels: { usePointStyle: true } }
+            },
             scales: {
-                y: { beginAtZero: false, grid: { color: '#f0f0f0' } },
-                x: { grid: { display: false } }
+                y: { 
+                    beginAtZero: false,
+                    ticks: { callback: function(value) { return value.toFixed(2); } }
+                }
             }
         }
     });

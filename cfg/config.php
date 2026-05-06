@@ -510,6 +510,9 @@ function sqlFiltroVisibilidade($prefix = '', $incluir_and = true) {
 // 9. CONFIGURAÇÕES DE SEGURANÇA ADICIONAIS
 // ============================================
 
+// Definir timeout de sessão (1 hora = 3600 segundos)
+define('SESSION_TIMEOUT', 3600);
+
 // Armazenar IP do usuário na sessão (para auditoria)
 if (session_status() === PHP_SESSION_NONE) {
     $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
