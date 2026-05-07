@@ -1,5 +1,5 @@
 <?php
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 // 1. CONFIGURAÇÕES TÉCNICAS (DIÂMETROS ESPECÍFICOS EM METROS)
 $D_BA01      = 0.400; // Bomba de Alimentação

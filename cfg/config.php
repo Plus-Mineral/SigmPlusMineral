@@ -197,7 +197,7 @@ if ($status_licenca !== true && !$is_admin_page) {
             <h2 style='color:#ef4444;'>⚠️ BLOQUEIO DE SEGURANÇA</h2>
             <p style='color:#94a3b8;max-width:500px;'>" . htmlspecialchars($msg) . "</p>
             <br>
-            <a href='admin_licenca.php' style='background:#2563eb;color:#fff;padding:12px 25px;text-decoration:none;border-radius:8px;font-weight:bold;'>Inserir Nova Licença</a>
+            <a href='admin/admin_licenca.php' style='background:#2563eb;color:#fff;padding:12px 25px;text-decoration:none;border-radius:8px;font-weight:bold;'>Inserir Nova Licença</a>
          </div>");
 }
 

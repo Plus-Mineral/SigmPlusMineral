@@ -24,7 +24,7 @@
         <h1>Acesso Interrompido</h1>
         <p>Detectamos uma falha na validação da sua licença ou tentativa de modificação nos arquivos de núcleo do sistema <strong>SIGM MASTER 3.1</strong>.</p>
         
-        <a href="admin_licenca.php" class="btn-support">Gerenciar Licença</a>
+        <a href="admin/admin_licenca.php" class="btn-support">Gerenciar Licença</a>
         
         <div class="footer">
             Desenvolvido por Origens Technology &copy; 2026

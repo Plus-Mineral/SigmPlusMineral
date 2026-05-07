@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // Define o cabeçalho como JSON para evitar problemas de interpretação no JS
 header('Content-Type: application/json');

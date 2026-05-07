@@ -1,6 +1,6 @@
 <?php
-require_once('auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once('../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // Usa as variáveis que você já definiu no seu auth.php
 if (!$is_master && !$is_gerente && !$is_admin) {

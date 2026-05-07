@@ -2,7 +2,7 @@
 require_once('../auth.php');
 checkPageAccess($acesso_dp); 
 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // 1. Lógica para CADASTRAR novo colaborador
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['cadastrar_colaborador'])) {

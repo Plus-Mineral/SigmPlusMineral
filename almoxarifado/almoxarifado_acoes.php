@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // --- NOVA LÓGICA: ALTERAR STATUS DE UMA VARIAÇÃO ESPECÍFICA ---
 if (isset($_GET['acao']) && $_GET['acao'] == 'status_variacao') {

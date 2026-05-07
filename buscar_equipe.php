@@ -1,5 +1,5 @@
 <?php
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 $turno = sanitizeInput($_GET['turno'] ?? 'A');
 $allowedTurnos = ['A', 'B', 'C', 'D'];

@@ -8,7 +8,7 @@
 // 1. CONFIGURAÇÕES, SEGURANÇA E SESSÃO
 // -------------------------------------------------------------------------
 require_once('auth.php'); // Certifique-se que session_start() está aqui
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 // Inicializar ErrorHandler para capturar erros e salvar logs
 require_once(__DIR__ . '/helpers/ErrorHandler.php');

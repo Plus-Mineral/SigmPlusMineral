@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // 1. Busca APENAS OS 'Aberta' e 'Em Execução' para a listagem lateral
 $sql_lista = "SELECT id, tag_equipamento, status, prioridade_real, data_inicio 

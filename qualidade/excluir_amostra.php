@@ -1,6 +1,6 @@
 <?php
-require_once('auth.php');
-require_once(__DIR__ . '/../config.php');
+require_once('../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // 1. VALIDAÇÃO DO ID
 if (isset($_GET['id']) && !empty($_GET['id'])) {

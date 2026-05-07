@@ -7,7 +7,7 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
 if (session_status() === PHP_SESSION_NONE) { session_start(); }
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 function prepararFoto($campoBase) {
     $caminhoArquivo = $_POST[$campoBase . '_path'] ?? "";

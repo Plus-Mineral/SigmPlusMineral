@@ -243,13 +243,13 @@ require_once('dashboard_logic.php');
             <div class="section-header mt-4 text-uppercase"
                 style="font-size: 0.65rem; color: #D4AF37; font-weight: 700; padding-left: 20px; letter-spacing: 1px; text-shadow: 0px 0px 5px rgba(212, 175, 55, 0.2);">
                 Operacional</div>
-            <a href="producao.php" class="nav-link"><i class="bi bi-hammer"></i><span>Produção</span></a>
-            <a href="listar_rdos.php" class="nav-link"><i class="bi bi-journal-text"></i><span>RDO Digital</span></a>
+            <a href="producao/producao.php" class="nav-link"><i class="bi bi-hammer"></i><span>Produção</span></a>
+            <a href="rdo/listar_rdos.php" class="nav-link"><i class="bi bi-journal-text"></i><span>RDO Digital</span></a>
             <a href="manutencao/solicitar_servico.php" class="nav-link"><i
                     class="bi bi-journal-text"></i><span>Solicitar Manutenção</span></a>
 
             <?php if (in_array($cargo_usuario, $acesso_qualidade)): ?>
-            <a href="dashboard_qualidade.php" class="nav-link"><i
+            <a href="qualidade/dashboard_qualidade.php" class="nav-link"><i
                     class="bi bi-shield-check"></i><span>Qualidade</span></a>
             <?php endif; ?>
             <?php endif; ?>
@@ -346,7 +346,7 @@ require_once('dashboard_logic.php');
             <div class="section-header mt-4 text-uppercase"
                 style="font-size: 0.65rem; color: #D4AF37; font-weight: 700; padding-left: 20px; letter-spacing: 1px; text-shadow: 0px 0px 5px rgba(212, 175, 55, 0.2);">
                 Gerência</div>
-            <a href="configuracoes_metas.php" class="nav-link"><i class="bi bi-sliders text-warning"></i><span>Metas do
+            <a href="admin/configuracoes_metas.php" class="nav-link"><i class="bi bi-sliders text-warning"></i><span>Metas do
                     Sistema</span></a>
 
             <a href="../relatorios/relatorio_executivo.php" class="nav-link">
@@ -361,9 +361,9 @@ require_once('dashboard_logic.php');
             <?php if (in_array($cargo_usuario, $acesso_master)): ?>
             <div class="section-header mt-4 text-warning text-uppercase"
                 style="font-size: 0.65rem; padding-left: 20px; letter-spacing: 1px;">Configurações Master</div>
-            <a href="admin_usuarios.php" class="nav-link"><i
+            <a href="admin/admin_usuarios.php" class="nav-link"><i
                     class="bi bi-shield-lock-fill text-warning"></i><span>Gerenciar Usuários</span></a>
-            <a href="logs_sistema.php" class="nav-link"><i class="bi bi-terminal text-warning"></i><span>Logs de
+            <a href="admin/logs_sistema.php" class="nav-link"><i class="bi bi-terminal text-warning"></i><span>Logs de
                     Erros</span></a>
             <?php endif; ?>
 
@@ -908,7 +908,7 @@ require_once('dashboard_logic.php');
                     <div class="d-flex justify-content-between mb-2">
                         <span class="text-muted fw-bold small text-uppercase">Produção <?= $meta[0] ?></span>
                         <span
-                            class="badge <?= $meta[3] >= 100 ? 'bg-success' : 'bg-dark' ?>"><?= round($meta[3]) ?>%</span>
+                            class="badge bg-<?= $meta[3] ?>"><?= round($meta[2]) ?>%</span>
                     </div>
                     <h3 class="fw-bold mb-1 fs-4"><?= number_format($meta[1], 1, ',', '.') ?> m³</h3>
                     <small class="text-muted d-block mb-2">Meta: <?= number_format($meta[2], 0, ',', '.') ?> m³</small>

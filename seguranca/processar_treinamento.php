@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // --- LÓGICA DE EXCLUSÃO ---
 if (isset($_GET['excluir'])) {

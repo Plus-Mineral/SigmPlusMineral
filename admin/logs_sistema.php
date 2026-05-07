@@ -1,7 +1,7 @@
 <?php
-require_once('auth.php');
+require_once(__DIR__ . '/../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 checkPageAccess($acesso_master); // Segurança Máxima
-require_once(__DIR__ . '/../config.php');
 
 // Busca os logs e traz o nome e a função da tabela de usuários associada
 $sql = "SELECT l.*, u.nome_completo, u.funcao 

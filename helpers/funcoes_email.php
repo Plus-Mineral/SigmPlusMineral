@@ -2,7 +2,7 @@
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 
-require '../vendor/autoload.php'; // Certifique-se de ter o PHPMailer via Composer
+require __DIR__ . '/../vendor/autoload.php'; // Certifique-se de ter o PHPMailer via Composer
 
 function enviarComprovanteEPI($dados_epi, $dados_usuario) {
     $mail = new PHPMailer(true);

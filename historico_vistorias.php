@@ -1,6 +1,6 @@
 <?php
 require_once('auth.php');
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 // 1. Filtros
 $filtro_carro = $conn->real_escape_string($_GET['carro'] ?? '');

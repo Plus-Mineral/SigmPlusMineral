@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // Verifica se o usuário tem permissão
 if (!$acesso_administrativo && !$acesso_gerencial) {

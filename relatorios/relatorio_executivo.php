@@ -5,7 +5,7 @@
  */
 require_once('../auth.php');
 checkPageAccess($acesso_gerencial); 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // 1. CONFIGURAÇÕES TÉCNICAS (DIÂMETROS EM METROS)
 $D_BA01       = 0.400; 

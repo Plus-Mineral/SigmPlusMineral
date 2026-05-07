@@ -3,9 +3,9 @@
  * SIGM MASTER - CONFIGURAÇÃO DE METAS E PREÇOS
  * Correção: Compatibilidade com ENUM e estrutura de tipos
  */
-require_once('auth.php');
-checkPageAccess($acesso_gerencial); 
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
+checkPageAccess($acesso_gerencial);
 
 $mensagem = "";
 

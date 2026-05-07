@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // 1. Total de Itens em Estoque (Soma física de todas as unidades)
 $res_total = $conn->query("SELECT SUM(quantidade) as total FROM almoxarifado_estoque");

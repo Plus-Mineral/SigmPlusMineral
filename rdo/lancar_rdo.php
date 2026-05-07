@@ -1,6 +1,6 @@
 <?php
-require_once('auth.php');
-require_once(__DIR__ . '/../config.php');
+require_once('../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // Define o turno inicial baseado na sessão
 $meu_turno_inicial = $_SESSION['turno'] ?? 'A';

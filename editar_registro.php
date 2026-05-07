@@ -1,6 +1,6 @@
 <?php
 require_once('auth.php'); // Certifique-se que este arquivo faz o session_start()
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 // 1. VALIDAÇÃO DE ACESSO (Usando 'funcao' que é o que seu login grava)
 $acesso_gerencial = ['Developer', 'Diretor', 'Gestor de Contrato', 'Engenheiro Mecânico', 'Supervisor de Produção'];

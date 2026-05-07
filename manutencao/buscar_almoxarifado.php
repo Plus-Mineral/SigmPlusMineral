@@ -1,5 +1,5 @@
 <?php
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 header('Content-Type: application/json');
 
 // Pegamos o termo de busca 'q' que vem do JavaScript
@@ -12,7 +12,7 @@ if (strlen($q) < 2) {
 
 /**
  * SQL REFATORADO
- * Agora buscamos a varia0Š40Š0o espec¨ªfica (estoque_id) para que o t¨¦cnico 
+ * Agora buscamos a variaï¿½0ï¿½4ï¿½0ï¿½0o especï¿½ï¿½fica (estoque_id) para que o tï¿½ï¿½cnico 
  * selecione o item exato (com seu respectivo CA e Tamanho).
  */
 $sql = "SELECT 
@@ -38,15 +38,15 @@ $sql = "SELECT
 
 $stmt = $conn->prepare($sql);
 $busca = "%$q%";
-// Adicionado p.codigo_produto na busca tamb¨¦m para maior precis0Š0o
+// Adicionado p.codigo_produto na busca tambï¿½ï¿½m para maior precisï¿½0ï¿½0o
 $stmt->bind_param("ssss", $busca, $busca, $busca, $busca);
 $stmt->execute();
 $res = $stmt->get_result();
 
 $produtos = [];
 while($row = $res->fetch_assoc()){
-    // Criamos um campo 'codigo' amig¨¢vel para o JavaScript exibir na busca
-    // Prioridade: CA > Patrim0‹0nio > C¨®digo Interno
+    // Criamos um campo 'codigo' amigï¿½ï¿½vel para o JavaScript exibir na busca
+    // Prioridade: CA > Patrimï¿½0ï¿½0nio > Cï¿½ï¿½digo Interno
     if (!empty($row['codigo_ca']) && $row['codigo_ca'] !== 'N/A') {
         $row['codigo'] = "CA: " . $row['codigo_ca'];
     } elseif (!empty($row['codigo_patrimonio'])) {

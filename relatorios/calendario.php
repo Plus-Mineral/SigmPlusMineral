@@ -1,7 +1,7 @@
 <?php
 require_once('../auth.php');
 checkPageAccess($acesso_gerencial); 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 $resumo_areas = ['Itaminas' => 0, 'Processo' => 0, 'Mecânica' => 0, 'Elétrica' => 0];
 $tempo_areas  = ['Itaminas' => 0, 'Processo' => 0, 'Mecânica' => 0, 'Elétrica' => 0];
 

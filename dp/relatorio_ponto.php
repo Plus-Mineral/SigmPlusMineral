@@ -1,6 +1,6 @@
 <?php
-require_once('auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once('../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $user_id = filter_var($_GET['id'] ?? 0, FILTER_VALIDATE_INT);
 $mes_ref = sanitizeInput($_GET['mes'] ?? '');

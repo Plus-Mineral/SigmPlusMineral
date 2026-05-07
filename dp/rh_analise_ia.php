@@ -1,7 +1,7 @@
 <?php
 require_once('../auth.php');
 checkPageAccess($acesso_dp); 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 // BUSCA OS CARGOS CADASTRADOS NA MATRIZ DE COMPETÊNCIAS
 $sql_cargos = "SELECT id, nome_cargo FROM rh_cargos_competencias ORDER BY nome_cargo ASC";
 $res_cargos = $conn->query($sql_cargos);

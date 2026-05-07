@@ -1,6 +1,6 @@
 <?php
-require_once('auth.php');
-require_once(__DIR__ . '/../config.php');
+require_once('../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // --- INSERIR FUNÇÃO DE PROCESSAMENTO AQUI ---
 function calcularIndicadoresRDO($conn, $rdo_id, $data_rdo) {

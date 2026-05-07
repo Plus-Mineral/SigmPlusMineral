@@ -1,7 +1,7 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../cfg/config.php');
-require_once(__DIR__ . '/../../cfg/seguranca_config.php');
+require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../cfg/seguranca_config.php');
 
 $matricula = $_GET['matricula'] ?? '';
 

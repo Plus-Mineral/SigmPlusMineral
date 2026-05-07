@@ -1,7 +1,7 @@
 <?php
-require_once('auth.php');
+require_once('../auth.php');
 checkPageAccess($acesso_qualidade); 
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $mensagem = "";
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {

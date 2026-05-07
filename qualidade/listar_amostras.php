@@ -1,6 +1,6 @@
 <?php
-require_once('auth.php');
-require_once(__DIR__ . '/../config.php');
+require_once('../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $hoje = date('Y-m-d');
 $data_filtro = isset($_GET['data']) ? $_GET['data'] : $hoje;

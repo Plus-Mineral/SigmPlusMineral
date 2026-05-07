@@ -1,7 +1,7 @@
 <?php
 require_once('../auth.php');
 checkPageAccess($acesso_gerencial); 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 if (isset($_GET['id']) && !empty($_GET['id'])) {
     $id = intval($_GET['id']);

@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $id_cargo = $_POST['id_cargo'] ?? null;
 $nome = mysqli_real_escape_string($conn, $_POST['nome_cargo']);

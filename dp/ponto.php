@@ -1,7 +1,7 @@
 <?php
 require_once('auth.php');
 checkPageAccess($acesso_dp); 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $mes_atual = isset($_GET['mes']) ? $_GET['mes'] : date('Y-m');
 

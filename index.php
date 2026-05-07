@@ -1,6 +1,6 @@
 <?php
 session_start();
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 // Se o usuário já estiver logado, manda direto para o Dashboard
 if (isset($_SESSION['usuario_id'])) {

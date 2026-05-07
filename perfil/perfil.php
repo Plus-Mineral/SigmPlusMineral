@@ -1,6 +1,6 @@
 <?php
 session_start();
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 if (!isset($_SESSION['usuario_id']) && !isset($_SESSION['id'])) {
     header("Location: login.php");

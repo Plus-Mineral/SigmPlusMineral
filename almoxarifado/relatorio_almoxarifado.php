@@ -1,6 +1,6 @@
 <?php
 session_start();
-require_once('config.php');
+require_once('../cfg/config.php');
 
 $f_id = $_GET['f_id'] ?? '';
 $f_mat = $_GET['f_mat'] ?? '';

@@ -1,5 +1,5 @@
 <?php
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 if (isset($_GET['matricula'])) {
     $matricula = sanitizeInput($_GET['matricula']);

@@ -1,7 +1,7 @@
 <?php
 require_once('../auth.php');
 checkPageAccess($acesso_dp);
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $sql = "SELECT id, candidato_nome, vaga_pretendida, match_score, arquivo_path, data_analise 
         FROM rh_analises_curriculos 

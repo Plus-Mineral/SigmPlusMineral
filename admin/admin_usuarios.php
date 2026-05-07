@@ -1,7 +1,7 @@
 <?php
-require_once('auth.php');
+require_once(__DIR__ . '/../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
 checkPageAccess($acesso_master);
-require_once(__DIR__ . '/../config.php');
 
 // SEGURANÇA MÁXIMA: Só Developer entra
 //if ($_SESSION['funcao'] !== 'Developer') {

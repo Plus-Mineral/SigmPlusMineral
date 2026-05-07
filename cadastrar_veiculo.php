@@ -1,6 +1,6 @@
 <?php
 require_once('auth.php');
-require_once(__DIR__ . '/../config.php');
+require_once(__DIR__ . '/cfg/config.php');
 
 // SEGURANÇA: Apenas ADM, Developer e Gestão Administrativa
 if (!in_array($_SESSION['funcao'], ['Developer', 'Gestor de Contrato', 'Cordenador Administrativo', 'Analista de Facilities'])) {

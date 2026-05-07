@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php'); // Garante que session_start() exista aqui
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Validação básica de entrada

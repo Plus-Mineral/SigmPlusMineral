@@ -8,7 +8,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-require_once(__DIR__ . '/config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $secret_key = env('LICENSE_SECRET_KEY', 'SIGM_MASTER_ULTRA_SECRET_KEY');
 $secret_iv  = env('LICENSE_SECRET_IV', 'SIGM_IV_VECTOR_123');

@@ -2,7 +2,7 @@
 // 1. Verificações de Segurança e Sessão
 require_once('../auth.php');
 checkPageAccess($acesso_dp); 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 // Configurar cabeçalho para resposta JSON (importante para o fetch do JS)
 header('Content-Type: application/json');

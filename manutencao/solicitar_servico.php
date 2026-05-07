@@ -1,6 +1,6 @@
 <?php
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $id_logado = $_SESSION['usuario_id'] ?? null;
 if (!$id_logado) { die("Erro: Sessão inválida."); }

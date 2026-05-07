@@ -3,7 +3,7 @@
 header('Content-Type: application/json');
 
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $os_id = intval($_POST['os_id']);

@@ -1,7 +1,7 @@
 <?php
 if (session_status() === PHP_SESSION_NONE) { session_start(); }
 require_once('../auth.php');
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 $veiculo_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $tipo_checklist = sanitizeInput($_GET['tipo'] ?? 'inspecao');
