@@ -278,7 +278,7 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
             <div class="logo-box"><img src="../img/logo_plus.png" style="max-width: 100%;"></div>
             <div class="foto-box">
                 <?php if(!empty($user['foto_perfil'])): ?>
-                    <img src="../img/<?= $user['foto_perfil'] ?>" style="max-width: 70%; object-fit: cover;">
+                    <img src="../perfil/img/<?= $user['foto_perfil'] ?>" style="max-width: 70%; object-fit: cover;">
                 <?php else: ?>
                     <span style="font-size: 12px; color: #ccc;">FOTO</span>
                 <?php endif; ?>

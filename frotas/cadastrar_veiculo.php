@@ -11,27 +11,30 @@ if (!in_array($_SESSION['funcao'], ['Developer', 'Gestor de Contrato', 'Cordenad
 $mensagem = "";
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $placa          = strtoupper($_POST['placa']);
-    $prefixo        = $_POST['prefixo'];
-    $modelo         = $_POST['modelo'];
-    $locadora       = $_POST['locadora'];
-    $km_atual       = (int)$_POST['km_atual'];
-    $vencimento     = $_POST['vencimento'];
-    // Novos campos
-    $data_itaminas  = !empty($_POST['data_vistoria_itaminas']) ? $_POST['data_vistoria_itaminas'] : null;
-    $venc_itaminas  = !empty($_POST['vencimento_vistoria_itaminas']) ? $_POST['vencimento_vistoria_itaminas'] : null;
-
-    $sql = "INSERT INTO frota_alugada 
-            (placa, prefixo, modelo, locadora, km_atual, vencimento_contrato, data_vistoria_itaminas, vencimento_vistoria_itaminas) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-    
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("ssssisss", $placa, $prefixo, $modelo, $locadora, $km_atual, $vencimento, $data_itaminas, $venc_itaminas);
-
-    if ($stmt->execute()) {
-        $mensagem = "<div class='alert alert-success shadow-sm border-0'><i class='bi bi-check-circle-fill me-2'></i>Veículo <strong>$placa</strong> registrado com sucesso!</div>";
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $mensagem = "<div class='alert alert-danger shadow-sm border-0'><i class='bi bi-lock-fill me-2'></i>Requisição inválida. Atualize a página e tente novamente.</div>";
     } else {
-        $mensagem = "<div class='alert alert-danger shadow-sm border-0'><i class='bi bi-exclamation-triangle-fill me-2'></i>Erro: Placa já cadastrada ou falha na conexão com o banco.</div>";
+        $placa          = strtoupper(sanitizeInput($_POST['placa'] ?? ''));
+        $prefixo        = sanitizeInput($_POST['prefixo'] ?? '');
+        $modelo         = sanitizeInput($_POST['modelo'] ?? '');
+        $locadora       = sanitizeInput($_POST['locadora'] ?? '');
+        $km_atual       = filter_var($_POST['km_atual'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['default' => 0]]);
+        $vencimento     = !empty($_POST['vencimento']) ? validateDate($_POST['vencimento']) : null;
+        $data_itaminas  = !empty($_POST['data_vistoria_itaminas']) ? validateDate($_POST['data_vistoria_itaminas']) : null;
+        $venc_itaminas  = !empty($_POST['vencimento_vistoria_itaminas']) ? validateDate($_POST['vencimento_vistoria_itaminas']) : null;
+
+        $sql = "INSERT INTO frota_alugada 
+                (placa, prefixo, modelo, locadora, km_atual, vencimento_contrato, data_vistoria_itaminas, vencimento_vistoria_itaminas) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        
+        $stmt = $conn->prepare($sql);
+        $stmt->bind_param("ssssisss", $placa, $prefixo, $modelo, $locadora, $km_atual, $vencimento, $data_itaminas, $venc_itaminas);
+
+        if ($stmt->execute()) {
+            $mensagem = "<div class='alert alert-success shadow-sm border-0'><i class='bi bi-check-circle-fill me-2'></i>Veículo <strong>" . htmlspecialchars($placa, ENT_QUOTES, 'UTF-8') . "</strong> registrado com sucesso!</div>";
+        } else {
+            $mensagem = "<div class='alert alert-danger shadow-sm border-0'><i class='bi bi-exclamation-triangle-fill me-2'></i>Erro: Placa já cadastrada ou falha na conexão com o banco.</div>";
+        }
     }
 }
 ?>
@@ -82,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             <div class="card form-card shadow-sm p-4">
                 <form method="POST">
-                    
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                     <div class="section-title">Informações Técnicas do Veículo</div>
                     <div class="row g-3 mb-4">
                         <div class="col-md-3">

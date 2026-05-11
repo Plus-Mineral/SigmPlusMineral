@@ -1,7 +1,9 @@
 <?php
-require_once('auth.php');
+
+require_once('../auth.php');
 checkPageAccess($acesso_dp); 
 require_once(__DIR__ . '/../cfg/config.php');
+require_once('../cfg/function_ponto.php');
 
 $mes_atual = isset($_GET['mes']) ? $_GET['mes'] : date('Y-m');
 
@@ -12,14 +14,7 @@ $sql = "SELECT id, matricula, nome_completo, turno, funcao
         ORDER BY nome_completo ASC";
 $funcionarios = $conn->query($sql);
 
-// Reaproveitamos a sua lógica do auth.php para filtrar quem não deve bater ponto
-function deveBaterPonto($funcao, $acesso_gerencial, $acesso_administrativo) {
-    // Se a função do cara está na lista de gerentes ou admin, retorna falso
-    if (in_array($funcao, $acesso_gerencial) || in_array($funcao, $acesso_administrativo)) {
-        return false;
-    }
-    return true;
-}
+
 
 // Função auxiliar para calcular horas com a regra de 1h de intervalo pré-assinalado
 function calcularResumoMensal($user_id, $mes, $conn) {
@@ -63,6 +58,7 @@ function calcularResumoMensal($user_id, $mes, $conn) {
 <head>
     <meta charset="UTF-8">
     <title>Controle de Ponto Geral | Plus Mineral</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <style>
@@ -83,8 +79,12 @@ function calcularResumoMensal($user_id, $mes, $conn) {
             <p class="small mb-0 opacity-75">Período de Referência: <?= date('m/Y', strtotime($mes_atual)) ?></p>
         </div>
         <div class="d-flex gap-3">
+            <a href="escala.php" class="btn btn-warning btn-sm text-dark fw-bold">
+                        <i class="bi bi-calendar3"></i> Escala
+                    </a>
             <input type="month" class="form-control form-control-sm" value="<?= $mes_atual ?>" onchange="location.href='?mes='+this.value">
-            <a href="gestao_dp.php" class="btn btn-outline-light btn-sm">Voltar</a>
+            
+            <a href="../dashboard.php" class="btn btn-outline-light btn-sm">Voltar</a>
         </div>
     </div>
 </div>
@@ -92,15 +92,14 @@ function calcularResumoMensal($user_id, $mes, $conn) {
 <div class="container">
     <div class="row">
         <?php while($f = $funcionarios->fetch_assoc()): 
-            
-            // AQUI ESTÁ A CORREÇÃO:
-            // Verificamos se a função do usuário atual está nos grupos de acesso restritos
-            if (!deveBaterPonto($f['funcao'], $acesso_gerencial, $acesso_administrativo)) {
-                continue; // Pula este usuário e vai para o próximo do loop
-            }
+    
+    
+    if (!deveBaterPonto($f['funcao'], $grupo_ponto_obrigatorio)) {
+        continue; // Se não deve bater ponto, pula para o próximo funcionário
+    }
 
-            $resumo = calcularResumoMensal($f['id'], $mes_atual, $conn);
-        ?>
+    $resumo = calcularResumoMensal($f['id'], $mes_atual, $conn);
+?>
         <div class="col-md-12">
             <div class="card card-funcionario shadow-sm">
                 <div class="card-body d-flex align-items-center justify-content-between">

@@ -3,28 +3,34 @@ require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $veiculo_id = $_POST['veiculo_id'];
-    $data = $_POST['data'];
-    $km = $_POST['km'];
-    $litros = $_POST['litros'];
-    $valor = $_POST['valor'];
-    $posto = $_POST['posto'];
-    $tipo = $_POST['tipo'];
-    $usuario = $_SESSION['usuario_id'];
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = 'Requisição inválida. Atualize a página e tente novamente.';
+    } else {
+        $veiculo_id = filter_var($_POST['veiculo_id'] ?? 0, FILTER_VALIDATE_INT);
+        $data = !empty($_POST['data']) ? validateDate($_POST['data']) : date('Y-m-d');
+        $km = filter_var($_POST['km'] ?? 0, FILTER_VALIDATE_INT);
+        $litros = filter_var($_POST['litros'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $valor = filter_var($_POST['valor'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $posto = sanitizeInput($_POST['posto'] ?? '');
+        $tipo = sanitizeInput($_POST['tipo'] ?? '');
+        $usuario = $_SESSION['usuario_id'];
 
-    // 1. Insere o abastecimento
-    $sql = "INSERT INTO consumo_combustivel (veiculo_id, data_abastecimento, km_odometro, litros, valor_total, posto_combustivel, tipo_combustivel, operador_id) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("isiddssi", $veiculo_id, $data, $km, $litros, $valor, $posto, $tipo, $usuario);
+        // 1. Insere o abastecimento
+        $sql = "INSERT INTO consumo_combustivel (veiculo_id, data_abastecimento, km_odometro, litros, valor_total, posto_combustivel, tipo_combustivel, operador_id) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        $stmt = $conn->prepare($sql);
+        $stmt->bind_param("isiddssi", $veiculo_id, $data, $km, $litros, $valor, $posto, $tipo, $usuario);
 
-    if ($stmt->execute()) {
-        // 2. Atualiza o KM atual na tabela frota_alugada automaticamente
-        $upd = $conn->prepare("UPDATE frota_alugada SET km_atual = ? WHERE id = ?");
-        $upd->bind_param("ii", $km, $veiculo_id);
-        $upd->execute();
-        
-        $sucesso = "Abastecimento registrado e KM do veículo atualizado!";
+        if ($stmt->execute()) {
+            // 2. Atualiza o KM atual na tabela frota_alugada automaticamente
+            $upd = $conn->prepare("UPDATE frota_alugada SET km_atual = ? WHERE id = ?");
+            $upd->bind_param("ii", $km, $veiculo_id);
+            $upd->execute();
+            
+            $sucesso = "Abastecimento registrado e KM do veículo atualizado!";
+        } else {
+            $erro = 'Erro ao registrar abastecimento. Verifique os dados e tente novamente.';
+        }
     }
 }
 
@@ -51,6 +57,7 @@ $veiculos = $conn->query("SELECT id, placa, modelo FROM frota_alugada WHERE stat
         <div class="card-body">
             <?php if(isset($sucesso)) echo "<div class='alert alert-success'>$sucesso</div>"; ?>
             <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <div class="mb-3">
                     <label class="form-label">Veículo</label>
                     <select name="veiculo_id" class="form-select" required>

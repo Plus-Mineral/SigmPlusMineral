@@ -472,6 +472,7 @@ if ($is_dp || $is_almoxarifado) {
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="tipo" value="Entrada">
             <input type="hidden" name="produto_id" class="hidden_prod_id">
+            <input type="hidden" name="estoque_id" class="hidden_estoque_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">
 
             <div class="modal-header bg-success text-white">
@@ -526,6 +527,7 @@ if ($is_dp || $is_almoxarifado) {
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="tipo" value="Saida">
             <input type="hidden" name="produto_id" class="hidden_prod_id">
+            <input type="hidden" name="estoque_id" class="hidden_estoque_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">
             <input type="hidden" name="setor_item" class="hidden_setor">
 
@@ -594,6 +596,7 @@ if ($is_dp || $is_almoxarifado) {
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="tipo" value="Devolucao">
             <input type="hidden" name="produto_id" class="hidden_prod_id">
+            <input type="hidden" name="estoque_id" class="hidden_estoque_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">
 
             <div class="modal-header bg-warning text-dark">
@@ -905,11 +908,9 @@ function dispararAcao(tipo) {
             $modal.find('form')[0].reset();
             $modal.find('.info_prod_area').addClass('d-none');
             
-            // --- CORREÇÃO AQUI: Passar o setor para o input hidden do modal ---
-            // Certifique-se de ter <input type="hidden" name="setor_item" class="hidden_setor"> no seu HTML do modal
-            $modal.find('.hidden_setor').val(dadosTemporarios.setor);
-
-            // --- LÓGICA VISUAL: Esconde/Mostra o alerta de pendência conforme o setor ---
+                // --- CORREÇÃO AQUI: Passar o setor e o estoque_id para o input hidden do modal ---
+                $modal.find('.hidden_setor').val(dadosTemporarios.setor);
+                $modal.find('.hidden_estoque_id').val(dadosTemporarios.estoqueId || '');
             if (dadosTemporarios.setor === 'Segurança do Trabalho') {
                 $modal.find('.alert-info').fadeIn();
             } else {

@@ -5,477 +5,666 @@ require_once(__DIR__ . '/../cfg/config.php');
 $id = $_GET['id'] ?? null;
 if (!$id) { header("Location: listar_rdos.php"); exit; }
 
-// 1. BUSCA DADOS PRINCIPAIS (RDO)
 $stmt = $conn->prepare("SELECT * FROM rdo_mineracao WHERE id = ?");
-$stmt->bind_param("i", $id);
-$stmt->execute();
+$stmt->bind_param("i", $id); $stmt->execute();
 $rdo = $stmt->get_result()->fetch_assoc();
+if (!$rdo) die("RDO não encontrado.");
 
-if (!$rdo) { die("RDO não encontrado."); }
+$stmt_paradas = $conn->prepare("SELECT * FROM rdo_paradas WHERE rdo_id = ?");
+$stmt_paradas->bind_param('i', $id); $stmt_paradas->execute();
+$res_paradas = $stmt_paradas->get_result(); $stmt_paradas->close();
 
-// 2. BUSCA PARADAS
-$res_paradas = $conn->query("SELECT * FROM rdo_paradas WHERE rdo_id = $id");
+$stmt_dens = $conn->prepare("SELECT * FROM rdo_densidades WHERE rdo_id = ? ORDER BY horario_amostra ASC");
+$stmt_dens->bind_param('i', $id); $stmt_dens->execute();
+$res_dens = $stmt_dens->get_result(); $stmt_dens->close();
 
-// 3. BUSCA DENSIDADES
-$res_dens = $conn->query("SELECT * FROM rdo_densidades WHERE rdo_id = $id ORDER BY horario_amostra ASC");
+$turno_rdo = sanitizeInput($rdo['turno']);
+$sql_pre = "SELECT u.id AS usuario_id, u.nome_completo, p.status FROM usuarios u LEFT JOIN rdo_presenca p ON u.id = p.usuario_id AND p.rdo_id = ? WHERE u.turno = ? ORDER BY u.nome_completo ASC";
+$stmt_presenca = $conn->prepare($sql_pre);
+$stmt_presenca->bind_param('is', $id, $turno_rdo); $stmt_presenca->execute();
+$res_presenca = $stmt_presenca->get_result(); $stmt_presenca->close();
 
-// 4. BUSCA PRESENÇA (Apenas funcionários do turno do RDO)
-$turno_rdo = $rdo['turno'];
-$sql_pre = "SELECT 
-                u.id AS usuario_id, 
-                u.nome_completo, 
-                p.status 
-            FROM usuarios u 
-            LEFT JOIN rdo_presenca p ON u.id = p.usuario_id AND p.rdo_id = $id
-            WHERE u.turno = '$turno_rdo'
-            ORDER BY u.nome_completo ASC";
-$res_presenca = $conn->query($sql_pre);
-
-// 5. BUSCA MÍDIAS
-$res_midias = $conn->query("SELECT * FROM rdo_fotos WHERE rdo_id = $id");
+$stmt_midias = $conn->prepare("SELECT * FROM rdo_fotos WHERE rdo_id = ?");
+$stmt_midias->bind_param('i', $id); $stmt_midias->execute();
+$res_midias = $stmt_midias->get_result(); $stmt_midias->close();
 ?>
-
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Editar RDO #<?= $id ?> | Plus Mineral</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <title>Editar RDO #<?= $id ?> | SIGM</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <style>
-        :root { --plus-dark: #073532; --plus-gold: #b08d57; --plus-accent: #0a4d49; }
-        body { background-color: #f4f7f6; font-family: 'Inter', sans-serif; }
-        .card-rdo { border-radius: 15px; border: none; box-shadow: 0 10px 30px rgba(0,0,0,0.08); overflow: hidden; }
-        .card-header { background: var(--plus-dark) !important; color: white; border: none; }
-        .section-title { 
-            background: #fff; padding: 12px; font-weight: 800; border-radius: 8px; 
-            margin: 30px 0 20px; border-left: 6px solid var(--plus-gold); 
-            display: flex; justify-content: space-between; align-items: center;
-            color: var(--plus-dark); font-size: 0.85rem; text-transform: uppercase;
-        }
-        .parada-row { background: #fff; border: 1px solid #edf2f7; border-radius: 12px; padding: 20px; margin-bottom: 15px; position: relative; border-left: 4px solid var(--plus-gold); }
-        .bico { width: 14px; height: 14px; background: #f0f0f0; border: 1px solid #ccc; border-radius: 3px; cursor: pointer; }
-        .bico.selected { background: var(--plus-gold); border-color: #8c7045; }
-        .espinha-grid { display: flex; gap: 15px; justify-content: center; min-width: 900px; padding-bottom: 10px; }
-        .coluna-bicos { display: flex; flex-direction: column; gap: 5px; align-items: center; }
-        #container-espinha { display: <?= $rdo['obstrucao_bicos'] ? 'block' : 'none' ?>; background: #fff; padding: 25px; border-radius: 12px; border: 1px solid #eee; margin-top: 15px; overflow-x: auto; }
-        .btn-gold { background-color: var(--plus-gold); color: white; border: none; }
-        .btn-gold:hover { background-color: #8c7045; color: white; }
-		.media-preview { position: relative; width: 100px; height: 100px; border-radius: 8px; overflow: hidden; border: 2px solid #ddd; }
-.media-preview img, .media-preview video { width: 100%; height: 100%; object-fit: cover; }
-.btn-remove-media { 
-    position: absolute; top: 2px; right: 2px; 
-    background: rgba(255,0,0,0.8); color: white; border: none; 
-    border-radius: 50%; width: 20px; height: 20px; font-size: 12px; 
-}
-.media-item.marked-delete { opacity: 0.3; filter: grayscale(1); border: 2px solid red; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+        --ore:#C8A96E; --ore-dk:#A07840; --ore-lt:rgba(200,169,110,0.1);
+        --ink:#0D1117; --slate:#1A2233; --steel:#263248;
+        --mist:#8899AA; --cloud:#CDD5E0; --white:#F0F4F8;
+        --danger:#D94F4F; --success:#3DAB6A; --warning:#E8A838; --info:#4A90D9;
+        --radius:8px; --radius-lg:12px;
+    }
+    body {
+        font-family: 'Barlow', sans-serif;
+        background: #111827; color: var(--cloud);
+        min-height: 100vh; padding: 1.5rem; font-size: 14px;
+    }
+    body::before {
+        content: ''; position: fixed; inset: 0;
+        background-image:
+            repeating-linear-gradient(0deg,transparent,transparent 39px,rgba(255,255,255,0.018) 39px,rgba(255,255,255,0.018) 40px),
+            repeating-linear-gradient(90deg,transparent,transparent 39px,rgba(255,255,255,0.018) 39px,rgba(255,255,255,0.018) 40px);
+        pointer-events: none; z-index: 0;
+    }
+    .wrap { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; }
+
+    /* HEADER */
+    .rdo-header {
+        background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.15);
+        border-radius: var(--radius-lg);
+        padding: 1.25rem 1.5rem;
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;
+    }
+    .rdo-id { font-family: 'Barlow Condensed',sans-serif; font-size:1.8rem; font-weight:700; color:var(--ore); line-height:1; }
+    .rdo-sub { font-size:0.72rem; color:var(--mist); margin-top:4px; }
+
+    /* FORM CARD */
+    .card {
+        background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-radius: var(--radius-lg);
+        overflow: hidden; margin-bottom: 1.25rem;
+    }
+    .card-header {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 10px 1.25rem;
+        border-bottom: 1px solid rgba(200,169,110,0.1);
+        background: rgba(200,169,110,0.03);
+    }
+    .section-title {
+        font-size: 0.62rem; font-weight: 700;
+        letter-spacing: 0.18em; text-transform: uppercase;
+        color: var(--ore); display: flex; align-items: center; gap: 6px;
+    }
+    .card-body { padding: 1.25rem; }
+
+    /* FIELDS */
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px,1fr)); gap: 1rem; }
+    .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .field-group { display: flex; flex-direction: column; gap: 5px; }
+    .field-group label {
+        font-size: 0.6rem; font-weight: 700;
+        letter-spacing: 0.15em; text-transform: uppercase; color: var(--mist);
+    }
+    .field-group input,
+    .field-group select,
+    .field-group textarea {
+        background: var(--steel);
+        border: 1px solid rgba(200,169,110,0.15);
+        border-radius: var(--radius);
+        padding: 8px 12px;
+        font-family: 'Barlow', sans-serif; font-size: 0.88rem;
+        color: var(--white); outline: none;
+        transition: border-color 0.15s;
+        width: 100%;
+    }
+    .field-group input:focus,
+    .field-group select:focus,
+    .field-group textarea:focus { border-color: var(--ore); }
+    .field-group select option { background: var(--slate); }
+    .field-group input[readonly] { color: var(--mist); cursor: not-allowed; }
+    .field-group textarea { resize: vertical; min-height: 100px; line-height: 1.6; }
+
+    /* PARADA CARD */
+    .parada-card {
+        background: var(--steel);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-left: 3px solid var(--ore);
+        border-radius: var(--radius);
+        padding: 1rem 1.25rem;
+        margin-bottom: 0.75rem;
+        position: relative;
+    }
+    .btn-remove {
+        position: absolute; top: 10px; right: 10px;
+        background: none; border: none;
+        color: var(--mist); font-size: 1rem; cursor: pointer;
+        width: 24px; height: 24px;
+        display: flex; align-items: center; justify-content: center;
+        border-radius: var(--radius); transition: color 0.15s, background 0.15s;
+    }
+    .btn-remove:hover { color: var(--danger); background: rgba(217,79,79,0.08); }
+
+    /* PRESENÇA */
+    .presenca-table { width: 100%; border-collapse: collapse; }
+    .presenca-table thead th {
+        padding: 8px 12px; font-size: 0.6rem; font-weight: 700;
+        letter-spacing: 0.14em; text-transform: uppercase; color: var(--mist);
+        background: rgba(200,169,110,0.04);
+        border-bottom: 1px solid rgba(200,169,110,0.08);
+    }
+    .presenca-table tbody td {
+        padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.04);
+        color: var(--cloud); font-size: 0.82rem;
+    }
+    .presenca-table tbody tr:last-child td { border-bottom: none; }
+
+    .radio-group { display: flex; gap: 4px; }
+    .radio-btn input[type=radio] { display: none; }
+    .radio-btn label {
+        padding: 5px 12px; border-radius: var(--radius);
+        border: 1px solid rgba(200,169,110,0.2);
+        font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em;
+        text-transform: uppercase; cursor: pointer;
+        transition: all 0.15s; color: var(--mist);
+        display: inline-block;
+    }
+    .radio-btn input[type=radio][value=presente]:checked + label { background: rgba(61,171,106,0.15); color: #6FD4A0; border-color: rgba(61,171,106,0.3); }
+    .radio-btn input[type=radio][value=ausente]:checked  + label { background: rgba(217,79,79,0.15);  color: #F4A0A0; border-color: rgba(217,79,79,0.3);  }
+    .radio-btn label:hover { border-color: var(--ore); color: var(--ore); }
+
+    /* DENSITY TABLE */
+    .dens-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .dens-table thead th {
+        padding: 7px 10px; font-size: 0.58rem; font-weight: 700;
+        letter-spacing: 0.12em; text-transform: uppercase; color: var(--mist);
+        border-bottom: 1px solid rgba(200,169,110,0.08);
+    }
+    .dens-table tbody td { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .dens-table input {
+        background: var(--steel); border: 1px solid rgba(200,169,110,0.12);
+        border-radius: 4px; padding: 5px 8px;
+        font-family: 'Barlow', sans-serif; font-size: 0.8rem;
+        color: var(--white); outline: none; width: 100%;
+        transition: border-color 0.15s;
+    }
+    .dens-table input:focus { border-color: var(--ore); }
+
+    /* BUTTONS */
+    .btn {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 8px 16px; border-radius: var(--radius);
+        font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em;
+        text-transform: uppercase; text-decoration: none; border: 1px solid;
+        cursor: pointer; transition: background 0.15s, color 0.15s;
+        font-family: 'Barlow', sans-serif;
+    }
+    .btn-ghost  { border-color: rgba(200,169,110,0.2); color: var(--mist); background: transparent; }
+    .btn-ghost:hover  { border-color: var(--ore); color: var(--ore); }
+    .btn-ore    { border-color: var(--ore);     color: var(--ink);  background: var(--ore); }
+    .btn-ore:hover    { background: var(--ore-dk); }
+    .btn-outline { border-color: rgba(200,169,110,0.2); color: var(--ore); background: transparent; }
+    .btn-outline:hover { background: var(--ore-lt); }
+    .btn-success { border-color: var(--success); color: var(--ink); background: var(--success); }
+    .btn-success:hover { background: #2e8a55; }
+    .btn-danger  { border-color: rgba(217,79,79,0.3); color: #F4A0A0; background: transparent; }
+    .btn-danger:hover  { background: rgba(217,79,79,0.1); }
+
+    .btn-add {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 6px 14px; border-radius: 20px;
+        font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
+        text-transform: uppercase; border: 1px solid; cursor: pointer;
+        font-family: 'Barlow', sans-serif; transition: all 0.15s;
+    }
+    .btn-add-info { border-color: rgba(74,144,217,0.3); color: #90C0F0; background: transparent; }
+    .btn-add-info:hover { background: rgba(74,144,217,0.1); }
+    .btn-add-success { border-color: rgba(61,171,106,0.3); color: #6FD4A0; background: transparent; }
+    .btn-add-success:hover { background: rgba(61,171,106,0.1); }
+    .btn-add-ore { border-color: rgba(200,169,110,0.3); color: var(--ore); background: transparent; }
+    .btn-add-ore:hover { background: var(--ore-lt); }
+
+    /* MEDIA */
+    .media-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+    .media-thumb {
+        position: relative; width: 90px; height: 90px;
+        border-radius: var(--radius); overflow: hidden;
+        border: 1px solid rgba(200,169,110,0.15); background: var(--ink);
+        flex-shrink: 0;
+    }
+    .media-thumb img, .media-thumb video { width: 100%; height: 100%; object-fit: cover; }
+    .btn-del-media {
+        position: absolute; top: 3px; right: 3px;
+        background: rgba(217,79,79,0.85); color: #fff; border: none;
+        border-radius: 50%; width: 20px; height: 20px;
+        font-size: 11px; cursor: pointer; line-height: 1;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .media-thumb.marked { opacity: 0.25; filter: grayscale(1); outline: 2px solid var(--danger); }
+
+    /* ESPINHA */
+    .espinha-wrap { overflow-x: auto; }
+    .espinha-grid { display: flex; gap: 12px; justify-content: center; min-width: 860px; padding: 1.25rem; }
+    .coluna-bicos { display: flex; flex-direction: column; gap: 5px; align-items: center; }
+    .bico { width: 13px; height: 13px; background: rgba(200,169,110,0.08); border: 1px solid rgba(200,169,110,0.2); border-radius: 3px; cursor: pointer; transition: all 0.1s; }
+    .bico:hover { border-color: var(--ore); background: var(--ore-lt); }
+    .bico.selected { background: var(--danger); border-color: #900; box-shadow: 0 0 5px rgba(217,79,79,0.5); }
+    .col-lbl { font-size: 8px; color: var(--mist); margin-top: 4px; }
+
+    .submit-bar {
+        display: flex; gap: 10px; margin-top: 1.5rem;
+        padding: 1.25rem; background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-radius: var(--radius-lg);
+    }
+
+    @keyframes fadeUp { from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);} }
+    .card { animation: fadeUp 0.35s ease both; }
+
+    @media(max-width:600px) {
+        .form-grid, .form-grid-2 { grid-template-columns: 1fr; }
+    }
     </style>
 </head>
-<body class="py-5">
+<body>
+<div class="wrap">
 
-<div class="container">
-    <div class="card card-rdo">
-        <div class="card-header p-4 d-flex justify-content-between align-items-center">
-            <div>
-                <h4 class="fw-bold mb-0 text-white">EDITAR RDO #<?= $id ?></h4>
-                <p class="small mb-0 opacity-75">Registro Original: <?= date('d/m/Y', strtotime($rdo['data_rdo'])) ?></p>
+    <!-- HEADER -->
+    <div class="rdo-header">
+        <div>
+            <div class="rdo-id">Editar RDO #<?= $id ?></div>
+            <div class="rdo-sub">Registro original: <?= date('d/m/Y', strtotime($rdo['data_rdo'])) ?> · Turno <?= $rdo['turno'] ?></div>
+        </div>
+        <a href="listar_rdos.php" class="btn btn-ghost"><i class="bi bi-arrow-left"></i> Voltar</a>
+    </div>
+
+    <form action="atualizar_rdo.php" method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="id" value="<?= $id ?>">
+        <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
+
+        <!-- DADOS PRINCIPAIS -->
+        <div class="card">
+            <div class="card-header"><span class="section-title"><i class="bi bi-calendar3"></i> Dados do Turno</span></div>
+            <div class="card-body">
+                <div class="form-grid">
+                    <div class="field-group">
+                        <label>Data Operacional</label>
+                        <input type="date" name="data_rdo" value="<?= $rdo['data_rdo'] ?>" required>
+                    </div>
+                    <div class="field-group">
+                        <label>Turno</label>
+                        <select name="turno">
+                            <?php foreach(['A','B','C','D'] as $t): ?>
+                            <option value="<?= $t ?>" <?= $rdo['turno']==$t?'selected':'' ?>>Turno <?= $t ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label>Condição Climática</label>
+                        <select name="clima">
+                            <?php foreach(['Sol','Nublado','Chuva','Chuva Forte'] as $c): ?>
+                            <option value="<?= $c ?>" <?= $rdo['clima']==$c?'selected':'' ?>><?= $c ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label>Líder de Turno</label>
+                        <input type="text" name="lider_turno" value="<?= htmlspecialchars($rdo['lider_turno']) ?>">
+                    </div>
+                </div>
             </div>
-            <a href="listar_rdos.php" class="btn btn-outline-light btn-sm">Voltar</a>
         </div>
 
-        <div class="card-body p-4 p-md-5">
-            <form action="atualizar_rdo.php" method="POST" enctype="multipart/form-data">
-                <input type="hidden" name="id" value="<?= $id ?>">
-                <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
-                
-                <div class="row g-3 mb-4">
-                    <div class="col-md-3">
-                        <label class="form-label fw-bold">Data Operacional</label>
-                        <input type="date" name="data_rdo" class="form-control" value="<?= $rdo['data_rdo'] ?>" required>
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label fw-bold">Turno</label>
-                        <select name="turno" class="form-select">
-                            <?php foreach(['A','B','C','D'] as $t): ?>
-                                <option value="<?= $t ?>" <?= $rdo['turno'] == $t ? 'selected' : '' ?>>Turno <?= $t ?></option>
-                            <?php endforeach; ?>
+        <!-- CHECKLIST -->
+        <div class="card">
+            <div class="card-header"><span class="section-title"><i class="bi bi-clipboard-check"></i> Check-list de Integridade</span></div>
+            <div class="card-body">
+                <div class="form-grid">
+                    <div class="field-group">
+                        <label>Tanque &gt; 85%?</label>
+                        <select name="nivel_agua_ok">
+                            <option value="1" <?= $rdo['nivel_agua_ok']==1?'selected':'' ?>>Sim — Dentro da meta</option>
+                            <option value="0" <?= $rdo['nivel_agua_ok']==0?'selected':'' ?>>Não — Abaixo</option>
                         </select>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label fw-bold">Condição Climática</label>
-                        <select name="clima" class="form-select">
-                            <?php foreach(['Sol','Nublado','Chuva','Chuva Forte'] as $c): ?>
-                                <option value="<?= $c ?>" <?= $rdo['clima'] == $c ? 'selected' : '' ?>><?= $c ?></option>
-                            <?php endforeach; ?>
+                    <div class="field-group">
+                        <label>Calha Obstruída?</label>
+                        <select name="calha_obstruida">
+                            <option value="0" <?= $rdo['calha_obstruida']==0?'selected':'' ?>>Não</option>
+                            <option value="1" <?= $rdo['calha_obstruida']==1?'selected':'' ?>>Sim</option>
                         </select>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label fw-bold">Líder de Turno</label>
-                        <input type="text" name="lider_turno" class="form-control" value="<?= htmlspecialchars($rdo['lider_turno']) ?>">
-                    </div>
-                </div>
-
-                <div class="section-title">Check-list de Integridade</div>
-                <div class="row g-4 mb-4">
-                    <div class="col-md-4">
-                        <label class="fw-bold mb-2">Tanque > 85%?</label>
-                        <select name="nivel_agua_ok" class="form-select">
-                            <option value="1" <?= $rdo['nivel_agua_ok'] == 1 ? 'selected' : '' ?>>Sim (Dentro da Meta)</option>
-                            <option value="0" <?= $rdo['nivel_agua_ok'] == 0 ? 'selected' : '' ?>>Não (Abaixo)</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="fw-bold mb-2">Calha Obstruída?</label>
-                        <select name="calha_obstruida" class="form-select">
-                            <option value="0" <?= $rdo['calha_obstruida'] == 0 ? 'selected' : '' ?>>Não</option>
-                            <option value="1" <?= $rdo['calha_obstruida'] == 1 ? 'selected' : '' ?>>Sim</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="fw-bold mb-2">Bicos Entupidos?</label>
-                        <select name="obstrucao_bicos" class="form-select" onchange="toggleEspinha(this.value == '1')">
-                            <option value="0" <?= $rdo['obstrucao_bicos'] == 0 ? 'selected' : '' ?>>Não</option>
-                            <option value="1" <?= $rdo['obstrucao_bicos'] == 1 ? 'selected' : '' ?>>Sim</option>
+                    <div class="field-group">
+                        <label>Bicos Entupidos?</label>
+                        <select name="obstrucao_bicos" onchange="toggleEspinha(this.value=='1')">
+                            <option value="0" <?= $rdo['obstrucao_bicos']==0?'selected':'' ?>>Não</option>
+                            <option value="1" <?= $rdo['obstrucao_bicos']==1?'selected':'' ?>>Sim</option>
                         </select>
                     </div>
                 </div>
 
-                <div id="container-espinha">
-                    <p class="small text-danger fw-bold">MAPA DE OBSTRUÇÃO</p>
-                    <div class="espinha-grid" id="gridEspinha"></div>
+                <!-- ESPINHA -->
+                <div id="container-espinha" style="display:<?= $rdo['obstrucao_bicos']?'block':'none' ?>;margin-top:1.25rem;">
+                    <div style="font-size:0.65rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:var(--danger);margin-bottom:8px;">
+                        <i class="bi bi-exclamation-octagon me-1"></i> Mapa de Obstrução — clique nos bicos afetados
+                    </div>
+                    <div class="espinha-wrap">
+                        <div class="espinha-grid" id="gridEspinha"></div>
+                    </div>
                     <input type="hidden" name="mapa_obstrucao" id="mapa_obstrucao" value="<?= htmlspecialchars($rdo['mapa_obstrucao'] ?? '') ?>">
                 </div>
+            </div>
+        </div>
 
-                <div class="section-title mt-4">Lista de Presença</div>
-                <div class="table-responsive border rounded-3 p-2 bg-white">
-    <table class="table table-hover align-middle mb-0">
-        <thead class="table-light">
-            <tr>
-                <th>Funcionário (Turno <?= $turno_rdo ?>)</th>
-                <th class="text-center">Status</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php if ($res_presenca->num_rows > 0): ?>
-                <?php while($pre = $res_presenca->fetch_assoc()): ?>
-                <tr>
-                    <td><?= htmlspecialchars($pre['nome_completo']) ?></td>
-                    <td class="text-center">
-                        <div class="btn-group btn-group-sm">
-                            <input type="radio" class="btn-check" name="presenca[<?= $pre['usuario_id'] ?>]" id="p_<?= $pre['usuario_id'] ?>" value="presente" <?= $pre['status'] == 'presente' ? 'checked' : '' ?>>
-                            <label class="btn btn-outline-success" for="p_<?= $pre['usuario_id'] ?>">Presente</label>
+        <!-- PRESENÇA -->
+        <div class="card">
+            <div class="card-header"><span class="section-title"><i class="bi bi-people"></i> Lista de Presença — Turno <?= $turno_rdo ?></span></div>
+            <div class="card-body" style="padding:0;">
+                <table class="presenca-table">
+                    <thead><tr><th style="padding-left:1.25rem;">Funcionário</th><th style="text-align:center;padding-right:1.25rem;">Status</th></tr></thead>
+                    <tbody>
+                    <?php if($res_presenca->num_rows > 0): ?>
+                        <?php while($pre = $res_presenca->fetch_assoc()): ?>
+                        <tr>
+                            <td style="padding-left:1.25rem;font-weight:500;color:var(--white);"><?= htmlspecialchars($pre['nome_completo']) ?></td>
+                            <td style="text-align:center;padding-right:1.25rem;">
+                                <div class="radio-group">
+                                    <div class="radio-btn">
+                                        <input type="radio" name="presenca[<?= $pre['usuario_id'] ?>]" id="p_<?= $pre['usuario_id'] ?>" value="presente" <?= $pre['status']=='presente'?'checked':'' ?>>
+                                        <label for="p_<?= $pre['usuario_id'] ?>">Presente</label>
+                                    </div>
+                                    <div class="radio-btn">
+                                        <input type="radio" name="presenca[<?= $pre['usuario_id'] ?>]" id="a_<?= $pre['usuario_id'] ?>" value="ausente" <?= $pre['status']=='ausente'?'checked':'' ?>>
+                                        <label for="a_<?= $pre['usuario_id'] ?>">Ausente</label>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php endwhile; ?>
+                    <?php else: ?>
+                        <tr><td colspan="2" style="text-align:center;color:var(--mist);padding:1.5rem;">Nenhum funcionário para o Turno <?= $turno_rdo ?>.</td></tr>
+                    <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
 
-                            <input type="radio" class="btn-check" name="presenca[<?= $pre['usuario_id'] ?>]" id="a_<?= $pre['usuario_id'] ?>" value="ausente" <?= $pre['status'] == 'ausente' ? 'checked' : '' ?>>
-                            <label class="btn btn-outline-danger" for="a_<?= $pre['usuario_id'] ?>">Ausente</label>
-
-                        </div>
-                    </td>
-                </tr>
-                <?php endwhile; ?>
-            <?php else: ?>
-                <tr>
-                    <td colspan="2" class="text-center text-muted">Nenhum funcionário encontrado para o Turno <?= $turno_rdo ?>.</td>
-                </tr>
-            <?php endif; ?>
-        </tbody>
-    </table>
-</div>
-
-                <div class="section-title mt-4">
-                    Registro de Paradas
-                    <button type="button" class="btn btn-sm btn-gold rounded-pill px-3" onclick="addParada()">+ Nova Parada</button>
-                </div>
+        <!-- PARADAS -->
+        <div class="card">
+            <div class="card-header">
+                <span class="section-title"><i class="bi bi-pause-circle"></i> Registro de Paradas</span>
+                <button type="button" class="btn-add btn-add-ore" onclick="addParada()"><i class="bi bi-plus-lg"></i> Nova Parada</button>
+            </div>
+            <div class="card-body">
                 <div id="container-paradas">
-                    <?php while($p = $res_paradas->fetch_assoc()): ?>
-                    <div class="parada-row shadow-sm">
-                        <button type="button" class="btn-close position-absolute top-0 end-0 m-3" onclick="this.parentElement.remove()"></button>
-                        <div class="row g-3">
-                            <div class="col-md-3">
-                                <label class="form-label text-gold">Área</label>
-                                <select name="area_parada[]" class="form-select">
-                                    <option value="Elétrica" <?= $p['area'] == 'Elétrica' ? 'selected' : '' ?>>Elétrica</option>
-                                    <option value="Mecânica" <?= $p['area'] == 'Mecânica' ? 'selected' : '' ?>>Mecânica</option>
-                                    <option value="Processo" <?= $p['area'] == 'Processo' ? 'selected' : '' ?>>Processo</option>
-									<option value="Itaminas" <?= $p['area'] == 'Itaminas' ? 'selected' : '' ?>>Itaminas</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label">Início</label>
-                                <input type="time" name="hora_inicio[]" class="form-control" value="<?= $p['hora_inicio'] ?>" onchange="calcularTempoReal(this)">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label">Término</label>
-                                <input type="time" name="hora_termino[]" class="form-control" value="<?= $p['hora_termino'] ?>" onchange="calcularTempoReal(this)">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label text-danger">Real (Min)</label>
-                                <input type="number" name="tempo_real[]" class="form-control bg-light" value="<?= $p['real_min'] ?>" readonly>
-                            </div>
-							<div class="col-md-2">
-                    <label class="form-label text-success">Horário de Retomada</label>
-                    <input type="time" name="horario_retomada[]" class="form-control border-0 bg-light shadow-sm">
-                </div>
-                            <div class="col-md-3">
-                                <label class="form-label">Motivo</label>
-                                <input type="text" name="motivo_parada[]" class="form-control" value="<?= $p['motivo'] ?>">
-                            </div>
+                <?php while($p = $res_paradas->fetch_assoc()): ?>
+                <div class="parada-card">
+                    <button type="button" class="btn-remove" onclick="this.parentElement.remove()" title="Remover"><i class="bi bi-x"></i></button>
+                    <div class="form-grid" style="padding-right:2rem;">
+                        <div class="field-group">
+                            <label>Área</label>
+                            <select name="area_parada[]">
+                                <?php foreach(['Elétrica','Mecânica','Processo','Itaminas'] as $a): ?>
+                                <option value="<?= $a ?>" <?= $p['area']==$a?'selected':'' ?>><?= $a ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Início</label>
+                            <input type="time" name="hora_inicio[]" value="<?= $p['hora_inicio'] ?>" onchange="calcularTempoReal(this)">
+                        </div>
+                        <div class="field-group">
+                            <label>Término</label>
+                            <input type="time" name="hora_termino[]" value="<?= $p['hora_termino'] ?>" onchange="calcularTempoReal(this)">
+                        </div>
+                        <div class="field-group">
+                            <label>Real (min)</label>
+                            <input type="number" name="tempo_real[]" value="<?= $p['real_min'] ?>" readonly>
+                        </div>
+                        <div class="field-group">
+                            <label>Retomada</label>
+                            <input type="time" name="horario_retomada[]" value="<?= $p['horario_retomada'] ?>">
+                        </div>
+                        <div class="field-group" style="grid-column: 1/-1;">
+                            <label>Motivo</label>
+                            <input type="text" name="motivo_parada[]" value="<?= htmlspecialchars($p['motivo']) ?>">
                         </div>
                     </div>
-                    <?php endwhile; ?>
                 </div>
-
-                
-                <div class="row">
-    <!-- Vazão de Entrada -->
-    <div class="col-md-6">
-        <div class="section-title mt-4">Vazão de Entrada</div>
-        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
-            <table class="table table-sm align-middle">
-                <thead>
-                    <tr class="text-secondary small">
-                        <th>Horário</th>
-                        <th>M³/h</th>
-                        <th>g/Cm³</th>
-                        <th width="40"></th>
-                    </tr>
-                </thead>
-                <!-- Exemplo para Entrada (Repetir lógica para Saída) -->
-<tbody id="container-entrada">
-    <?php 
-    $res_dens->data_seek(0); // Volta o ponteiro do resultado
-    while($d = $res_dens->fetch_assoc()): 
-        if($d['tipo'] != 'entrada') continue;
-    ?>
-    <tr>
-        <td><input type="time" name="dens_hora[entrada][]" class="form-control form-control-sm" value="<?= $d['horario_amostra'] ?>" required></td>
-        <td><input type="number" step="0.01" name="dens_vazao[entrada][]" class="form-control form-control-sm" value="<?= $d['vazao_m3h'] ?>" required></td>
-        <td><input type="number" step="0.001" name="dens_valor[entrada][]" class="form-control form-control-sm" value="<?= $d['valor_densidade'] ?>" required></td>
-        <td><button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
-    </tr>
-    <?php endwhile; ?>
-</tbody>
-            </table>
-            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill w-auto" onclick="addAmostra('entrada')">
-                <i class="bi bi-plus-lg me-1"></i> Adicionar Entrada
-            </button>
-        </div>
-    </div>
-
-    <!-- Vazão de Saída -->
-    <div class="col-md-6">
-        <div class="section-title mt-4">Vazão de Saída</div>
-        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
-            <table class="table table-sm align-middle">
-                <thead>
-                    <tr class="text-secondary small">
-                        <th>Horário</th>
-                        <th>M³/h</th>
-                        <th>g/Cm³</th>
-                        <th width="40"></th>
-                    </tr>
-                </thead>
-                <tbody id="container-saida">
-                <?php 
-    $res_dens->data_seek(0); // Volta o ponteiro do resultado
-    while($d = $res_dens->fetch_assoc()): 
-        if($d['tipo'] != 'saida') continue;
-    ?>
-    <tr>
-        <td><input type="time" name="dens_hora[saida][]" class="form-control form-control-sm" value="<?= $d['horario_amostra'] ?>" required></td>
-        <td><input type="number" step="0.01" name="dens_vazao[saida][]" class="form-control form-control-sm" value="<?= $d['vazao_m3h'] ?>" required></td>
-        <td><input type="number" step="0.001" name="dens_valor[saida][]" class="form-control form-control-sm" value="<?= $d['valor_densidade'] ?>" required></td>
-        <td><button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
-    </tr>
-    <?php endwhile; ?>
-</tbody>
-            </table>
-            <button type="button" class="btn btn-sm btn-outline-success rounded-pill w-auto" onclick="addAmostra('saida')">
-                <i class="bi bi-plus-lg me-1"></i> Adicionar Saída
-            </button>
-        </div>
-    </div>
-</div>
-				
-				<div class="section-title mt-4">Evidências e Mídias</div>
-<div class="card border-0 bg-white p-3 shadow-sm">
-    <div class="row g-3 mb-3" id="lista-midias-atuais">
-        <?php while($m = $res_midias->fetch_assoc()): 
-            $ext = pathinfo($m['caminho'], PATHINFO_EXTENSION);
-            $is_video = in_array(strtolower($ext), ['mp4', 'webm', 'ogg']);
-        ?>
-        <div class="col-auto media-item" id="midia_container_<?= $m['id'] ?>">
-            <div class="media-preview">
-                <?php if($is_video): ?>
-                    <video src="<?= $m['caminho'] ?>"></video>
-                <?php else: ?>
-                    <img src="<?= $m['caminho'] ?>" alt="Evidência">
-                <?php endif; ?>
-                <button type="button" class="btn-remove-media" onclick="removerMidia(<?= $m['id'] ?>)">×</button>
+                <?php endwhile; ?>
+                </div>
             </div>
-            <input type="hidden" name="delete_midias[]" id="input_del_<?= $m['id'] ?>" value="" disabled>
         </div>
-        <?php endwhile; ?>
-    </div>
 
-    <label class="form-label fw-bold">Adicionar Novas Mídias</label>
-    <input type="file" name="novas_midias[]" class="form-control" multiple accept="image/*,video/*">
-    <div class="form-text">Você pode selecionar várias imagens ou vídeos de uma vez.</div>
-</div>
-
-                <div class="section-title mt-4">Observações Gerais</div>
-                <textarea name="comentarios" class="form-control" rows="4"><?= htmlspecialchars($rdo['comentarios']) ?></textarea>
-
-                <div class="d-flex gap-3 mt-5">
-                    <button type="submit" class="btn btn-lg w-100 text-white shadow" style="background: var(--plus-dark);">ATUALIZAR RDO</button>
-                    <a href="listar_rdos.php" class="btn btn-lg btn-light border">CANCELAR</a>
+        <!-- DENSIDADE -->
+        <div class="card">
+            <div class="card-header"><span class="section-title"><i class="bi bi-activity"></i> Vazão e Densidade</span></div>
+            <div class="card-body">
+                <div class="form-grid-2">
+                    <!-- ENTRADA -->
+                    <div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                            <span style="font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--info);display:flex;align-items:center;gap:6px;">
+                                <i class="bi bi-arrow-right-circle"></i> Entrada
+                            </span>
+                            <button type="button" class="btn-add btn-add-info" onclick="addAmostra('entrada')"><i class="bi bi-plus-lg"></i> Adicionar</button>
+                        </div>
+                        <table class="dens-table">
+                            <thead><tr><th>Horário</th><th>M³/h</th><th>g/cm³</th><th width="30"></th></tr></thead>
+                            <tbody id="container-entrada">
+                            <?php $res_dens->data_seek(0); while($d=$res_dens->fetch_assoc()): if($d['tipo']!='entrada') continue; ?>
+                            <tr>
+                                <td><input type="time" name="dens_hora[entrada][]" value="<?= $d['horario_amostra'] ?>" required></td>
+                                <td><input type="number" step="0.01" name="dens_vazao[entrada][]" value="<?= $d['vazao_m3h'] ?>" required></td>
+                                <td><input type="number" step="0.001" name="dens_valor[entrada][]" value="<?= $d['valor_densidade'] ?>" required></td>
+                                <td><button type="button" onclick="this.closest('tr').remove()" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:0.9rem;"><i class="bi bi-trash"></i></button></td>
+                            </tr>
+                            <?php endwhile; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- SAÍDA -->
+                    <div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                            <span style="font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--success);display:flex;align-items:center;gap:6px;">
+                                <i class="bi bi-arrow-left-circle"></i> Saída
+                            </span>
+                            <button type="button" class="btn-add btn-add-success" onclick="addAmostra('saida')"><i class="bi bi-plus-lg"></i> Adicionar</button>
+                        </div>
+                        <table class="dens-table">
+                            <thead><tr><th>Horário</th><th>M³/h</th><th>g/cm³</th><th width="30"></th></tr></thead>
+                            <tbody id="container-saida">
+                            <?php $res_dens->data_seek(0); while($d=$res_dens->fetch_assoc()): if($d['tipo']!='saida') continue; ?>
+                            <tr>
+                                <td><input type="time" name="dens_hora[saida][]" value="<?= $d['horario_amostra'] ?>" required></td>
+                                <td><input type="number" step="0.01" name="dens_vazao[saida][]" value="<?= $d['vazao_m3h'] ?>" required></td>
+                                <td><input type="number" step="0.001" name="dens_valor[saida][]" value="<?= $d['valor_densidade'] ?>" required></td>
+                                <td><button type="button" onclick="this.closest('tr').remove()" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:0.9rem;"><i class="bi bi-trash"></i></button></td>
+                            </tr>
+                            <?php endwhile; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
-            </form>
+            </div>
         </div>
+
+        <!-- MÍDIAS -->
+        <div class="card">
+            <div class="card-header"><span class="section-title"><i class="bi bi-camera"></i> Evidências e Mídias</span></div>
+            <div class="card-body">
+                <div class="media-grid" id="lista-midias-atuais" style="margin-bottom:1rem;">
+                <?php while($m = $res_midias->fetch_assoc()):
+                    $ext = pathinfo($m['caminho'], PATHINFO_EXTENSION);
+                    $is_video = in_array(strtolower($ext),['mp4','webm','ogg']);
+                ?>
+                <div class="media-thumb" id="midia_container_<?= $m['id'] ?>">
+                    <?php if($is_video): ?>
+                        <video src="<?= $m['caminho'] ?>"></video>
+                    <?php else: ?>
+                        <img src="<?= $m['caminho'] ?>" alt="Evidência">
+                    <?php endif; ?>
+                    <button type="button" class="btn-del-media" onclick="removerMidia(<?= $m['id'] ?>)">×</button>
+                    <input type="hidden" name="delete_midias[]" id="input_del_<?= $m['id'] ?>" value="" disabled>
+                </div>
+                <?php endwhile; ?>
+                </div>
+                <div class="field-group">
+                    <label>Adicionar Novas Mídias</label>
+                    <input type="file" name="novas_midias[]" multiple accept="image/*,video/*">
+                </div>
+                <div style="font-size:0.7rem;color:var(--mist);margin-top:6px;">Selecione várias imagens ou vídeos de uma vez.</div>
+            </div>
+        </div>
+
+        <!-- OBSERVAÇÕES -->
+        <div class="card">
+            <div class="card-header"><span class="section-title"><i class="bi bi-chat-text"></i> Observações Gerais</span></div>
+            <div class="card-body">
+                <div class="field-group">
+                    <label>Relatório descritivo do turno</label>
+                    <textarea name="comentarios" rows="5"><?= htmlspecialchars($rdo['comentarios']) ?></textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- SUBMIT -->
+        <div class="submit-bar">
+            <button type="submit" class="btn btn-success" style="flex:1;justify-content:center;padding:12px;">
+                <i class="bi bi-check-circle"></i> Atualizar RDO
+            </button>
+            <a href="listar_rdos.php" class="btn btn-ghost">Cancelar</a>
+        </div>
+
+    </form>
+
+    <div style="text-align:center;padding:1rem 0 0.5rem;font-size:0.65rem;color:rgba(136,153,170,0.3);letter-spacing:0.1em;">
+        &copy; 2026 SIGM v2.0 · Plus Mineral S.A.
     </div>
 </div>
 
-
 <script>
-    function addAmostra(tipo) {
-    const container = document.getElementById('container-' + tipo);
-    const novaLinha = document.createElement('tr');
-    novaLinha.innerHTML = `
-        <td><input type="time" name="dens_hora[${tipo}][]" class="form-control form-control-sm border-0 bg-light" required></td>
-        <td><input type="number" step="0.01" name="dens_vazao[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="m³/h" required></td>
-        <td><input type="number" step="0.001" name="dens_valor[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="g/cm³" required></td>
-        <td class="text-end">
-            <button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()">
-                <i class="bi bi-trash"></i>
-            </button>
-        </td>
-    `;
-    container.appendChild(novaLinha);
-}
+// ESPINHA
+const mapaSalvo = "<?= addslashes($rdo['mapa_obstrucao'] ?? '') ?>";
+const bicosSelecionados = mapaSalvo ? mapaSalvo.split('|') : [];
 
-// Opcional: Adicionar uma linha inicial de cada um ao carregar a página
-window.onload = function() {
-    addAmostra('entrada');
-    addAmostra('saida');
-};
-</script>
-<script>
-    const mapaSalvo = "<?= $rdo['mapa_obstrucao'] ?>";
-    const bicosSelecionados = mapaSalvo ? mapaSalvo.split('|') : [];
+function gerarGrade() {
+    const grid = document.getElementById('gridEspinha');
+    if(!grid) return;
+    grid.innerHTML = '';
 
-    function gerarGrade() {
-        const grid = document.getElementById('gridEspinha');
-        if (!grid) return;
-        grid.innerHTML = '';
-
-        const criarColuna = (i, lado) => {
-            const col = document.createElement('div');
-            col.className = 'coluna-bicos';
-            for (let j = 1; j <= 11; j++) {
-                const bico = document.createElement('div');
-                const bicoId = `C${i}${lado}-B${j}`;
-                const isSelected = bicosSelecionados.includes(bicoId);
-                bico.className = 'bico' + (isSelected ? ' selected' : '');
-                bico.title = bicoId;
-                bico.onclick = function() { 
-                    this.classList.toggle('selected'); 
-                    atualizarMapa(); 
-                };
-                col.appendChild(bico);
-            }
-            const label = document.createElement('div');
-            label.className = 'small fw-bold mt-1';
-            label.innerText = 'C' + (i < 10 ? '0' + i : i);
-            col.appendChild(label);
-            return col;
-        };
-
-        for (let i = 1; i <= 11; i++) grid.appendChild(criarColuna(i, 'L'));
-        const eixo = document.createElement('div');
-        eixo.className = 'mx-2';
-        eixo.innerHTML = '<div style="height: 180px; width: 4px; background: var(--plus-gold); border-radius: 10px;"></div>';
-        grid.appendChild(eixo);
-        for (let i = 11; i >= 1; i--) grid.appendChild(criarColuna(i, 'R'));
-    }
-
-    function toggleEspinha(show) {
-        document.getElementById('container-espinha').style.display = show ? 'block' : 'none';
-        if(show) gerarGrade();
-    }
-
-    function atualizarMapa() {
-        const selecionados = [];
-        document.querySelectorAll('.bico.selected').forEach(b => selecionados.push(b.title));
-        document.getElementById('mapa_obstrucao').value = selecionados.join('|');
-    }
-
-    function calcularTempoReal(input) {
-        const row = input.closest('.row');
-        const hIni = row.querySelector('[name="hora_inicio[]"]').value;
-        const hFim = row.querySelector('[name="hora_termino[]"]').value;
-        const inputReal = row.querySelector('[name="tempo_real[]"]');
-
-        if (hIni && hFim) {
-            let [h1, m1] = hIni.split(':').map(Number);
-            let [h2, m2] = hFim.split(':').map(Number);
-            let total1 = h1 * 60 + m1;
-            let total2 = h2 * 60 + m2;
-            if (total2 < total1) total2 += 1440; // Virada de dia
-            inputReal.value = total2 - total1;
+    const criarColuna = (i, lado) => {
+        const col = document.createElement('div');
+        col.className = 'coluna-bicos';
+        for(let j=1;j<=11;j++){
+            const b = document.createElement('div');
+            const id = `C${i}${lado}-B${j}`;
+            b.className = 'bico' + (bicosSelecionados.includes(id) ? ' selected' : '');
+            b.title = id;
+            b.onclick = function() { this.classList.toggle('selected'); atualizarMapa(); };
+            col.appendChild(b);
         }
-    }
-
-    function addParada() {
-        const container = document.getElementById('container-paradas');
-        const div = document.createElement('div');
-        div.className = 'parada-row shadow-sm';
-        div.innerHTML = `
-            <button type="button" class="btn-close position-absolute top-0 end-0 m-3" onclick="this.parentElement.remove()"></button>
-            <div class="row g-3">
-                <div class="col-md-3"><label class="form-label">Área</label>
-                    <select name="area_parada[]" class="form-select">
-                        <option value="Elétrica">Elétrica</option>
-                        <option value="Mecânica">Mecânica</option>
-                        <option value="Processo">Processo</option>
-						<option value="Itaminas">Itaminas</option>
-                    </select>
-                </div>
-                <div class="col-md-2"><label class="form-label">Início</label><input type="time" name="hora_inicio[]" class="form-control" onchange="calcularTempoReal(this)"></div>
-                <div class="col-md-2"><label class="form-label">Fim</label><input type="time" name="hora_termino[]" class="form-control" onchange="calcularTempoReal(this)"></div>
-                <div class="col-md-2"><label class="form-label">Real (Min)</label><input type="number" name="tempo_real[]" class="form-control bg-light" readonly></div>
-				<div class="col-md-2">
-                    <label class="form-label text-success">Horário de Retomada</label>
-                    <input type="time" name="horario_retomada[]" class="form-control border-0 bg-light shadow-sm">
-                </div>
-            </div>
-                <div class="col-md-3"><label class="form-label">Motivo</label><input type="text" name="motivo_parada[]" class="form-control"></div>
-            </div>`;
-        container.appendChild(div);
-    }
-
-    
-
-    window.onload = () => {
-        if(document.getElementById('mapa_obstrucao').value !== "") gerarGrade();
+        const lbl = document.createElement('div');
+        lbl.className = 'col-lbl';
+        lbl.innerText = `C${String(i).padStart(2,'0')}${lado}`;
+        col.appendChild(lbl);
+        return col;
     };
-	function removerMidia(id) {
-    const container = document.getElementById('midia_container_' + id);
-    const inputDel = document.getElementById('input_del_' + id);
-    
-    if (container.classList.contains('marked-delete')) {
-        // Desfazer marcação de exclusão
-        container.classList.remove('marked-delete');
-        inputDel.value = "";
-        inputDel.disabled = true;
+
+    for(let i=1;i<=11;i++) grid.appendChild(criarColuna(i,'L'));
+    const eixo = document.createElement('div');
+    eixo.style.cssText = 'width:3px;min-height:160px;background:var(--ore);margin:0 6px;border-radius:4px;flex-shrink:0;';
+    grid.appendChild(eixo);
+    for(let i=11;i>=1;i--) grid.appendChild(criarColuna(i,'R'));
+}
+
+function toggleEspinha(show) {
+    document.getElementById('container-espinha').style.display = show ? 'block' : 'none';
+    if(show) gerarGrade();
+}
+
+function atualizarMapa() {
+    const sels = [];
+    document.querySelectorAll('.bico.selected').forEach(b => sels.push(b.title));
+    document.getElementById('mapa_obstrucao').value = sels.join('|');
+}
+
+// PARADAS
+function calcularTempoReal(input) {
+    const row = input.closest('.form-grid');
+    const hIni = row.querySelector('[name="hora_inicio[]"]').value;
+    const hFim = row.querySelector('[name="hora_termino[]"]').value;
+    const inputReal = row.querySelector('[name="tempo_real[]"]');
+    if(hIni && hFim) {
+        let [h1,m1] = hIni.split(':').map(Number);
+        let [h2,m2] = hFim.split(':').map(Number);
+        let t1 = h1*60+m1, t2 = h2*60+m2;
+        if(t2<t1) t2+=1440;
+        inputReal.value = t2-t1;
+    }
+}
+
+function addParada() {
+    const el = document.createElement('div');
+    el.className = 'parada-card';
+    el.innerHTML = `
+        <button type="button" class="btn-remove" onclick="this.parentElement.remove()"><i class="bi bi-x"></i></button>
+        <div class="form-grid" style="padding-right:2rem;">
+            <div class="field-group">
+                <label>Área</label>
+                <select name="area_parada[]">
+                    <option value="Elétrica">Elétrica</option>
+                    <option value="Mecânica">Mecânica</option>
+                    <option value="Processo">Processo</option>
+                    <option value="Itaminas">Itaminas</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label>Início</label>
+                <input type="time" name="hora_inicio[]" onchange="calcularTempoReal(this)">
+            </div>
+            <div class="field-group">
+                <label>Término</label>
+                <input type="time" name="hora_termino[]" onchange="calcularTempoReal(this)">
+            </div>
+            <div class="field-group">
+                <label>Real (min)</label>
+                <input type="number" name="tempo_real[]" readonly>
+            </div>
+            <div class="field-group">
+                <label>Retomada</label>
+                <input type="time" name="horario_retomada[]">
+            </div>
+            <div class="field-group" style="grid-column:1/-1;">
+                <label>Motivo</label>
+                <input type="text" name="motivo_parada[]">
+            </div>
+        </div>`;
+    document.getElementById('container-paradas').appendChild(el);
+}
+
+// DENSIDADE
+function addAmostra(tipo) {
+    const el = document.createElement('tr');
+    el.innerHTML = `
+        <td><input type="time" name="dens_hora[${tipo}][]" required></td>
+        <td><input type="number" step="0.01" name="dens_vazao[${tipo}][]" placeholder="m³/h" required></td>
+        <td><input type="number" step="0.001" name="dens_valor[${tipo}][]" placeholder="g/cm³" required></td>
+        <td><button type="button" onclick="this.closest('tr').remove()" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:0.9rem;"><i class="bi bi-trash"></i></button></td>`;
+    document.getElementById('container-' + tipo).appendChild(el);
+}
+
+// MÍDIAS
+function removerMidia(id) {
+    const c = document.getElementById('midia_container_' + id);
+    const inp = document.getElementById('input_del_' + id);
+    if(c.classList.contains('marked')) {
+        c.classList.remove('marked'); inp.value = ''; inp.disabled = true;
     } else {
-        // Marcar para exclusão
-        if(confirm("Deseja realmente excluir esta mídia ao atualizar?")) {
-            container.classList.add('marked-delete');
-            inputDel.value = id;
-            inputDel.disabled = false;
+        if(confirm('Deseja excluir esta mídia ao atualizar?')) {
+            c.classList.add('marked'); inp.value = id; inp.disabled = false;
         }
     }
 }
+
+window.onload = () => {
+    if(document.getElementById('mapa_obstrucao').value) gerarGrade();
+};
 </script>
 </body>
 </html>

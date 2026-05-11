@@ -1,6 +1,7 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once('../cfg/function_ponto.php');
 
 $user_id = filter_var($_GET['id'] ?? 0, FILTER_VALIDATE_INT);
 $mes_ref = sanitizeInput($_GET['mes'] ?? '');
@@ -20,6 +21,19 @@ if (!$user) {
     die('Usuário não encontrado.');
 }
 
+$totais = [
+    'trabalhadas' => 0,
+    'extras' => 0,
+    'noturnas' => 0
+];
+
+// Durante o loop de renderização da tabela do relatório:
+$dados_dia = processarCalculoPonto($p, $funcionario['turno']);
+if ($dados_dia) {
+    $totais['trabalhadas'] += $dados_dia['trabalhadas'];
+    $totais['extras']      += $dados_dia['extras'];
+    $totais['noturnas']    += $dados_dia['noturnas'];
+}
 // Dias do mês
 $qtd_dias = cal_days_in_month(CAL_GREGORIAN, date('m', strtotime($mes_ref)), date('Y', strtotime($mes_ref)));
 ?>

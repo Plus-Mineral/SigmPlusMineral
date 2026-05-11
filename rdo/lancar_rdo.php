@@ -1,404 +1,665 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
-
-// Define o turno inicial baseado na sessão
 $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
 ?>
-
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Novo RDO | Plus Mineral</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <title>Novo RDO | SIGM</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <style>
-        :root { 
-            --plus-dark: #073532; 
-            --plus-gold: #b08d57; 
-            --plus-accent: #0a4d49;
-        }
-        body { background-color: #f4f7f6; font-family: 'Inter', sans-serif; }
-        
-        .card-rdo { border-radius: 15px; border: none; box-shadow: 0 10px 30px rgba(0,0,0,0.08); overflow: hidden; }
-        .card-header { background: var(--plus-dark) !important; color: white; border: none; }
-        
-        .section-title { 
-            background: #fff; padding: 12px; font-weight: 800; border-radius: 8px; 
-            margin: 30px 0 20px; border-left: 6px solid var(--plus-gold); 
-            display: flex; justify-content: space-between; align-items: center;
-            color: var(--plus-dark); font-size: 0.85rem; text-transform: uppercase;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.02);
-        }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+        --ore: #C8A96E; --ore-dk: #A07840; --ore-lt: rgba(200,169,110,0.1);
+        --ink: #0D1117; --slate: #1A2233; --steel: #263248;
+        --mist: #8899AA; --cloud: #CDD5E0; --white: #F0F4F8;
+        --danger: #D94F4F; --success: #3DAB6A; --warning: #E8A838; --info: #4A90D9;
+        --radius: 8px; --radius-lg: 12px;
+    }
+    body {
+        font-family: 'Barlow', sans-serif;
+        background: #111827; color: var(--cloud);
+        min-height: 100vh; padding: 1.5rem 1rem; font-size: 14px;
+    }
+    body::before {
+        content: ''; position: fixed; inset: 0;
+        background-image:
+            repeating-linear-gradient(0deg,transparent,transparent 39px,rgba(255,255,255,0.018) 39px,rgba(255,255,255,0.018) 40px),
+            repeating-linear-gradient(90deg,transparent,transparent 39px,rgba(255,255,255,0.018) 39px,rgba(255,255,255,0.018) 40px);
+        pointer-events: none; z-index: 0;
+    }
+    .wrap { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; }
 
-        .presence-card { 
-            background: #fff; border: 1px solid #eee; border-radius: 10px; 
-            padding: 15px; transition: 0.2s; width: 100%;
-        }
+    /* ── PAGE HEADER ── */
+    .page-header {
+        background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.15);
+        border-radius: var(--radius-lg);
+        padding: 1.25rem 1.5rem;
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;
+    }
+    .page-title { font-family: 'Barlow Condensed',sans-serif; font-size: 1.8rem; font-weight: 700; color: var(--ore); line-height: 1; }
+    .page-sub { font-size: 0.72rem; color: var(--mist); margin-top: 4px; }
 
-        .btn-check:checked + .btn-outline-success { background-color: #198754; color: white; border-color: #198754; }
-        .btn-check:checked + .btn-outline-danger { background-color: #dc3545; color: white; border-color: #dc3545; }
+    .status-pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 6px 14px; border-radius: 20px;
+        background: rgba(61,171,106,0.12);
+        border: 1px solid rgba(61,171,106,0.25);
+        font-size: 0.7rem; font-weight: 700;
+        letter-spacing: 0.1em; text-transform: uppercase; color: #6FD4A0;
+    }
 
-        #container-espinha { display: none; background: #fff; padding: 25px; border-radius: 12px; border: 1px solid #eee; margin-top: 15px; overflow-x: auto; }
-        .espinha-grid { display: flex; gap: 15px; justify-content: center; min-width: 900px; padding-bottom: 10px; }
-        .coluna-bicos { display: flex; flex-direction: column; gap: 5px; align-items: center; }
-        .bico { width: 14px; height: 14px; background: #f0f0f0; border: 1px solid #ccc; border-radius: 3px; cursor: pointer; transition: 0.2s; }
-        .bico:hover { border-color: var(--plus-gold); background: #e0e0e0; }
-        .bico.selected { background: var(--plus-gold); border-color: #8c7045; }
-        .label-col { font-size: 9px; font-weight: bold; color: var(--plus-dark); margin-top: 8px; }
+    /* ── SECTION TITLE ── */
+    .section-title {
+        display: flex; align-items: center; justify-content: space-between;
+        margin: 1.5rem 0 0.75rem;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(200,169,110,0.15);
+    }
+    .section-label {
+        font-size: 0.62rem; font-weight: 700;
+        letter-spacing: 0.18em; text-transform: uppercase;
+        color: var(--ore); display: flex; align-items: center; gap: 6px;
+    }
 
-        .parada-row { 
-            background: #fff; border: 1px solid #edf2f7; border-radius: 12px; 
-            padding: 20px; margin-bottom: 15px; position: relative; 
-            transition: 0.3s; border-left: 4px solid var(--plus-gold);
-        }
-        
-        .form-label { font-weight: 700; font-size: 0.75rem; color: var(--plus-dark); text-transform: uppercase; }
-        .border-gold { border: 2px solid var(--plus-gold) !important; }
-        .btn-gold { background: var(--plus-gold); color: white; border: none; font-weight: 600; }
+    /* ── CARD ── */
+    .card {
+        background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-radius: var(--radius-lg);
+        overflow: hidden; margin-bottom: 1.25rem;
+    }
+    .card-header {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 10px 1.25rem;
+        border-bottom: 1px solid rgba(200,169,110,0.1);
+        background: rgba(200,169,110,0.03);
+    }
+    .card-body { padding: 1.25rem; }
+
+    /* ── FIELDS ── */
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px,1fr)); gap: 1rem; }
+    .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .field-group { display: flex; flex-direction: column; gap: 5px; }
+    .field-group label {
+        font-size: 0.6rem; font-weight: 700;
+        letter-spacing: 0.15em; text-transform: uppercase; color: var(--mist);
+    }
+    .field-group input,
+    .field-group select,
+    .field-group textarea {
+        background: var(--steel);
+        border: 1px solid rgba(200,169,110,0.15);
+        border-radius: var(--radius);
+        padding: 9px 12px;
+        font-family: 'Barlow', sans-serif; font-size: 0.88rem;
+        color: var(--white); outline: none;
+        transition: border-color 0.15s; width: 100%;
+    }
+    .field-group input:focus,
+    .field-group select:focus,
+    .field-group textarea:focus { border-color: var(--ore); }
+    .field-group select option { background: var(--slate); }
+    .field-group input[readonly] { color: var(--mist); cursor: not-allowed; }
+    .field-group textarea { resize: vertical; min-height: 120px; line-height: 1.7; }
+
+    /* TURNO SELECT highlight */
+    #selectTurno { border-color: rgba(200,169,110,0.4); }
+    #selectTurno:focus { border-color: var(--ore); }
+
+    /* ── CHECKLIST TOGGLE CARDS ── */
+    .checklist-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px,1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+
+    .check-card {
+        background: var(--steel);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-radius: var(--radius-lg);
+        padding: 1rem 1.25rem;
+    }
+    .check-card-label {
+        font-size: 0.62rem; font-weight: 700;
+        letter-spacing: 0.14em; text-transform: uppercase;
+        color: var(--mist); margin-bottom: 10px; display: block;
+    }
+
+    /* radio toggle */
+    .toggle-group { display: flex; gap: 4px; }
+    .toggle-group input[type=radio] { display: none; }
+    .toggle-group .t-label {
+        flex: 1; text-align: center;
+        padding: 7px 6px;
+        border-radius: var(--radius);
+        border: 1px solid rgba(200,169,110,0.15);
+        font-size: 0.68rem; font-weight: 700;
+        letter-spacing: 0.06em; text-transform: uppercase;
+        cursor: pointer; color: var(--mist); transition: all 0.15s;
+    }
+    .toggle-group .t-label:hover { border-color: var(--ore); color: var(--ore); }
+    .toggle-group input[type=radio].t-ok:checked   + .t-label { background: rgba(61,171,106,0.15); color: #6FD4A0; border-color: rgba(61,171,106,0.3); }
+    .toggle-group input[type=radio].t-bad:checked  + .t-label { background: rgba(217,79,79,0.15);  color: #F4A0A0; border-color: rgba(217,79,79,0.3);  }
+    .toggle-group input[type=radio].t-warn:checked + .t-label { background: rgba(232,168,56,0.15); color: #F0C874; border-color: rgba(232,168,56,0.3); }
+
+    /* ── PRESENÇA ── */
+    .presenca-table { width: 100%; border-collapse: collapse; }
+    .presenca-table thead th {
+        padding: 8px 12px; font-size: 0.58rem; font-weight: 700;
+        letter-spacing: 0.14em; text-transform: uppercase; color: var(--mist);
+        background: rgba(200,169,110,0.04);
+        border-bottom: 1px solid rgba(200,169,110,0.08);
+    }
+    .presenca-table tbody td {
+        padding: 7px 12px; border-bottom: 1px solid rgba(255,255,255,0.04);
+        color: var(--cloud); font-size: 0.82rem;
+    }
+    .presenca-table tbody tr:last-child td { border-bottom: none; }
+    .presenca-table tbody tr:hover td { background: rgba(200,169,110,0.03); }
+
+    /* loading spinner */
+    .spinner {
+        width: 20px; height: 20px;
+        border: 2px solid rgba(200,169,110,0.2);
+        border-top-color: var(--ore);
+        border-radius: 50%;
+        animation: spin 0.7s linear infinite;
+        margin: 1rem auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* radio presença */
+    .radio-group { display: flex; gap: 4px; }
+    .radio-btn input[type=radio] { display: none; }
+    .radio-btn label {
+        padding: 4px 10px; border-radius: var(--radius);
+        border: 1px solid rgba(200,169,110,0.2);
+        font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em;
+        text-transform: uppercase; cursor: pointer; color: var(--mist);
+        transition: all 0.15s; display: inline-block;
+    }
+    .radio-btn input[type=radio][value=presente]:checked + label { background: rgba(61,171,106,0.15); color: #6FD4A0; border-color: rgba(61,171,106,0.3); }
+    .radio-btn input[type=radio][value=ausente]:checked  + label { background: rgba(217,79,79,0.15);  color: #F4A0A0; border-color: rgba(217,79,79,0.3);  }
+    .radio-btn label:hover { border-color: var(--ore); color: var(--ore); }
+
+    /* ── PARADA CARD ── */
+    .parada-card {
+        background: var(--steel);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-left: 3px solid var(--ore);
+        border-radius: var(--radius);
+        padding: 1rem 1.25rem;
+        margin-bottom: 0.75rem;
+        position: relative;
+    }
+    .btn-remove {
+        position: absolute; top: 10px; right: 10px;
+        background: none; border: none; color: var(--mist);
+        font-size: 1rem; cursor: pointer; width: 24px; height: 24px;
+        display: flex; align-items: center; justify-content: center;
+        border-radius: var(--radius); transition: color 0.15s, background 0.15s;
+    }
+    .btn-remove:hover { color: var(--danger); background: rgba(217,79,79,0.08); }
+
+    /* ── DENSIDADE TABLE ── */
+    .dens-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .dens-table thead th {
+        padding: 7px 8px; font-size: 0.57rem; font-weight: 700;
+        letter-spacing: 0.12em; text-transform: uppercase; color: var(--mist);
+        border-bottom: 1px solid rgba(200,169,110,0.08);
+    }
+    .dens-table tbody td { padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .dens-table input {
+        background: var(--steel); border: 1px solid rgba(200,169,110,0.12);
+        border-radius: 4px; padding: 5px 8px;
+        font-family: 'Barlow', sans-serif; font-size: 0.8rem;
+        color: var(--white); outline: none; width: 100%;
+        transition: border-color 0.15s;
+    }
+    .dens-table input:focus { border-color: var(--ore); }
+
+    /* ── ESPINHA ── */
+    .espinha-wrap { overflow-x: auto; }
+    .espinha-grid { display: flex; gap: 12px; justify-content: center; min-width: 860px; padding: 1.25rem; }
+    .coluna-bicos { display: flex; flex-direction: column; gap: 5px; align-items: center; }
+    .bico { width: 13px; height: 13px; background: rgba(200,169,110,0.08); border: 1px solid rgba(200,169,110,0.2); border-radius: 3px; cursor: pointer; transition: all 0.1s; }
+    .bico:hover { border-color: var(--ore); background: var(--ore-lt); }
+    .bico.selected { background: var(--danger); border-color: #900; box-shadow: 0 0 5px rgba(217,79,79,0.5); }
+    .col-lbl { font-size: 8px; color: var(--mist); margin-top: 4px; letter-spacing: 0.04em; }
+    .espinha-eixo { width: 4px; background: var(--ore); border-radius: 4px; flex-shrink: 0; align-self: stretch; margin: 0 6px; }
+
+    /* ── UPLOAD AREA ── */
+    .upload-area {
+        border: 1px dashed rgba(200,169,110,0.25);
+        border-radius: var(--radius-lg);
+        background: rgba(200,169,110,0.03);
+        padding: 2rem 1rem;
+        text-align: center;
+        transition: border-color 0.15s;
+    }
+    .upload-area:hover { border-color: var(--ore); }
+    .upload-area i { font-size: 2rem; color: var(--mist); display: block; margin-bottom: 8px; }
+    .upload-area input[type=file] { margin-top: 8px; }
+    .upload-area input[type=file]::file-selector-button {
+        background: var(--steel); border: 1px solid rgba(200,169,110,0.2);
+        border-radius: var(--radius); color: var(--ore);
+        padding: 5px 12px; font-size: 0.75rem; cursor: pointer;
+        font-family: 'Barlow', sans-serif; font-weight: 600;
+        letter-spacing: 0.06em;
+    }
+
+    /* ── BUTTONS ── */
+    .btn {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 8px 16px; border-radius: var(--radius);
+        font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em;
+        text-transform: uppercase; text-decoration: none; border: 1px solid;
+        cursor: pointer; transition: all 0.15s; font-family: 'Barlow', sans-serif;
+    }
+    .btn-ghost { border-color: rgba(200,169,110,0.2); color: var(--mist); background: transparent; }
+    .btn-ghost:hover { border-color: var(--ore); color: var(--ore); }
+    .btn-ore { border-color: var(--ore); color: var(--ink); background: var(--ore); }
+    .btn-ore:hover { background: var(--ore-dk); }
+    .btn-success { border-color: var(--success); color: var(--ink); background: var(--success); }
+    .btn-success:hover { background: #2e8a55; }
+
+    .btn-add {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 5px 12px; border-radius: 20px;
+        font-size: 0.7rem; font-weight: 700; letter-spacing: 0.07em;
+        text-transform: uppercase; border: 1px solid; cursor: pointer;
+        font-family: 'Barlow', sans-serif; transition: all 0.15s; background: transparent;
+    }
+    .btn-add-info    { border-color: rgba(74,144,217,0.3);  color: #90C0F0; }
+    .btn-add-info:hover    { background: rgba(74,144,217,0.1); }
+    .btn-add-success { border-color: rgba(61,171,106,0.3);  color: #6FD4A0; }
+    .btn-add-success:hover { background: rgba(61,171,106,0.1); }
+    .btn-add-ore     { border-color: rgba(200,169,110,0.3); color: var(--ore); }
+    .btn-add-ore:hover     { background: var(--ore-lt); }
+
+    /* ── SUBMIT BAR ── */
+    .submit-bar {
+        display: flex; gap: 10px; margin-top: 1.5rem;
+        padding: 1.25rem; background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-radius: var(--radius-lg);
+    }
+
+    @keyframes fadeUp { from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);} }
+    .card { animation: fadeUp 0.35s ease both; }
+
+    @media(max-width:640px) {
+        .form-grid, .form-grid-2 { grid-template-columns: 1fr; }
+        .checklist-grid { grid-template-columns: 1fr; }
+    }
     </style>
 </head>
-<body class="py-5">
+<body>
+<div class="wrap">
 
-<div class="container">
-    <div class="card card-rdo">
-        <div class="card-header p-4 d-flex justify-content-between align-items-center">
-            <div>
-                <h4 class="fw-bold mb-0 text-white">RDO DIGITAL</h4>
-                <p class="small mb-0 opacity-75">Relatório Diário de Obra | Plus Mineral</p>
-            </div>
-            <div class="text-end">
-                <span class="badge bg-white text-dark py-2 px-3 rounded-pill fw-bold shadow-sm">
-                    OPERAÇÃO <i class="bi bi-shield-check text-success ms-1"></i>
-                </span>
-            </div>
+    <!-- PAGE HEADER -->
+    <div class="page-header">
+        <div>
+            <div class="page-title">RDO Digital</div>
+            <div class="page-sub">Relatório Diário de Obra · Plus Mineral S.A.</div>
         </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="status-pill">
+                <i class="bi bi-shield-check"></i> Operação ativa
+            </div>
+            <a href="listar_rdos.php" class="btn btn-ghost"><i class="bi bi-arrow-left"></i> Voltar</a>
+        </div>
+    </div>
 
-        <div class="card-body p-4 p-md-5">
-            <form action="processar_rdo.php" method="POST" enctype="multipart/form-data">
-                <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
-                
-                <div class="row g-3 mb-4">
-                    <div class="col-md-3">
-                        <label class="form-label">Data Operacional</label>
-                        <input type="date" name="data_rdo" class="form-control rounded-3 shadow-sm" value="<?= date('Y-m-d') ?>" required>
+    <form action="processar_rdo.php" method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
+
+        <!-- DADOS DO TURNO -->
+        <div class="card">
+            <div class="card-header">
+                <span class="section-label"><i class="bi bi-calendar3"></i> Dados do Turno</span>
+            </div>
+            <div class="card-body">
+                <div class="form-grid">
+                    <div class="field-group">
+                        <label>Data Operacional</label>
+                        <input type="date" name="data_rdo" value="<?= date('Y-m-d') ?>" required>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label">Turno Selecionado</label>
-                        <select name="turno" id="selectTurno" class="form-select fw-bold border-gold shadow-sm" onchange="atualizarListaPresenca(this.value)">
-                            <option value="A" <?= $meu_turno_inicial == 'A' ? 'selected' : '' ?>>Turno A</option>
-                            <option value="B" <?= $meu_turno_inicial == 'B' ? 'selected' : '' ?>>Turno B</option>
-                            <option value="C" <?= $meu_turno_inicial == 'C' ? 'selected' : '' ?>>Turno C</option>
-                            <option value="D" <?= $meu_turno_inicial == 'D' ? 'selected' : '' ?>>Turno D</option>
+                    <div class="field-group">
+                        <label>Turno</label>
+                        <select name="turno" id="selectTurno" onchange="atualizarListaPresenca(this.value); document.getElementById('labelTurno').innerText = 'Turno ' + this.value;">
+                            <?php foreach(['A','B','C','D'] as $t): ?>
+                            <option value="<?= $t ?>" <?= $meu_turno_inicial==$t?'selected':'' ?>>Turno <?= $t ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label">Condição Climática</label>
-                        <select name="clima" class="form-select rounded-3 shadow-sm">
+                    <div class="field-group">
+                        <label>Condição Climática</label>
+                        <select name="clima">
                             <option value="Sol">Sol / Céu Aberto</option>
                             <option value="Nublado">Nublado</option>
                             <option value="Chuva">Chuva Leve</option>
                             <option value="Chuva Forte">Chuva Forte / Raios</option>
                         </select>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label">Líder de Turno</label>
-                        <input type="text" class="form-control bg-light fw-bold" value="<?= $_SESSION['nome'] ?>" readonly>
+                    <div class="field-group">
+                        <label>Líder de Turno</label>
+                        <input type="text" value="<?= $_SESSION['nome'] ?>" readonly>
                         <input type="hidden" name="lider_turno" value="<?= $_SESSION['nome'] ?>">
                     </div>
                 </div>
+            </div>
+        </div>
 
-                <div class="section-title">
-                    <span>Lista de Presença <small class="ms-2 opacity-50" id="labelTurno">Turno <?= $meu_turno_inicial ?></small></span>
+        <!-- LISTA DE PRESENÇA -->
+        <div class="card">
+            <div class="card-header">
+                <span class="section-label"><i class="bi bi-people"></i> Lista de Presença — <span id="labelTurno">Turno <?= $meu_turno_inicial ?></span></span>
+            </div>
+            <div id="containerPresenca" style="padding:0;">
+                <div style="padding:1.5rem;text-align:center;"><div class="spinner"></div></div>
+            </div>
+        </div>
+
+        <!-- CHECKLIST -->
+        <div class="card">
+            <div class="card-header">
+                <span class="section-label"><i class="bi bi-clipboard-check"></i> Check-list de Integridade da Planta</span>
+            </div>
+            <div class="card-body">
+                <div class="checklist-grid">
+
+                    <!-- Tanque -->
+                    <div class="check-card">
+                        <span class="check-card-label">Nível do Tanque (&gt; 85%)?</span>
+                        <div class="toggle-group">
+                            <input type="radio" class="t-ok" name="nivel_agua_ok" id="agua_sim" value="1" required>
+                            <label class="t-label" for="agua_sim">Dentro da meta</label>
+                            <input type="radio" class="t-bad" name="nivel_agua_ok" id="agua_nao" value="0">
+                            <label class="t-label" for="agua_nao">Abaixo</label>
+                        </div>
+                    </div>
+
+                    <!-- Calha -->
+                    <div class="check-card">
+                        <span class="check-card-label">Calha Central Obstruída?</span>
+                        <div class="toggle-group" style="margin-bottom:10px;">
+                            <input type="radio" class="t-ok" name="calha_obstruida" id="calha_ok" value="0" checked>
+                            <label class="t-label" for="calha_ok">Limpa</label>
+                            <input type="radio" class="t-bad" name="calha_obstruida" id="calha_erro" value="1">
+                            <label class="t-label" for="calha_erro">Obstruída</label>
+                        </div>
+                        <div class="field-group">
+                            <label>Nível das Comportas</label>
+                            <select name="nivel_comportas">
+                                <option value="Correto">Correto (100% funcional)</option>
+                                <option value="Ajuste Necessário">Ajuste necessário</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Bicos -->
+                    <div class="check-card">
+                        <span class="check-card-label">Obstrução nos Bicos de Pato?</span>
+                        <div class="toggle-group">
+                            <input type="radio" class="t-bad" name="obstrucao_bicos" id="bicos_sim" value="1" onclick="toggleEspinha(true)">
+                            <label class="t-label" for="bicos_sim">Identificada</label>
+                            <input type="radio" class="t-ok" name="obstrucao_bicos" id="bicos_nao" value="0" onclick="toggleEspinha(false)" checked>
+                            <label class="t-label" for="bicos_nao">Tudo limpo</label>
+                        </div>
+                    </div>
+
                 </div>
-                <div class="row g-2 mb-4" id="containerPresenca">
-                    </div>
 
-                <div class="section-title">Check-list de Integridade da Planta</div>
-                <div class="row g-4 mb-4">
-                    <div class="col-md-4">
-                        <div class="p-3 border rounded-4 bg-white shadow-sm h-100">
-                            <label class="d-block fw-bold mb-3 small">Nível do Tanque (> 85%)?</label>
-                            <div class="btn-group w-100">
-                                <input type="radio" class="btn-check" name="nivel_agua_ok" id="agua_sim" value="1" required>
-                                <label class="btn btn-outline-success fw-bold btn-sm" for="agua_sim">DENTRO DA META</label>
-                                <input type="radio" class="btn-check" name="nivel_agua_ok" id="agua_nao" value="0">
-                                <label class="btn btn-outline-danger fw-bold btn-sm" for="agua_nao">ABAIXO</label>
-                            </div>
-                        </div>
+                <!-- ESPINHA DE PEIXE -->
+                <div id="container-espinha" style="display:none;margin-top:1rem;">
+                    <div style="font-size:0.62rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:var(--danger);margin-bottom:10px;">
+                        <i class="bi bi-exclamation-octagon"></i> &nbsp;Mapa de Obstrução — clique nos bicos afetados
                     </div>
-
-                    <div class="col-md-4">
-                        <div class="p-3 border rounded-4 bg-white shadow-sm h-100">
-                            <label class="d-block fw-bold mb-3 small">Calha Central Obstruída?</label>
-                            <div class="btn-group w-100">
-                                <input type="radio" class="btn-check" name="calha_obstruida" id="calha_ok" value="0" checked>
-                                <label class="btn btn-outline-success fw-bold btn-sm" for="calha_ok">LIMPA</label>
-                                <input type="radio" class="btn-check" name="calha_obstruida" id="calha_erro" value="1">
-                                <label class="btn btn-outline-danger fw-bold btn-sm" for="calha_erro">OBSTRUÍDA</label>
-                            </div>
-                            <div class="mt-3">
-                                <label class="small fw-bold">Nível das Comportas:</label>
-                                <select name="nivel_comportas" class="form-select form-select-sm mt-1">
-                                    <option value="Correto">Correto (100% Funcional)</option>
-                                    <option value="Ajuste Necessário">Ajuste Necessário</option>
-                                </select>
-                            </div>
-                        </div>
+                    <div class="espinha-wrap">
+                        <div class="espinha-grid" id="gridEspinha"></div>
                     </div>
-
-                    <div class="col-md-4">
-                        <div class="p-3 border rounded-4 bg-white shadow-sm h-100">
-                            <label class="d-block fw-bold mb-3 small">Obstrução nos Bicos de Pato?</label>
-                            <div class="btn-group w-100">
-                                <input type="radio" class="btn-check" name="obstrucao_bicos" id="bicos_sim" value="1" onclick="toggleEspinha(true)">
-                                <label class="btn btn-outline-danger fw-bold btn-sm" for="bicos_sim">IDENTIFICADA</label>
-                                <input type="radio" class="btn-check" name="obstrucao_bicos" id="bicos_nao" value="0" onclick="toggleEspinha(false)" checked>
-                                <label class="btn btn-outline-success fw-bold btn-sm" for="bicos_nao">TUDO LIMPO</label>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="container-espinha">
-                    <p class="small text-danger fw-bold mb-3"><i class="bi bi-grid-3x3-gap me-2"></i>MAPA DE OBSTRUÇÃO: Marque os bicos afetados</p>
-                    <div class="espinha-grid" id="gridEspinha"></div>
                     <input type="hidden" name="mapa_obstrucao" id="mapa_obstrucao">
                 </div>
-
-                <div class="section-title mt-4">Controle de Densidade</div>
-                <div class="row">
-    <!-- Vazão de Entrada -->
-    <div class="col-md-6">
-        <div class="section-title mt-4">Vazão de Entrada</div>
-        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
-            <table class="table table-sm align-middle">
-                <thead>
-                    <tr class="text-secondary small">
-                        <th>Horário</th>
-                        <th>M³/h</th>
-                        <th>g/Cm³</th>
-                        <th width="40"></th>
-                    </tr>
-                </thead>
-                <tbody id="container-entrada"></tbody>
-            </table>
-            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill w-auto" onclick="addAmostra('entrada')">
-                <i class="bi bi-plus-lg me-1"></i> Adicionar Entrada
-            </button>
+            </div>
         </div>
-    </div>
 
-    <!-- Vazão de Saída -->
-    <div class="col-md-6">
-        <div class="section-title mt-4">Vazão de Saída</div>
-        <div class="card border-0 bg-white p-3 shadow-sm rounded-4">
-            <table class="table table-sm align-middle">
-                <thead>
-                    <tr class="text-secondary small">
-                        <th>Horário</th>
-                        <th>M³/h</th>
-                        <th>g/Cm³</th>
-                        <th width="40"></th>
-                    </tr>
-                </thead>
-                <tbody id="container-saida"></tbody>
-            </table>
-            <button type="button" class="btn btn-sm btn-outline-success rounded-pill w-auto" onclick="addAmostra('saida')">
-                <i class="bi bi-plus-lg me-1"></i> Adicionar Saída
-            </button>
-        </div>
-    </div>
-</div>
+        <!-- DENSIDADE -->
+        <div class="card">
+            <div class="card-header">
+                <span class="section-label"><i class="bi bi-activity"></i> Controle de Vazão e Densidade</span>
+            </div>
+            <div class="card-body">
+                <div class="form-grid-2">
 
-                <div class="section-title mt-4">
-                    Registro de Paradas e Ocorrências
-                    <button type="button" class="btn btn-sm btn-gold rounded-pill px-3" onclick="addParada()">
-                        <i class="bi bi-plus-circle me-1"></i> Nova Parada
-                    </button>
-                </div>
-                <div id="container-paradas"></div>
-
-                <div class="section-title mt-4">Evidências e Observações Técnicas</div>
-                <div class="row g-3 mb-4">
-                    <div class="col-md-8">
-                        <label class="form-label">Relatório Descritivo do Turno</label>
-                        <textarea name="comentarios" class="form-control rounded-4 shadow-sm border-0 bg-light" rows="6" placeholder="Descreva ajustes, trocas de bico, ou qualquer anormalidade..."></textarea>
+                    <!-- ENTRADA -->
+                    <div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                            <span style="font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--info);display:flex;align-items:center;gap:6px;">
+                                <i class="bi bi-arrow-right-circle"></i> Entrada
+                            </span>
+                            <button type="button" class="btn-add btn-add-info" onclick="addAmostra('entrada')"><i class="bi bi-plus-lg"></i> Adicionar</button>
+                        </div>
+                        <table class="dens-table">
+                            <thead><tr><th>Horário</th><th>M³/h</th><th>g/cm³</th><th width="28"></th></tr></thead>
+                            <tbody id="container-entrada"></tbody>
+                        </table>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label">Mídia do Turno (Fotos/Vídeos)</label>
-                        <div class="border-dashed border-2 p-4 rounded-4 bg-white text-center d-flex flex-column align-items-center justify-content-center h-100" style="border: 2px dashed #cbd5e0;">
-                            <i class="bi bi-cloud-arrow-up fs-1 text-muted mb-2"></i>
-                            <input type="file" name="midia_rdo[]" class="form-control form-control-sm" multiple accept="image/*,video/*">
+
+                    <!-- SAÍDA -->
+                    <div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                            <span style="font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--success);display:flex;align-items:center;gap:6px;">
+                                <i class="bi bi-arrow-left-circle"></i> Saída
+                            </span>
+                            <button type="button" class="btn-add btn-add-success" onclick="addAmostra('saida')"><i class="bi bi-plus-lg"></i> Adicionar</button>
+                        </div>
+                        <table class="dens-table">
+                            <thead><tr><th>Horário</th><th>M³/h</th><th>g/cm³</th><th width="28"></th></tr></thead>
+                            <tbody id="container-saida"></tbody>
+                        </table>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- PARADAS -->
+        <div class="card">
+            <div class="card-header">
+                <span class="section-label"><i class="bi bi-pause-circle"></i> Registro de Paradas e Ocorrências</span>
+                <button type="button" class="btn-add btn-add-ore" onclick="addParada()"><i class="bi bi-plus-lg"></i> Nova Parada</button>
+            </div>
+            <div class="card-body">
+                <div id="container-paradas"></div>
+                <div id="paradas-empty" style="text-align:center;padding:1.5rem 0;color:var(--mist);font-size:0.8rem;">
+                    <i class="bi bi-check-circle" style="font-size:1.5rem;display:block;margin-bottom:6px;opacity:0.3;"></i>
+                    Nenhuma parada registrada — clique em "Nova Parada" para adicionar
+                </div>
+            </div>
+        </div>
+
+        <!-- OBSERVAÇÕES + MÍDIAS -->
+        <div class="card">
+            <div class="card-header">
+                <span class="section-label"><i class="bi bi-chat-text"></i> Evidências e Observações Técnicas</span>
+            </div>
+            <div class="card-body">
+                <div class="form-grid-2" style="gap:1.25rem;">
+                    <div class="field-group">
+                        <label>Relatório Descritivo do Turno</label>
+                        <textarea name="comentarios" rows="6" placeholder="Descreva ajustes, trocas de bico, ou qualquer anormalidade observada no turno..."></textarea>
+                    </div>
+                    <div class="field-group">
+                        <label>Mídia do Turno (Fotos / Vídeos)</label>
+                        <div class="upload-area" style="flex:1;">
+                            <i class="bi bi-cloud-arrow-up"></i>
+                            <div style="font-size:0.78rem;color:var(--mist);">Arraste arquivos aqui ou selecione</div>
+                            <input type="file" name="midia_rdo[]" multiple accept="image/*,video/*">
                         </div>
                     </div>
                 </div>
-
-                <div class="d-flex gap-3 mt-5">
-                    <button type="submit" class="btn btn-lg w-100 text-white shadow" style="background: var(--plus-dark);">
-                        <i class="bi bi-check-all me-2"></i>FINALIZAR RDO E SINCRONIZAR
-                    </button>
-                    <a href="dashboard.php" class="btn btn-lg btn-light border px-4">SAIR</a>
-                </div>
-            </form>
+            </div>
         </div>
+
+        <!-- SUBMIT -->
+        <div class="submit-bar">
+            <button type="submit" class="btn btn-success" style="flex:1;justify-content:center;padding:13px;font-size:0.85rem;">
+                <i class="bi bi-check-all"></i> Finalizar RDO e Sincronizar
+            </button>
+            <a href="listar_rdos.php" class="btn btn-ghost" style="padding:13px 20px;">Cancelar</a>
+        </div>
+
+    </form>
+
+    <div style="text-align:center;padding:1rem 0 0.5rem;font-size:0.65rem;color:rgba(136,153,170,0.3);letter-spacing:0.1em;">
+        &copy; 2026 SIGM v2.0 · Plus Mineral S.A.
     </div>
 </div>
 
 <script>
-    function addAmostra(tipo) {
-    const container = document.getElementById('container-' + tipo);
-    const novaLinha = document.createElement('tr');
-    novaLinha.innerHTML = `
-        <td><input type="time" name="dens_hora[${tipo}][]" class="form-control form-control-sm border-0 bg-light" required></td>
-        <td><input type="number" step="0.01" name="dens_vazao[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="m³/h" required></td>
-        <td><input type="number" step="0.001" name="dens_valor[${tipo}][]" class="form-control form-control-sm border-0 bg-light" placeholder="g/cm³" required></td>
-        <td class="text-end">
-            <button type="button" class="btn btn-link text-danger p-0" onclick="this.closest('tr').remove()">
-                <i class="bi bi-trash"></i>
-            </button>
-        </td>
-    `;
-    container.appendChild(novaLinha);
+// ── PRESENÇA (AJAX) ──
+function atualizarListaPresenca(turno) {
+    const c = document.getElementById('containerPresenca');
+    c.innerHTML = '<div style="padding:1.5rem;text-align:center;"><div class="spinner"></div></div>';
+    fetch('../buscar_equipe.php?turno=' + turno)
+        .then(r => r.text())
+        .then(html => { c.innerHTML = html || '<div style="padding:1rem;text-align:center;color:var(--mist);font-size:0.8rem;">Nenhum funcionário encontrado para este turno.</div>'; })
+        .catch(() => { c.innerHTML = '<div style="padding:1rem;text-align:center;color:var(--danger);font-size:0.8rem;">Erro ao carregar equipe.</div>'; });
 }
 
-// Opcional: Adicionar uma linha inicial de cada um ao carregar a página
+// ── DENSIDADE ──
+function addAmostra(tipo) {
+    const tbody = document.getElementById('container-' + tipo);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td><input type="time" name="dens_hora[${tipo}][]" required></td>
+        <td><input type="number" step="0.01" name="dens_vazao[${tipo}][]" placeholder="m³/h" required></td>
+        <td><input type="number" step="0.001" name="dens_valor[${tipo}][]" placeholder="g/cm³" required></td>
+        <td><button type="button" onclick="this.closest('tr').remove()" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:0.9rem;padding:2px 4px;"><i class="bi bi-trash"></i></button></td>`;
+    tbody.appendChild(tr);
+}
+
+// ── PARADAS ──
+function addParada() {
+    document.getElementById('paradas-empty').style.display = 'none';
+    const c = document.getElementById('container-paradas');
+    const el = document.createElement('div');
+    el.className = 'parada-card';
+    el.innerHTML = `
+        <button type="button" class="btn-remove" onclick="this.parentElement.remove(); checkParadasEmpty()"><i class="bi bi-x"></i></button>
+        <div class="form-grid" style="padding-right:2rem;">
+            <div class="field-group">
+                <label>Área Afetada</label>
+                <select name="area_parada[]">
+                    <option value="Elétrica">Elétrica</option>
+                    <option value="Mecânica">Mecânica</option>
+                    <option value="Itaminas">Itaminas</option>
+                    <option value="Processo">Processo / Operacional</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label>Início da Parada</label>
+                <input type="time" name="hora_inicio[]" onchange="calcularTempoReal(this)" required>
+            </div>
+            <div class="field-group">
+                <label>Término da Parada</label>
+                <input type="time" name="hora_termino[]" onchange="calcularTempoReal(this)" required>
+            </div>
+            <div class="field-group">
+                <label>Tempo Real (min)</label>
+                <input type="number" name="tempo_real[]" readonly>
+            </div>
+            <div class="field-group">
+                <label>Previsão Inicial (min)</label>
+                <input type="number" name="tempo_previsao[]" placeholder="Ex: 30">
+            </div>
+            <div class="field-group">
+                <label>Horário de Retomada</label>
+                <input type="time" name="horario_retomada[]">
+            </div>
+            <div class="field-group" style="grid-column:1/-1;">
+                <label>Motivo Detalhado</label>
+                <input type="text" name="motivo_parada[]" placeholder="O que aconteceu?" required>
+            </div>
+        </div>`;
+    c.appendChild(el);
+}
+
+function checkParadasEmpty() {
+    const c = document.getElementById('container-paradas');
+    document.getElementById('paradas-empty').style.display = c.children.length === 0 ? 'block' : 'none';
+}
+
+function calcularTempoReal(input) {
+    const row = input.closest('.form-grid');
+    const hI = row.querySelector('[name="hora_inicio[]"]').value;
+    const hF = row.querySelector('[name="hora_termino[]"]').value;
+    const out = row.querySelector('[name="tempo_real[]"]');
+    if(hI && hF) {
+        let [h1,m1] = hI.split(':').map(Number);
+        let [h2,m2] = hF.split(':').map(Number);
+        let diff = (h2*60+m2) - (h1*60+m1);
+        if(diff < 0) diff += 1440;
+        out.value = diff;
+    }
+}
+
+// ── ESPINHA ──
+function gerarGrade() {
+    const grid = document.getElementById('gridEspinha');
+    if(!grid) return;
+    grid.innerHTML = '';
+
+    const criarColuna = (i, lado) => {
+        const col = document.createElement('div');
+        col.className = 'coluna-bicos';
+        for(let j=1;j<=11;j++){
+            const b = document.createElement('div');
+            b.className = 'bico';
+            b.title = `C${i}${lado}-B${j}`;
+            b.onclick = function() { this.classList.toggle('selected'); atualizarMapa(); };
+            col.appendChild(b);
+        }
+        const lbl = document.createElement('div');
+        lbl.className = 'col-lbl';
+        lbl.innerText = `C${String(i).padStart(2,'0')}${lado}`;
+        col.appendChild(lbl);
+        return col;
+    };
+
+    for(let i=1;i<=11;i++) grid.appendChild(criarColuna(i,'L'));
+
+    const eixo = document.createElement('div');
+    eixo.className = 'espinha-eixo';
+    grid.appendChild(eixo);
+
+    for(let i=11;i>=1;i--) grid.appendChild(criarColuna(i,'R'));
+}
+
+function toggleEspinha(show) {
+    document.getElementById('container-espinha').style.display = show ? 'block' : 'none';
+    if(show) gerarGrade();
+}
+
+function atualizarMapa() {
+    const sels = [];
+    document.querySelectorAll('.bico.selected').forEach(b => sels.push(b.title));
+    document.getElementById('mapa_obstrucao').value = sels.join('|');
+}
+
+// ── INIT ──
 window.onload = function() {
+    atualizarListaPresenca('<?= $meu_turno_inicial ?>');
     addAmostra('entrada');
     addAmostra('saida');
+    addParada();
 };
 </script>
-
-<script>
-    // 1. AJAX: LISTA DE PRESENÇA
-    function atualizarListaPresenca(turno) {
-        const container = document.getElementById('containerPresenca');
-        document.getElementById('labelTurno').innerText = 'Turno ' + turno;
-        container.innerHTML = '<div class="col-12 text-center py-3"><div class="spinner-border spinner-border-sm text-muted"></div></div>';
-
-        fetch('buscar_equipe.php?turno=' + turno)
-            .then(response => response.text())
-            .then(data => { container.innerHTML = data; })
-            .catch(err => { container.innerHTML = '<p class="text-danger">Erro ao carregar equipe.</p>'; });
-    }
-
-    
-     // Gerenciar Paradas com Horário de Início e Término
-    function addParada() {
-        const container = document.getElementById('container-paradas');
-        const div = document.createElement('div');
-        div.className = 'parada-row shadow-sm';
-        div.innerHTML = `
-            <button type="button" class="btn-close position-absolute top-0 end-0 m-3" onclick="this.parentElement.remove()"></button>
-            <div class="row g-3">
-                <div class="col-md-3">
-                    <label class="form-label text-gold">Área Afetada</label>
-                    <select name="area_parada[]" class="form-select border-0 bg-light shadow-sm">
-                        <option value="Elétrica">Elétrica</option>
-                        <option value="Mecânica">Mecânica</option>
-                        <option value="Itaminas">Itaminas</option>
-                        <option value="Processo">Processo / Operacional</option>
-                    </select>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">Início da Parada</label>
-                    <input type="time" name="hora_inicio[]" class="form-control border-0 bg-light shadow-sm" onchange="calcularTempoReal(this)" required>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">Término da Parada</label>
-                    <input type="time" name="hora_termino[]" class="form-control border-0 bg-light shadow-sm" onchange="calcularTempoReal(this)" required>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label text-danger">Tempo Real (Min)</label>
-                    <input type="number" name="tempo_real[]" class="form-control border-0 bg-light shadow-sm fw-bold bg-white" readonly placeholder="Auto">
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Motivo Detalhado</label>
-                    <input type="text" name="motivo_parada[]" class="form-control border-0 bg-light shadow-sm" placeholder="O que aconteceu?" required>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label text-secondary">Previsão Inicial (Min)</label>
-                    <input type="number" name="tempo_previsao[]" class="form-control border-0 bg-light shadow-sm" placeholder="Ex: 30">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label text-success">Horário de Retomada</label>
-                    <input type="time" name="horario_retomada[]" class="form-control border-0 bg-light shadow-sm">
-                </div>
-            </div>
-        `;
-        container.appendChild(div);
-    }
-
-    // Função para calcular os minutos entre início e fim
-    function calcularTempoReal(input) {
-        const row = input.closest('.row');
-        const hInicio = row.querySelector('[name="hora_inicio[]"]').value;
-        const hTermino = row.querySelector('[name="hora_termino[]"]').value;
-        const inputReal = row.querySelector('[name="tempo_real[]"]');
-
-        if (hInicio && hTermino) {
-            const inicio = new Date(`2026-01-01T${hInicio}:00`);
-            const termino = new Date(`2026-01-01T${hTermino}:00`);
-            
-            let diff = (termino - inicio) / (1000 * 60); // Diferença em minutos
-            
-            // Caso a parada atravesse a meia-noite
-            if (diff < 0) diff += 1440; 
-            
-            inputReal.value = diff;
-        }
-    }
-
-    // 4. GRADE ESPINHA DE PEIXE
-    function gerarGrade() {
-        const grid = document.getElementById('gridEspinha');
-        grid.innerHTML = '';
-        const criarColuna = (i, lado) => {
-            const col = document.createElement('div');
-            col.className = 'coluna-bicos';
-            for (let j = 1; j <= 11; j++) {
-                const bico = document.createElement('div');
-                bico.className = 'bico';
-                bico.title = `C${i}${lado}-B${j}`;
-                bico.onclick = function() { this.classList.toggle('selected'); atualizarMapa(); };
-                col.appendChild(bico);
-            }
-            const label = document.createElement('div');
-            label.className = 'label-col';
-            label.innerText = 'C' + (i < 10 ? '0' + i : i);
-            col.appendChild(label);
-            return col;
-        };
-
-        for (let i = 1; i <= 11; i++) grid.appendChild(criarColuna(i, 'L'));
-        
-        const divisor = document.createElement('div');
-        divisor.className = 'd-flex flex-column align-items-center mx-3';
-        divisor.innerHTML = `<div style="height: 100%; width: 4px; background: var(--plus-gold); border-radius: 10px;"></div><span class="badge bg-dark mt-2" style="font-size: 8px;">CENTRO</span>`;
-        grid.appendChild(divisor);
-
-        for (let i = 11; i >= 1; i--) grid.appendChild(criarColuna(i, 'R'));
-    }
-
-    function toggleEspinha(show) {
-        document.getElementById('container-espinha').style.display = show ? 'block' : 'none';
-        if(show) gerarGrade();
-    }
-
-    function atualizarMapa() {
-        const selecionados = [];
-        document.querySelectorAll('.bico.selected').forEach(b => selecionados.push(b.title));
-        document.getElementById('mapa_obstrucao').value = selecionados.join('|');
-    }
-
-    // Inicialização
-    window.onload = function() {
-        atualizarListaPresenca('<?= $meu_turno_inicial ?>');
-        addParada();
-    };
-</script>
-
 </body>
 </html>

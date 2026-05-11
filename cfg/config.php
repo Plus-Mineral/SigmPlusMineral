@@ -45,6 +45,8 @@ loadDotEnv([
     __DIR__ . '/../.env',
 ]);
 
+require_once(__DIR__ . '/../helpers/SecurityHelper.php');
+
 function env(string $key, $default = null) {
     $value = getenv($key);
     return $value !== false ? $value : $default;
@@ -197,7 +199,7 @@ if ($status_licenca !== true && !$is_admin_page) {
             <h2 style='color:#ef4444;'>⚠️ BLOQUEIO DE SEGURANÇA</h2>
             <p style='color:#94a3b8;max-width:500px;'>" . htmlspecialchars($msg) . "</p>
             <br>
-            <a href='admin/admin_licenca.php' style='background:#2563eb;color:#fff;padding:12px 25px;text-decoration:none;border-radius:8px;font-weight:bold;'>Inserir Nova Licença</a>
+            <a href='admin_licenca.php' style='background:#2563eb;color:#fff;padding:12px 25px;text-decoration:none;border-radius:8px;font-weight:bold;'>Inserir Nova Licença</a>
          </div>");
 }
 
@@ -283,26 +285,14 @@ function getUserIP() {
  * Gerar token CSRF
  */
 function generateCsrfToken() {
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
-    if (empty($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-    }
-    return $_SESSION['csrf_token'];
+  return SecurityHelper::generateCsrfToken();
 }
 
 /**
  * Validar token CSRF (use com hash_equals para proteção contra timing attack)
  */
 function validateCsrfToken($token) {
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
-    if (empty($_SESSION['csrf_token']) || empty($token)) {
-        return false;
-    }
-    return hash_equals($_SESSION['csrf_token'], $token);
+    return SecurityHelper::validateCsrfToken($token);
 }
 
 /**
@@ -487,21 +477,16 @@ function registrarLog($conn, $acao, $tabela_afetada = '', $dados_extra = '') {
  * @param bool $incluir_and Se deve incluir o 'AND' no início
  */
 function sqlFiltroVisibilidade($prefix = '', $incluir_and = true) {
-    // Developer ID que deve ver TUDO (sem filtro)
-    $id_developer = 2; 
-    
-    // Se usuário não está logado, não aplicar filtro
-    if (empty($_SESSION['usuario_id'])) {
-        return "";
-    }
+    // Defina aqui o ID ou Matrícula do Developer que deve ver TUDO
+    $id_developer = 02; 
     
     // Se o usuário logado for o Developer, ele vê todos (filtro vazio)
-    if ($_SESSION['usuario_id'] == $id_developer) {
+    if (isset($_SESSION['usuario_id']) && $_SESSION['usuario_id'] == $id_developer) {
         return "";
     }
     
     // Para os outros, aplica o filtro de visibilidade
-    $clausula = "{$prefix}visibilidade = 'visivel'";
+    $clausula = " {$prefix}visibilidade = 'visivel' ";
     
     return $incluir_and ? " AND " . $clausula : " WHERE " . $clausula;
 }

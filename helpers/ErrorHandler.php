@@ -153,26 +153,26 @@ class ErrorHandler {
     <div class="error-container">
         <h1>Ops! Algo deu errado</h1>
         <p>Ocorreu um erro inesperado no sistema. Nossa equipe foi notificada e está trabalhando para resolver o problema.</p>
-        <p><a href="dashboard.php" class="btn">Voltar ao Dashboard</a></p>
+        <p><a href="../dashboard.php" class="btn">Voltar ao Dashboard</a></p>
     </div>
 </body>
 </html>';
         exit;
     }
 
-    /**
-     * Log personalizado para ações do usuário
-     */
-    public static function logAction($action, $details = '') {
-        $message = sprintf(
-            "[%s] ACTION: %s - %s",
-            date('Y-m-d H:i:s'),
-            $action,
-            $details
-        );
-
-        self::logError($message);
-    }
+   /**
+ * Log personalizado para ações do usuário (Auditoria)
+ */
+public static function logAction($action, $details = '') {
+    $message = sprintf(
+        "[%s] [%s] %s - %s" . PHP_EOL,
+        date('Y-m-d H:i:s'),
+        $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+        strtoupper($action),
+        $details
+    );
+    file_put_contents(self::$logFile, $message, FILE_APPEND);
+}
 
     /**
      * Log de segurança

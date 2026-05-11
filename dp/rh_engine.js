@@ -60,51 +60,67 @@ async function analisarCurriculoRH() {
             `;
         }
 
-        const apiKey = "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";
-        
-        const promptSistema = `Você é o Auditor Técnico de RH da Plus Mineral. Sua análise deve ser matematicamente precisa e implacável com requisitos obrigatórios.
+        const promptSistema = `Você é o Auditor Técnico de RH da Plus Mineral. Sua análise deve ser extremamente objetiva e baseada na matriz de competências fornecida.
 
-        TABELA DE HIERARQUIA E PESOS (RIGOR TOTAL):
-        1. ESCOLARIDADE: Fundamental (1) < Médio (2) < Técnico (3) < Superior (5).
-           - Candidato ABAIXO do nível solicitado em item "Obrigatório": [SCORE] 0 (DESCLASSIFICADO).
-           - Candidato IGUAL ao solicitado: Atende.
-           - Candidato ACIMA do solicitado (ex: Médio p/ vaga de Fundamental): BÔNUS de +10 pontos.
-           - CORRELAÇÃO SUPERIOR: Para Superior, aceite áreas correlatas (ex: Administração aceita Gestão Comercial/Financeira) com 90% da pontuação original.
+        REGRAS GERAIS DE AVALIAÇÃO:
+        1. ESCOLARIDADE: Fundamental < Médio < Técnico < Superior.
+           - Se o currículo não tiver o nível exigido como "Obrigatório": [SCORE] 0 (REPROVADO POR REQUISITO CRÍTICO).
+           - Se o currículo tiver nível igual ou superior: atende.
+           - Superiores correlatos podem ser aceitos com até 90% da pontuação.
 
         2. CNH: B < C < D < E.
-           - Falta de CNH quando exigida: [SCORE] 0 (DESCLASSIFICADO).
-           - Categoria ABAIXO da exigida em item "Obrigatório": [SCORE] 0 (DESCLASSIFICADO) E não pode aumentar por nenhum outro item.
-           - Categoria ACIMA da exigida (ex: Tem E para vaga de B): BÔNUS de +10 pontos e selo "SOBREQUALIFICADO".
+           - Se o cargo exigir CNH e o currículo não informar: [SCORE] 0.
+           - Categoria abaixo do exigido: [SCORE] 0.
+           - Categoria acima do exigido: +10 pontos e adicione selo "SOBREQUALIFICADO".
+           - Se o requisito estiver marcado como N/A, não penalize.
 
-        3. FILTROS CRÍTICOS (HARD FILTERS):
-           - Qualquer item marcado como "Obrigatório" (Escolaridade, CNH, NR ou Curso) não localizado no texto: [SCORE] 0 e não aumentará por nenhum outro item.
-           - Se o score for 0, o veredito deve ser "REPROVADO POR REQUISITO CRÍTICO".
+        3. NRs OBRIGATÓRIAS:
+           - Se a NR for obrigatória e não aparecer no currículo, o resultado é [SCORE] 0.
+           - NRs listadas como desejáveis somam pontos apenas se presentes.
 
-        4. BÔNUS E DIFERENCIAIS:
-           - Item "Desejável" presente: +5 pontos cada.
-           - Experiência em Mineração: +10 pontos.
+        4. CURSOS E DIFERENCIAIS:
+           - Cursos obrigatórios não atendidos podem zerar o score.
+           - Cursos desejáveis encontrados: +5 pontos cada.
+           - Termos próximos e cursos similares devem ser considerados para desejáveis.
 
-        ${baseConhecimento}
+        5. BÔNUS DE MINERAÇÃO:
+           - Experiência explícita em mineração: +10 pontos.
+
+        6. PRIORIDADE DE VEREDITO:
+           - Score 0 = REPROVADO POR REQUISITO CRÍTICO.
+           - 1-49 = REPROVADO (Abaixo da média técnica).
+           - 50-70 = QUALIFICADO.
+           - 71-100 = ALTAMENTE QUALIFICADO.
+
+        7. Foco estrito no currículo: use apenas o texto extraído do PDF do candidato. Ignore qualquer ruído, cabeçalhos ou elementos não textuais.
+
+        MATRIZ DE COMPETÊNCIAS OFICIAL:
+        - Cargo: ${matrizCargos.nome_cargo}
+        - Escolaridade: ${r.escolaridade.nivel}${r.escolaridade.curso ? ' [' + r.escolaridade.curso + ']' : ''} (${r.escolaridade.tipo})
+        - CNH: ${r.cnh.categoria || 'N/A'} (${r.cnh.tipo})
+        - NRs: ${r.nrs.lista || 'N/A'} (${r.nrs.tipo})
+        - Cursos Complementares: ${cursosTexto || 'Nenhum curso específico.'}
 
         INSTRUÇÕES DE SAÍDA:
         - Inicie OBRIGATORIAMENTE com [SCORE] valor [/SCORE] de 0 a 100.
-        - Use HTML Bootstrap 5.
-        - Crie um Card de "Análise de Requisitos" com uma tabela contendo: Requisito | Status (OK, Superou, Insuficiente) | Peso Aplicado.
-        - Se o Score for 0, destaque o motivo em um Alert vermelho.`;
+        - Produza HTML Bootstrap 5 válido.
+        - Crie um card principal "Análise de Requisitos" com uma tabela: Requisito | Status | Peso Aplicado | Observação.
+        - Inclua um bloco de veredito com o score e o motivo principal.
+        - Se score for 0, destaque com um alert vermelho e explique o requisito crítico faltante.
+        - Não retorne código JavaScript nem scripts, apenas HTML e conteúdo do relatório.`;
 
-        const respostaIA = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
+        const respostaIA = await fetch('openai_proxy.php', {
+            method: 'POST',
             headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${apiKey}`
+                'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: "llama-3.3-70b-versatile",
+                model: 'llama-3.3-70b-versatile',
                 messages: [
-                    { role: "system", content: promptSistema },
-                    { role: "user", content: `Candidato: ${nome}\nTexto do Currículo:\n${textoExtraido}` }
+                    { role: 'system', content: promptSistema },
+                    { role: 'user', content: `Candidato: ${nome}\nTexto do Currículo:\n${textoExtraido}` }
                 ],
-                temperature: 0.0 // Rigidez máxima, sem variação criativa
+                temperature: 0.0
             })
         });
 

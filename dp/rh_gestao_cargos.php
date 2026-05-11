@@ -1,13 +1,50 @@
 <?php
 require_once('../auth.php');
-checkPageAccess($acesso_dp); 
+checkPageAccess($acesso_dp);
 require_once(__DIR__ . '/../cfg/config.php');
+
+$cargo_modelos = array_unique(array_merge(
+    $acesso_master,
+    $acesso_gerencial,
+    $acesso_administrativo,
+    $acesso_dp,
+    $acesso_qualidade,
+    $acesso_supervisao,
+    $acesso_seguranca,
+    $acesso_lideranca,
+    $acesso_operacional,
+    $acesso_logistico,
+    $acesso_tecnico,
+    $acesso_mecanica,
+    $acesso_eletrica,
+    $acesso_almoxarife,
+    $acesso_restrito
+));
+sort($cargo_modelos, SORT_STRING | SORT_FLAG_CASE);
+
+if (isset($_GET['seed_auth_cargos'])) {
+    $stmtSeed = $conn->prepare("INSERT IGNORE INTO rh_cargos_competencias (nome_cargo, requisitos_json) VALUES (?, ?)");
+    $default_requisitos = [
+        'escolaridade' => ['nivel' => 'Ensino Médio', 'curso' => '', 'tipo' => 'Obrigatório'],
+        'cnh' => ['categoria' => '', 'tipo' => 'Desejável'],
+        'nrs' => ['lista' => '', 'tipo' => 'Desejável'],
+        'cursos_complementares' => []
+    ];
+    foreach ($cargo_modelos as $cargo_padrao) {
+        $requisitos_json = json_encode($default_requisitos, JSON_UNESCAPED_UNICODE);
+        $stmtSeed->bind_param('ss', $cargo_padrao, $requisitos_json);
+        $stmtSeed->execute();
+    }
+    header('Location: rh_gestao_cargos.php?imported=1');
+    exit();
+}
 
 // Processar exclusão se necessário
 if (isset($_GET['delete'])) {
     $id = intval($_GET['delete']);
     $conn->query("DELETE FROM rh_cargos_competencias WHERE id = $id");
     header("Location: rh_gestao_cargos.php");
+    exit();
 }
 
 $cargos = $conn->query("SELECT * FROM rh_cargos_competencias ORDER BY nome_cargo ASC");
@@ -41,11 +78,23 @@ $cargos = $conn->query("SELECT * FROM rh_cargos_competencias ORDER BY nome_cargo
             <i class="bi bi-arrow-left me-2"></i> Voltar
         </a>
 
+        <a href="?seed_auth_cargos=1" class="btn btn-outline-success rounded-pill px-4 d-flex align-items-center">
+            <i class="bi bi-download me-2"></i> Importar cargos padrão
+        </a>
+
         <button class="btn btn-primary rounded-pill px-4 d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#modalCargo">
             <i class="bi bi-plus-lg me-2"></i> Novo Cargo
         </button>
     </div>
 </div>
+
+<?php if (isset($_GET['imported'])): ?>
+<div class="container px-5">
+    <div class="alert alert-success rounded-4 shadow-sm mt-4" role="alert">
+        <strong>Cargos padrão importados com sucesso.</strong> Atualize a página para ver a matriz completa.
+    </div>
+</div>
+<?php endif; ?>
 
     <div class="card card-cargo p-4 shadow-sm border-0">
     <div class="table-responsive">
@@ -103,78 +152,125 @@ $cargos = $conn->query("SELECT * FROM rh_cargos_competencias ORDER BY nome_cargo
 </div>
 
 <div class="modal fade" id="modalCargo" tabindex="-1">
-    <div class="modal-dialog modal-xl">
+    <div class="modal-dialog modal-lg">
         <form action="processar_cargo.php" method="POST" class="modal-content">
-            <div class="modal-header bg-light">
+            <div class="modal-header">
                 <h5 class="modal-title fw-bold">Configurar Requisitos do Cargo</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <div class="mb-4">
-                    <label class="form-label fw-bold">Nome do Cargo</label>
-                    <input type="text" name="nome_cargo" class="form-control" required>
-                </div>
-
-                <div class="row mb-4">
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Escolaridade</label>
-                        <select name="escolaridade" id="escolaridade" class="form-select" onchange="toggleCurso()">
-                            <option value="Ensino Fundamental">Ensino Fundamental</option>
-                            <option value="Ensino Médio">Ensino Médio</option>
-                            <option value="Técnico">Técnico</option>
-                            <option value="Superior">Ensino Superior</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4" id="divCurso" style="display:none;">
-                        <label class="form-label fw-bold">Qual Curso?</label>
-                        <input type="text" name="curso_superior" class="form-control" placeholder="Ex: Engenharia Civil">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Prioridade</label>
-                        <select name="escolaridade_tipo" class="form-select">
-                            <option value="Obrigatório">Obrigatório</option>
-                            <option value="Desejável">Desejável</option>
-                        </select>
+                <div class="card border-0 bg-light mb-4">
+                    <div class="card-body">
+                        <label class="form-label fw-bold">Nome do Cargo</label>
+                        <input type="text" list="cargoDatalist" name="nome_cargo" class="form-control" required>
+                        <datalist id="cargoDatalist">
+                            <?php foreach ($cargo_modelos as $modelo): ?>
+                                <option value="<?php echo htmlspecialchars($modelo, ENT_QUOTES, 'UTF-8'); ?>"></option>
+                            <?php endforeach; ?>
+                        </datalist>
+                        <div class="form-text">Selecione um cargo existente ou digite outro cargo autorizado.</div>
                     </div>
                 </div>
 
-                <div class="row mb-4 border-bottom pb-3">
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label fw-bold">CNH (Categoria)</label>
-                        <div class="input-group">
-                            <input type="text" name="cnh_cat" class="form-control" placeholder="Ex: B, D, E">
-                            <select name="cnh_tipo" class="form-select"><option value="Obrigatório">Obrigatório</option><option value="Desejável">Desejável</option></select>
-                        </div>
+                <div class="card border-0 bg-light mb-4">
+                    <div class="card-header bg-white border-0">
+                        <h6 class="mb-0 fw-bold">Escolaridade</h6>
                     </div>
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label fw-bold">NRs Necessárias</label>
-                        <div class="input-group">
-                            <input type="text" name="nrs" class="form-control" placeholder="Ex: NR-10, NR-35">
-                            <select name="nrs_tipo" class="form-select"><option value="Obrigatório">Obrigatório</option><option value="Desejável">Desejável</option></select>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="mb-3">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <label class="form-label fw-bold mb-0">Cursos Complementares / Específicos</label>
-                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="addCurso()">
-                            <i class="bi bi-plus-circle"></i> Adicionar Curso
-                        </button>
-                    </div>
-                    <div id="containerCursos">
-                        <div class="row g-2 mb-2 curso-item">
-                            <div class="col-md-8">
-                                <input type="text" name="cursos_extras[]" class="form-control" placeholder="Ex: Operador de Empilhadeira">
-                            </div>
-                            <div class="col-md-3">
-                                <select name="cursos_tipo[]" class="form-select">
-                                    <option value="Obrigatório">Obrigatório</option>
-                                    <option value="Desejável">Desejável</option>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label class="form-label">Nível</label>
+                                <select name="escolaridade" id="escolaridade" class="form-select" onchange="toggleCurso()">
+                                    <option value="Ensino Fundamental">Ensino Fundamental</option>
+                                    <option value="Ensino Médio">Ensino Médio</option>
+                                    <option value="Técnico">Técnico</option>
+                                    <option value="Superior">Ensino Superior</option>
                                 </select>
                             </div>
-                            <div class="col-md-1">
-                                <button type="button" class="btn btn-outline-danger w-100" onclick="removeCurso(this)"><i class="bi bi-trash"></i></button>
+                            <div class="col-md-6" id="divCurso" style="display:none;">
+                                <label class="form-label">Curso Específico</label>
+                                <input type="text" name="curso_superior" class="form-control" placeholder="Ex: Engenharia Civil">
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <label class="form-label">Prioridade</label>
+                            <select name="escolaridade_tipo" class="form-select">
+                                <option value="Obrigatório">Obrigatório</option>
+                                <option value="Desejável">Desejável</option>
+                                <option value="N/A">N/A</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card border-0 bg-light mb-4">
+                    <div class="card-header bg-white border-0">
+                        <h6 class="mb-0 fw-bold">CNH</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label class="form-label">Categoria</label>
+                                <input type="text" name="cnh_cat" class="form-control" placeholder="Ex: B, D, E">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Prioridade</label>
+                                <select name="cnh_tipo" class="form-select">
+                                    <option value="Obrigatório">Obrigatório</option>
+                                    <option value="Desejável">Desejável</option>
+                                    <option value="N/A">N/A</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card border-0 bg-light mb-4">
+                    <div class="card-header bg-white border-0">
+                        <h6 class="mb-0 fw-bold">NRs</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label class="form-label">Normas</label>
+                                <input type="text" name="nrs" class="form-control" placeholder="Ex: NR-10, NR-35">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Prioridade</label>
+                                <select name="nrs_tipo" class="form-select">
+                                    <option value="Obrigatório">Obrigatório</option>
+                                    <option value="Desejável">Desejável</option>
+                                    <option value="N/A">N/A</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card border-0 bg-light">
+                    <div class="card-header bg-white border-0 d-flex justify-content-between align-items-center">
+                        <h6 class="mb-0 fw-bold">Cursos Complementares</h6>
+                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="addCurso()">
+                            <i class="bi bi-plus-circle"></i> Adicionar
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="containerCursos">
+                            <div class="row g-2 mb-2 curso-item">
+                                <div class="col-md-8">
+                                    <input type="text" name="cursos_extras[]" class="form-control" placeholder="Ex: Operador de Empilhadeira">
+                                </div>
+                                <div class="col-md-3">
+                                    <select name="cursos_tipo[]" class="form-select">
+                                        <option value="Obrigatório">Obrigatório</option>
+                                        <option value="Desejável">Desejável</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-1">
+                                    <button type="button" class="btn btn-outline-danger w-100" onclick="removeCurso(this)">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>

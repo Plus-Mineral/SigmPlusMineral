@@ -19,6 +19,6 @@ if (ini_get("session_use_cookies")) {
 session_destroy();
 
 // Redireciona o usuário para a página de login com uma mensagem de confirmação
-header("Location: index.php?msg=saiu_com_sucesso");
+header("Location: index.php?msg=Deslogado");
 exit();
 ?>

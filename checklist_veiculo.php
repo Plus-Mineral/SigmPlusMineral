@@ -7,8 +7,12 @@ $veiculo_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $veiculo = null;
 
 if ($veiculo_id > 0) {
-    $res = $conn->query("SELECT * FROM frota_alugada WHERE id = $veiculo_id");
+    $stmt = $conn->prepare("SELECT * FROM frota_alugada WHERE id = ?");
+    $stmt->bind_param('i', $veiculo_id);
+    $stmt->execute();
+    $res = $stmt->get_result();
     $veiculo = $res->fetch_assoc();
+    $stmt->close();
 }
 
 if (!$veiculo) {

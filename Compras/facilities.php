@@ -17,9 +17,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // A) PROCESSAR NOVA ORDEM DE COMPRA (OC) MULTI-ITENS
 if (isset($_POST['gerar_oc_multi'])) {
-    $solicitante = $_SESSION['usuario'] ?? $_SESSION['nome'] ?? 'Usuário Sem Nome';
-    $setor = $conn->real_escape_string($_POST['setor']);
-    $justificativa = $conn->real_escape_string($_POST['justificativa_geral']);
+    $solicitante = sanitizeInput($_SESSION['usuario'] ?? $_SESSION['nome'] ?? 'Usuário Sem Nome');
+    $setor = sanitizeInput($_POST['setor'] ?? '');
+    $justificativa = sanitizeInput($_POST['justificativa_geral'] ?? '');
     
     $conn->begin_transaction();
     try {
@@ -32,16 +32,19 @@ if (isset($_POST['gerar_oc_multi'])) {
         
         $total_geral_estimado = 0;
         foreach ($_POST['item_desc'] as $key => $desc) {
-            $desc_item = $conn->real_escape_string($desc);
-            $qtd = (int)$_POST['item_qtd'][$key];
-            $valor_un = (float)$_POST['item_valor'][$key];
+            $desc_item = sanitizeInput($desc);
+            $qtd = (int)($_POST['item_qtd'][$key] ?? 0);
+            $valor_un = (float)($_POST['item_valor'][$key] ?? 0);
             $total_geral_estimado += ($qtd * $valor_un);
 
             $stmt_item->bind_param("isid", $oc_id, $desc_item, $qtd, $valor_un);
             $stmt_item->execute();
         }
 
-        $conn->query("UPDATE facilities_oc SET valor_estimado = $total_geral_estimado WHERE id = $oc_id");
+        $stmt_update = $conn->prepare("UPDATE facilities_oc SET valor_estimado = ? WHERE id = ?");
+        $stmt_update->bind_param("di", $total_geral_estimado, $oc_id);
+        $stmt_update->execute();
+
         $conn->commit();
         $msg_feedback = "<div class='alert alert-success alert-dismissible fade show'>OC #$oc_id gerada com sucesso!<button type='button' class='btn-close' data-bs-dismiss='alert'></button></div>";
     } catch (Exception $e) {

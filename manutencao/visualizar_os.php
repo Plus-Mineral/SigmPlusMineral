@@ -8,20 +8,25 @@ require_once(__DIR__ . '/../cfg/config.php');
 $id = $_GET['id'] ?? 0;
 
 // Busca completa com JOIN para evitar erros de campos inexistentes
-$sql = "SELECT os.*, s.numero_controle, s.prioridade as prioridade_solicitacao 
+$stmt_os = $conn->prepare("SELECT os.*, s.numero_controle, s.prioridade as prioridade_solicitacao 
         FROM manutencao_ordens_servico os
         LEFT JOIN manutencao_solicitacoes s ON os.solicitacao_id = s.id
-        WHERE os.id = " . intval($id);
-$res = $conn->query($sql);
-$os = $res->fetch_assoc();
+        WHERE os.id = ?");
+$stmt_os->bind_param('i', $id);
+$stmt_os->execute();
+$res_os = $stmt_os->get_result();
+$os = $res_os->fetch_assoc();
+$stmt_os->close();
 
 if (!$os) die("Ordem de Serviço não encontrada.");
 
 $atraso_texto = "";
 if ($os['status'] == 'Finalizada' && !empty($os['data_previsao_termino'])) {
-    // Busca o último horário de fim registrado no checklist
-    $res_ultimo_fim = $conn->query("SELECT MAX(data_fim) as ultimo FROM manutencao_os_checklist_tempos WHERE os_id = $id");
-    $ultimo_fim = $res_ultimo_fim->fetch_assoc()['ultimo'];
+    $stmt_ultimo_fim = $conn->prepare("SELECT MAX(data_fim) as ultimo FROM manutencao_os_checklist_tempos WHERE os_id = ?");
+    $stmt_ultimo_fim->bind_param('i', $id);
+    $stmt_ultimo_fim->execute();
+    $ultimo_fim = $stmt_ultimo_fim->get_result()->fetch_assoc()['ultimo'];
+    $stmt_ultimo_fim->close();
 
     if ($ultimo_fim) {
         $prev = new DateTime($os['data_previsao_termino']);
@@ -37,9 +42,18 @@ if ($os['status'] == 'Finalizada' && !empty($os['data_previsao_termino'])) {
 }
 
 // Busca Equipe
-$res_equipe = $conn->query("SELECT u.nome_completo FROM manutencao_os_equipe e JOIN usuarios u ON e.usuario_id = u.id WHERE e.os_id = $id");
+$stmt_equipe = $conn->prepare("SELECT u.nome_completo FROM manutencao_os_equipe e JOIN usuarios u ON e.usuario_id = u.id WHERE e.os_id = ?");
+$stmt_equipe->bind_param('i', $id);
+$stmt_equipe->execute();
+$res_equipe = $stmt_equipe->get_result();
+$stmt_equipe->close();
+
 // Busca Materiais
-$res_mat = $conn->query("SELECT m.*, p.nome, p.unidade_medida FROM manutencao_os_materiais m JOIN almoxarifado_produtos p ON m.produto_id = p.id WHERE m.os_id = $id");
+$stmt_mat = $conn->prepare("SELECT m.*, p.nome, p.unidade_medida FROM manutencao_os_materiais m JOIN almoxarifado_produtos p ON m.produto_id = p.id WHERE m.os_id = ?");
+$stmt_mat->bind_param('i', $id);
+$stmt_mat->execute();
+$res_mat = $stmt_mat->get_result();
+$stmt_mat->close();
 
 $tarefas_gantt = [];
 $data_inicio_base = !empty($os['data_inicio']) ? date('Y-m-d', strtotime($os['data_inicio'])) : date('Y-m-d');

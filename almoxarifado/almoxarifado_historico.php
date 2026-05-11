@@ -11,33 +11,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_excluir'])) {
 
     $id_mov = (int)($_POST['id_movimentacao'] ?? 0);
 
-    $stmt_busca = $conn->prepare("SELECT m.*, e.id as estoque_id FROM almoxarifado_movimentacao m 
-                                  JOIN almoxarifado_estoque e ON m.produto_id = e.produto_id 
-                                  AND m.tamanho = e.tamanho AND m.codigo_ca = e.codigo_ca 
-                                  WHERE m.id = ?");
+    $stmt_busca = $conn->prepare("SELECT m.*, (SELECT id FROM almoxarifado_estoque WHERE produto_id = m.produto_id AND tamanho = m.tamanho AND codigo_ca = m.codigo_ca LIMIT 1) as estoque_id FROM almoxarifado_movimentacao m WHERE m.id = ?");
     $stmt_busca->bind_param('i', $id_mov);
     $stmt_busca->execute();
     $res_busca = $stmt_busca->get_result();
     $dados = $res_busca->fetch_assoc();
 
     if ($dados) {
-        $qtd = (int)$dados['quantidade'];
+        $qtd = abs((int)$dados['quantidade']);
         $tipo = $dados['tipo'];
         $estoque_id = (int)$dados['estoque_id'];
+        $data_devolucao = trim((string)($dados['data_devolucao'] ?? ''));
+        $devolvido = $tipo === 'Saida' && $data_devolucao !== '' && $data_devolucao !== '0000-00-00' && $data_devolucao !== '0000-00-00 00:00:00';
 
-        if ($tipo === 'Saida') {
-            $stmt_update = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
-            $stmt_update->bind_param('ii', $qtd, $estoque_id);
-        } else {
-            $stmt_update = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ?");
-            $stmt_update->bind_param('ii', $qtd, $estoque_id);
+        if ($qtd === 0) {
+            throw new Exception('Quantidade inválida para exclusão.');
         }
 
-        $stmt_update->execute();
+        $skip_stock_update = false;
+        if ($tipo === 'Saida') {
+            if ($devolvido) {
+                $skip_stock_update = true; // saiu e já foi devolvido, não atualiza estoque novamente ao excluir.
+            } else {
+                $stmt_update = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
+            }
+        } elseif ($tipo === 'Entrada' || $tipo === 'Devolucao') {
+            $stmt_update = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ?");
+        } else {
+            throw new Exception('Tipo de movimentação desconhecido: ' . htmlspecialchars($tipo));
+        }
+
+        if (!$skip_stock_update) {
+            if (!$stmt_update) {
+                throw new Exception('Falha ao preparar atualização de estoque.');
+            }
+            if ($estoque_id === 0) {
+                throw new Exception('Não foi possível identificar o registro de estoque para atualização.');
+            }
+        }
+
+        $conn->begin_transaction();
+        if (!$skip_stock_update) {
+            $stmt_update->bind_param('ii', $qtd, $estoque_id);
+            if (!$stmt_update->execute()) {
+                $conn->rollback();
+                throw new Exception('Falha ao atualizar estoque: ' . $stmt_update->error);
+            }
+        }
+
+        // Verificar se o registro ainda existe antes de deletar
+        $stmt_check = $conn->prepare("SELECT id FROM almoxarifado_movimentacao WHERE id = ?");
+        $stmt_check->bind_param('i', $id_mov);
+        $stmt_check->execute();
+        $res_check = $stmt_check->get_result();
+        if ($res_check->num_rows === 0) {
+            $conn->rollback();
+            throw new Exception('Movimentação já foi excluída.');
+        }
 
         $stmt_delete = $conn->prepare("DELETE FROM almoxarifado_movimentacao WHERE id = ?");
+        if (!$stmt_delete) {
+            $conn->rollback();
+            throw new Exception('Falha ao preparar exclusão da movimentação.');
+        }
         $stmt_delete->bind_param('i', $id_mov);
-        $stmt_delete->execute();
+        if (!$stmt_delete->execute()) {
+            $conn->rollback();
+            throw new Exception('Falha ao excluir movimentação: ' . $stmt_delete->error);
+        }
+
+        $conn->commit();
 
         header("Location: " . $_SERVER['PHP_SELF'] . "?" . $_SERVER['QUERY_STRING']);
         exit;
@@ -55,10 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_editar'])) {
     $nova_qtd = (int)($_POST['quantidade'] ?? 0);
     $nova_obs = sanitizeInput($_POST['observacao'] ?? '');
 
-    $stmt_antigo = $conn->prepare("SELECT m.*, e.id as estoque_id FROM almoxarifado_movimentacao m 
-                                  JOIN almoxarifado_estoque e ON m.produto_id = e.produto_id 
-                                  AND m.tamanho = e.tamanho AND m.codigo_ca = e.codigo_ca 
-                                  WHERE m.id = ?");
+    $stmt_antigo = $conn->prepare("SELECT m.*, (SELECT id FROM almoxarifado_estoque WHERE produto_id = m.produto_id AND tamanho = m.tamanho AND codigo_ca = m.codigo_ca LIMIT 1) as estoque_id FROM almoxarifado_movimentacao m WHERE m.id = ?");
     $stmt_antigo->bind_param('i', $id_mov);
     $stmt_antigo->execute();
     $res_antigo = $stmt_antigo->get_result();
@@ -87,8 +127,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_editar'])) {
 }
 
 // --- FILTROS E BUSCA ---
-$data_inicio  = validateDate($_GET['data_inicio'] ?? '') ?: date('Y-m-01');
-$data_fim     = validateDate($_GET['data_fim'] ?? '') ?: date('Y-m-d');
+function parseFiltroData($valor, $padrao) {
+    if (empty($valor)) {
+        return $padrao;
+    }
+
+    try {
+        return validateDate($valor);
+    } catch (Exception $e) {
+        return $padrao;
+    }
+}
+
+$data_inicio  = parseFiltroData($_GET['data_inicio'] ?? '', date('Y-m-01'));
+$data_fim     = parseFiltroData($_GET['data_fim'] ?? '', date('Y-m-d'));
 $matricula    = sanitizeInput($_GET['matricula'] ?? '');
 $material     = sanitizeInput($_GET['material'] ?? '');
 $colaborador  = sanitizeInput($_GET['colaborador'] ?? '');
@@ -415,7 +467,8 @@ $res = $conn->query($sql);
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="redirect_url" value="<?= htmlspecialchars($_SERVER['PHP_SELF'] . '?' . $_SERVER['QUERY_STRING'], ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="produto_id" id="dev_prod_id">
-            <input type="hidden" name="id_origem" id="dev_id_origem"> 
+            <input type="hidden" name="id_origem" id="dev_id_origem">
+            <input type="hidden" name="tipo" value="Devolucao">
             
             <div class="modal-header bg-warning text-dark">
                 <h5 class="modal-title"><i class="bi bi-arrow-return-left me-2"></i>Registrar Devolução</h5>

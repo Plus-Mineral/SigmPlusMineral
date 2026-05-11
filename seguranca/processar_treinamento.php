@@ -17,6 +17,78 @@ if (isset($_GET['excluir'])) {
     exit;
 }
 
+// --- LÓGICA DE EDIÇÃO ---
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['editar'])) {
+    
+    $matricula       = $_POST['editar_matricula'] ?? '';
+    $cnh_categoria   = $_POST['cnh_categoria'] ?? '';
+    $venc_cnh        = !empty($_POST['venc_cnh']) ? $_POST['venc_cnh'] : NULL;
+    $venc_credencial = !empty($_POST['venc_credencial']) ? $_POST['venc_credencial'] : NULL;
+
+    $treino_ids      = $_POST['treino_id'] ?? [];
+    $nomes_treino    = $_POST['nome_treinamento'] ?? [];
+    $datas_realiza   = $_POST['data_treinamento'] ?? [];
+    $datas_vence     = $_POST['data_vencimento'] ?? [];
+    $cargas_horaria  = $_POST['carga_horaria'] ?? [];
+    $bloqueia_credencial = $_POST['bloqueia_credencial'] ?? [];
+
+    if (empty($matricula) || empty($venc_credencial)) {
+        header("Location: seguranca_dashboard.php?msg=campos_vazio");
+        exit;
+    }
+
+    $conn->begin_transaction();
+
+    try {
+        // Primeiro, deleta todos os treinamentos existentes para esta matrícula
+        $stmt_del = $conn->prepare("DELETE FROM seguranca_treinamentos WHERE matricula = ?");
+        $stmt_del->bind_param("s", $matricula);
+        $stmt_del->execute();
+
+        // Agora insere os novos treinamentos
+        $sql = "INSERT INTO seguranca_treinamentos 
+                (matricula, nome_treinamento, carga_horaria, data_treinamento, data_vencimento, cnh_categoria, venc_cnh, venc_credencial, bloqueia_credencial) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        
+        $stmt = $conn->prepare($sql);
+
+        foreach ($nomes_treino as $index => $nome_treino) {
+            if (empty($nome_treino)) continue;
+
+            $data_r = $datas_realiza[$index] ?? NULL;
+            $data_v = $datas_vence[$index] ?? NULL;
+            $carga  = $cargas_horaria[$index] ?? '';
+            $bloqueiaValue = $bloqueia_credencial[$index] ?? 0;
+            $bloqueia = is_array($bloqueiaValue) ? (in_array('1', $bloqueiaValue) ? 1 : 0) : (int)$bloqueiaValue;
+
+            $stmt->bind_param("ssssssssi", 
+                $matricula, 
+                $nome_treino, 
+                $carga, 
+                $data_r, 
+                $data_v, 
+                $cnh_categoria, 
+                $venc_cnh, 
+                $venc_credencial,
+                $bloqueia
+            );
+            
+            $stmt->execute();
+        }
+
+        $conn->commit();
+        header("Location: seguranca_dashboard.php?msg=sucesso");
+
+    } catch (Exception $e) {
+        $conn->rollback();
+        header("Location: seguranca_dashboard.php?msg=erro_db");
+    }
+
+    if (isset($stmt)) $stmt->close();
+    if (isset($stmt_del)) $stmt_del->close();
+    exit;
+}
+
 // --- LÓGICA DE INSERÇÃO MÚLTIPLA ---
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     
@@ -31,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $datas_realiza   = $_POST['data_treinamento'] ?? [];
     $datas_vence     = $_POST['data_vencimento'] ?? [];
     $cargas_horaria  = $_POST['carga_horaria'] ?? [];
+    $bloqueia_credencial = $_POST['bloqueia_credencial'] ?? [];
 
     // Validação básica de campos obrigatórios do cabeçalho
     if (empty($matricula) || empty($venc_credencial) || empty($nomes_treino)) {
@@ -43,8 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     try {
         $sql = "INSERT INTO seguranca_treinamentos 
-                (matricula, nome_treinamento, carga_horaria, data_treinamento, data_vencimento, cnh_categoria, venc_cnh, venc_credencial) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                (matricula, nome_treinamento, carga_horaria, data_treinamento, data_vencimento, cnh_categoria, venc_cnh, venc_credencial, bloqueia_credencial) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $conn->prepare($sql);
 
@@ -57,9 +130,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $data_r = $datas_realiza[$index] ?? NULL;
             $data_v = $datas_vence[$index] ?? NULL;
             $carga  = $cargas_horaria[$index] ?? '';
+            $bloqueiaValue = $bloqueia_credencial[$index] ?? 0;
+            $bloqueia = is_array($bloqueiaValue) ? (in_array('1', $bloqueiaValue) ? 1 : 0) : (int)$bloqueiaValue;
 
             // Vincula os parâmetros e executa para cada curso
-            $stmt->bind_param("ssssssss", 
+            $stmt->bind_param("ssssssssi", 
                 $matricula, 
                 $nome_treino, 
                 $carga, 
@@ -67,7 +142,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $data_v, 
                 $cnh_categoria, 
                 $venc_cnh, 
-                $venc_credencial
+                $venc_credencial,
+                $bloqueia
             );
             
             $stmt->execute();
