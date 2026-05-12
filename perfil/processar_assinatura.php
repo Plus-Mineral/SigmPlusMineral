@@ -1,6 +1,7 @@
 <?php
+
 session_start();
-require_once(__DIR__ . '/cfg/config.php');
+require_once(__DIR__ . '/../cfg/config.php');
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_SESSION['usuario_id'])) {
     $mov_id = $_POST['movimentacao_id'];

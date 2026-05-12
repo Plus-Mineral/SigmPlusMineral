@@ -273,11 +273,11 @@ $qr_code_url = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" 
             </tr>
             <tr>
                 <td class="bg-light small fw-bold" style="font-size: 9px;">NOME COMPLETO DO COLABORADOR</td>
-                <td class="bg-light small fw-bold" style="font-size: 9px;">NÚMERO DE MATRÍCULA</td>
+                <td class="bg-light small fw-bold" style="font-size: 9px;">ADMISSÃO</td>
             </tr>
             <tr>
                 <td class="fw-bold text-uppercase"><?= htmlspecialchars($funcionario['nome_completo']) ?></td>
-                <td class="fw-bold"><?= htmlspecialchars($funcionario['matricula']) ?></td>
+                <td class="fw-bold"><?= date('d/m/Y', strtotime($funcionario['data_contratacao'])) ?></td>
             </tr>
         </table>
 
@@ -424,6 +424,20 @@ conhecer os termos do Parágrafo Único do art. 158 da CLT:
         <div class="alert alert-warning">Colaborador com a matrícula <strong><?= htmlspecialchars($matricula) ?></strong> não foi encontrado no sistema.</div>
     </div>
 <?php endif; ?>
+<script>
+    // Função para alterar o título dinamicamente antes da impressão
+    window.onbeforeprint = function() {
+        <?php if ($funcionario): ?>
+            // Define o nome do arquivo para o PDF
+            document.title = "FICHA EPI - <?= addslashes(mb_strtoupper($funcionario['nome_completo'])) ?>";
+        <?php endif; ?>
+    };
+
+    // Opcional: Voltar o título original após imprimir/gerar PDF
+    window.onafterprint = function() {
+        document.title = "Ficha de EPI | Plus Mineral";
+    };
+</script>
 
 </body>
 </html>

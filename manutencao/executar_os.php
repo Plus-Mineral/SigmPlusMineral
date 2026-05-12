@@ -2,36 +2,38 @@
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
-// 1. Busca APENAS OS 'Aberta' e 'Em Execução' para a listagem lateral
 $sql_lista = "SELECT id, tag_equipamento, status, prioridade_real, data_inicio 
               FROM manutencao_ordens_servico 
               WHERE status IN ('Aberta', 'Em Execução') 
-              ORDER BY CASE WHEN prioridade_real = 'Crítica' THEN 1 WHEN prioridade_real = 'Alta' THEN 2 ELSE 3 END, data_inicio ASC";
+              ORDER BY CASE WHEN prioridade_real = 'Urgente' THEN 1 WHEN prioridade_real = 'Alta' THEN 2 WHEN prioridade_real = 'Média' THEN 3 ELSE 4 END, data_inicio ASC";
 $res_lista = $conn->query($sql_lista);
 
-$id_selecionado = $_GET['id'] ?? 0;
-$os = null;
+$id_selecionado = intval($_GET['id'] ?? 0);
+$os             = null;
+$res_equipe_os  = null;
+$res_mat        = null;
+$atividades     = [];
 
 if ($id_selecionado > 0) {
-    // Busca os dados principais da OS selecionada
-    $sql_os = "SELECT os.*, s.numero_controle FROM manutencao_ordens_servico os
-               LEFT JOIN manutencao_solicitacoes s ON os.solicitacao_id = s.id
-               WHERE os.id = " . intval($id_selecionado);
-    $res_os = $conn->query($sql_os);
-    $os = $res_os->fetch_assoc();
+    $res_os = $conn->query("SELECT os.*, s.numero_controle, s.prioridade
+                             FROM manutencao_ordens_servico os
+                             LEFT JOIN manutencao_solicitacoes s ON os.solicitacao_id = s.id
+                             WHERE os.id = $id_selecionado");
+    $os = $res_os ? $res_os->fetch_assoc() : null;
 
     if ($os) {
-        // Busca a Equipe escalada para esta OS específica
         $res_equipe_os = $conn->query("SELECT u.nome_completo 
                                        FROM manutencao_os_equipe e 
                                        JOIN usuarios u ON e.usuario_id = u.id 
                                        WHERE e.os_id = $id_selecionado");
 
-        // Busca os Materiais vinculados a esta OS específica
         $res_mat = $conn->query("SELECT m.*, p.nome, p.unidade_medida 
                                  FROM manutencao_os_materiais m 
                                  JOIN almoxarifado_produtos p ON m.produto_id = p.id 
                                  WHERE m.os_id = $id_selecionado");
+
+        $raw = $os['servico_executar'] ?? $os['descricao_servico'] ?? '';
+        $atividades = array_filter(array_map('trim', explode("\n", $raw)));
     }
 }
 ?>
@@ -40,420 +42,742 @@ if ($id_selecionado > 0) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Painel de Execução - Plus Mineral</title>
+    <title>Painel de Execução | Plus Mineral</title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,300;0,400;0,500;0,600;1,400&family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
     <style>
-        :root { --plus-green: #004d40; --plus-gold: #c5a059; --sidebar-width: 350px; }
-        body { background-color: #f0f2f5; height: 100vh; overflow: hidden; }
-        
-        /* Layout Split */
-        .wrapper { display: flex; height: 100vh; }
-        
-        /* Sidebar de OS Abertas */
-        .sidebar-os { 
-            width: var(--sidebar-width); 
-            background: white; 
-            border-right: 1px solid #dee2e6; 
-            display: flex; 
-            flex-direction: column;
-        }
-        .sidebar-header { padding: 20px; background: var(--plus-green); color: white; }
-        .os-list { overflow-y: auto; flex-grow: 1; }
-        .os-item { 
-            padding: 15px; border-bottom: 1px solid #eee; cursor: pointer; 
-            transition: 0.2s; text-decoration: none; color: inherit; display: block;
-        }
-        .os-item:hover { background: #f8f9fa; }
-        .os-item.active { border-left: 5px solid var(--plus-gold); background: #e8f5e9; }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-        /* Área de Conteúdo */
-        .main-content { flex-grow: 1; overflow-y: auto; padding: 20px; }
-        .os-card { border: none; border-radius: 15px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
-        .header-exec { background: var(--plus-green); color: white; padding: 20px; border-bottom: 5px solid var(--plus-gold); }
-        
-        .checklist-item { padding: 12px; border-bottom: 1px solid #eee; }
-        .photo-preview { width: 100px; height: 100px; object-fit: cover; border-radius: 8px; border: 2px solid var(--plus-gold); }
-        
-        .badge-critica { background-color: #dc3545; }
-        .badge-em-execucao { background-color: #0dcaf0; color: #000; }
-        
-        /* Sidebar Responsiva */
-        .sidebar-os { 
-            width: var(--sidebar-width); 
-            background: white; 
-            border-right: 1px solid #dee2e6; 
-            display: flex; 
-            flex-direction: column;
-            transition: all 0.3s ease;
-            z-index: 1040;
+        :root {
+            --ore:        #C8A96E;
+            --ore-dk:     #A07840;
+            --ore-lt:     rgba(200,169,110,0.12);
+            --ink:        #0D1117;
+            --slate:      #1A2233;
+            --steel:      #263248;
+            --steel-lt:   #2e3d56;
+            --mist:       #8899AA;
+            --cloud:      #CDD5E0;
+            --white:      #F0F4F8;
+            --border:     rgba(200,169,110,0.15);
+            --border-soft:rgba(255,255,255,0.05);
+            --success:    #4e9e6e;
+            --warn:       #C8913E;
+            --danger:     #D94F4F;
         }
 
-        /* Botão para abrir menu no Mobile */
-        .menu-toggle {
-            display: none;
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: 'Barlow', sans-serif;
+            background: var(--ink);
+            color: var(--cloud);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* grid background */
+        body::before {
+            content: '';
             position: fixed;
-            bottom: 20px;
-            right: 20px;
-            z-index: 1050;
-            width: 60px;
-            height: 60px;
-            border-radius: 50%;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
-        }
-        /* Ajustes Mobile (< 992px) */
-        @media (max-width: 991.98px) {
-            .sidebar-os {
-                position: absolute;
-                left: calc(-1 * var(--sidebar-width));
-                height: 100%;
-            }
-            .sidebar-os.active { left: 0; }
-            .menu-toggle { display: flex; align-items: center; justify-content: center; }
-            .sidebar-overlay.active { display: block; }
-            .main-content { padding: 10px; }
-            .header-exec { padding: 15px; }
-            .header-exec h3 { font-size: 1.25rem; }
+            inset: 0;
+            background-image:
+                repeating-linear-gradient(0deg, transparent, transparent 59px, rgba(255,255,255,.018) 59px, rgba(255,255,255,.018) 60px),
+                repeating-linear-gradient(90deg, transparent, transparent 59px, rgba(255,255,255,.018) 59px, rgba(255,255,255,.018) 60px);
+            pointer-events: none;
+            z-index: 0;
         }
 
-        .photo-preview { width: 100px; height: 100px; object-fit: cover; border-radius: 8px; border: 2px solid var(--plus-gold); }
-        .badge-critica { background-color: #dc3545; }
-        .checklist-item { padding: 12px; border-bottom: 1px solid #eee; }
+        /* ─── TOPBAR ─────────────────────────────────────── */
+        .topbar {
+            position: relative;
+            z-index: 200;
+            background: var(--slate);
+            border-bottom: 1px solid var(--border);
+            padding: 0 1.5rem;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+        }
+        .topbar-brand { display: flex; align-items: center; gap: .75rem; }
+        .topbar-brand .sigm { font-family: 'Barlow Condensed', sans-serif; font-size: 1.6rem; font-weight: 700; color: var(--ore); }
+        .topbar-brand .divider-v { width: 1px; height: 24px; background: var(--border); }
+        .topbar-brand .module-name { font-family: 'Barlow Condensed', sans-serif; font-size: .8rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--mist); }
+        .topbar-nav { display: flex; align-items: center; gap: .5rem; }
+        .btn-nav {
+            display: inline-flex; align-items: center; gap: .4rem;
+            padding: .4rem .9rem;
+            font-family: 'Barlow Condensed', sans-serif; font-size: .82rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+            text-decoration: none; border-radius: 4px; border: 1px solid transparent; transition: all .2s; cursor: pointer; background: transparent;
+        }
+        .btn-nav-ghost { color: var(--mist); border-color: var(--border-soft); }
+        .btn-nav-ghost:hover { color: var(--white); border-color: var(--border); background: rgba(255,255,255,.04); }
+        .btn-nav-ore { color: var(--ink); background: var(--ore); border-color: var(--ore); }
+        .btn-nav-ore:hover { background: var(--ore-dk); color: var(--ink); }
+
+        /* ─── LAYOUT ─────────────────────────────────────── */
+        .page-wrap {
+            position: relative;
+            z-index: 1;
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* ─── SIDEBAR ────────────────────────────────────── */
+        .sidebar {
+            background: var(--slate);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .sidebar-header {
+            padding: 1rem 1.25rem;
+            border-bottom: 1px solid var(--border-soft);
+            flex-shrink: 0;
+        }
+        .sidebar-header-title {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: .78rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase;
+            color: var(--mist); display: flex; align-items: center; gap: .5rem;
+        }
+        .sidebar-count {
+            margin-top: .35rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 1.5rem; font-weight: 700; color: var(--white); line-height: 1;
+        }
+        .sidebar-count small {
+            font-family: 'Barlow', sans-serif;
+            font-size: .72rem; font-weight: 400; color: var(--mist); margin-left: .35rem;
+        }
+        .sidebar-list { overflow-y: auto; flex: 1; }
+
+        /* OS items */
+        .os-item {
+            display: block;
+            text-decoration: none;
+            color: inherit;
+            padding: .9rem 1.1rem;
+            border-bottom: 1px solid var(--border-soft);
+            border-left: 3px solid transparent;
+            transition: background .15s, border-color .15s;
+        }
+        .os-item:hover { background: rgba(255,255,255,.03); }
+        .os-item.active { border-left-color: var(--ore); background: var(--ore-lt); }
+
+        .os-item-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: .3rem; }
+        .os-item-num { font-family: 'Barlow Condensed', sans-serif; font-size: 1rem; font-weight: 700; color: var(--ore); }
+        .os-item-tag { font-size: .82rem; font-weight: 600; color: var(--white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .os-item-bottom { display: flex; align-items: center; justify-content: space-between; margin-top: .4rem; }
+        .os-item-date { font-size: .68rem; color: var(--mist); }
+
+        /* priority / status pills  */
+        .pill {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: .62rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+            padding: .12rem .5rem; border-radius: 20px;
+        }
+        .p-urgente { background: rgba(217,79,79,.15); border: 1px solid rgba(217,79,79,.35); color: #f09090; }
+        .p-alta    { background: var(--ore-lt);       border: 1px solid var(--border);         color: var(--ore); }
+        .p-media   { background: rgba(99,140,230,.1); border: 1px solid rgba(99,140,230,.3);   color: #8eb0f0; }
+        .p-baixa   { background: rgba(78,158,110,.1); border: 1px solid rgba(78,158,110,.3);   color: #7ecf9a; }
+
+        .st-aberta    { background: rgba(99,140,230,.1); border: 1px solid rgba(99,140,230,.3); color: #8eb0f0; }
+        .st-execucao  { background: var(--ore-lt);       border: 1px solid var(--border);        color: var(--ore); }
+
+        /* ─── MAIN ───────────────────────────────────────── */
+        .main-panel { overflow-y: auto; padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem; }
+
+        /* empty state */
+        .empty-state {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1rem;
+            color: var(--mist);
+            text-align: center;
+            padding: 4rem 2rem;
+        }
+        .empty-state i { font-size: 4rem; opacity: .15; }
+        .empty-state h3 { font-family: 'Barlow Condensed', sans-serif; font-size: 1.3rem; font-weight: 700; letter-spacing: .04em; color: var(--cloud); opacity: .4; }
+        .empty-state p { font-size: .82rem; max-width: 280px; line-height: 1.6; opacity: .5; }
+
+        /* ─── OS HEADER CARD ─────────────────────────────── */
+        .os-header-card {
+            background: var(--slate);
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        .os-header-band {
+            background: linear-gradient(135deg, var(--steel) 0%, #1e2d44 100%);
+            border-bottom: 2px solid var(--ore);
+            padding: 1.1rem 1.5rem;
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        .os-big-num { font-family: 'Barlow Condensed', sans-serif; font-size: 2.5rem; font-weight: 700; color: var(--ore); line-height: 1; }
+        .os-tag { font-family: 'Barlow Condensed', sans-serif; font-size: 1.25rem; font-weight: 700; color: var(--white); margin-top: .15rem; }
+        .os-control-ref { font-size: .72rem; color: var(--mist); margin-top: .15rem; letter-spacing: .06em; }
+        .os-header-meta { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
+
+        .os-meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border-top: 1px solid var(--border-soft); }
+        .os-meta-cell { padding: .85rem 1.25rem; border-right: 1px solid var(--border-soft); }
+        .os-meta-cell:last-child { border-right: none; }
+        .os-meta-label { font-size: .62rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--mist); margin-bottom: .25rem; }
+        .os-meta-val { font-size: .88rem; font-weight: 500; color: var(--white); }
+
+        /* ─── INFO PANELS ────────────────────────────────── */
+        .info-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
+
+        .panel {
+            background: var(--slate);
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        .panel-header {
+            padding: .75rem 1.1rem;
+            border-bottom: 1px solid var(--border-soft);
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: .72rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase;
+            color: var(--mist);
+            display: flex; align-items: center; gap: .5rem;
+        }
+        .panel-body { padding: 1rem 1.1rem; }
+
+        /* equipe tags */
+        .member-tag {
+            display: inline-flex; align-items: center; gap: .35rem;
+            background: var(--steel); border: 1px solid var(--border-soft);
+            border-radius: 20px; padding: .2rem .7rem;
+            font-size: .78rem; color: var(--cloud);
+        }
+        .member-tag i { color: var(--ore); font-size: .75rem; }
+
+        /* material list */
+        .mat-row {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: .45rem 0; border-bottom: 1px solid var(--border-soft); font-size: .82rem;
+        }
+        .mat-row:last-child { border-bottom: none; }
+        .mat-qty {
+            font-family: 'Barlow Condensed', sans-serif; font-size: .85rem; font-weight: 700;
+            color: var(--ore); white-space: nowrap; margin-left: .5rem;
+        }
+
+        /* ─── CHECKLIST ──────────────────────────────────── */
+        .checklist-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
+        .checklist-panel { background: var(--slate); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+        .checklist-header {
+            padding: .75rem 1.1rem;
+            border-bottom: 1px solid var(--border-soft);
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .checklist-title { font-family: 'Barlow Condensed', sans-serif; font-size: .72rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--mist); display: flex; align-items: center; gap: .5rem; }
+        .checklist-counter { font-family: 'Barlow Condensed', sans-serif; font-size: .78rem; font-weight: 700; color: var(--mist); }
+        .checklist-counter.done { color: var(--success); }
+
+        .task-item {
+            padding: .85rem 1.1rem;
+            border-bottom: 1px solid var(--border-soft);
+            display: grid;
+            grid-template-columns: 1fr auto auto;
+            align-items: center;
+            gap: .75rem;
+            transition: background .15s;
+        }
+        .task-item:last-child { border-bottom: none; }
+        .task-item:hover { background: rgba(255,255,255,.02); }
+        .task-desc { font-size: .84rem; color: var(--cloud); line-height: 1.4; }
+        .task-timestamps { font-size: .7rem; color: var(--mist); margin-top: .2rem; font-family: 'Barlow Condensed', sans-serif; letter-spacing: .04em; }
+
+        .check-pair { display: flex; flex-direction: column; gap: .4rem; }
+        .check-label {
+            display: flex; align-items: center; gap: .4rem;
+            font-family: 'Barlow Condensed', sans-serif; font-size: .68rem; font-weight: 600;
+            letter-spacing: .1em; text-transform: uppercase; cursor: pointer;
+        }
+        .check-label input[type="checkbox"] { display: none; }
+        .check-box {
+            width: 20px; height: 20px; border-radius: 3px;
+            border: 1px solid var(--border);
+            background: var(--steel);
+            display: flex; align-items: center; justify-content: center;
+            font-size: .7rem; color: transparent;
+            transition: all .2s;
+            flex-shrink: 0;
+        }
+        .check-label.inicio .check-box { border-color: rgba(99,140,230,.4); }
+        .check-label.fim    .check-box { border-color: rgba(78,158,110,.4); }
+        .check-label.inicio input:checked ~ .check-box { background: rgba(99,140,230,.25); border-color: #638ce6; color: #8eb0f0; }
+        .check-label.fim    input:checked ~ .check-box { background: rgba(78,158,110,.2);  border-color: var(--success); color: #7ecf9a; }
+        .check-label.inicio .check-text { color: #8eb0f0; }
+        .check-label.fim    .check-text { color: #7ecf9a; }
+
+        /* progress bar */
+        .progress-bar-wrap { height: 3px; background: var(--steel); border-radius: 0; }
+        .progress-bar-fill { height: 100%; background: var(--ore); border-radius: 0; transition: width .4s ease; }
+
+        /* ─── FOTO UPLOAD ────────────────────────────────── */
+        .upload-panel { background: var(--slate); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+        .upload-zone {
+            margin: 1rem;
+            border: 1px dashed rgba(200,169,110,.3);
+            border-radius: 4px;
+            padding: 1.5rem 1rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all .2s;
+        }
+        .upload-zone:hover { border-color: var(--ore); background: var(--ore-lt); }
+        .upload-zone i { font-size: 1.8rem; color: var(--mist); display: block; margin-bottom: .5rem; }
+        .upload-zone p { font-size: .78rem; color: var(--mist); line-height: 1.5; }
+        .photo-grid { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0 1rem 1rem; }
+        .photo-thumb {
+            width: 80px; height: 80px; object-fit: cover;
+            border-radius: 4px; border: 1px solid var(--border);
+        }
+        .photo-thumb-wrap { position: relative; }
+        .photo-badge {
+            position: absolute; bottom: 2px; right: 2px;
+            background: var(--success); color: #fff;
+            font-size: .55rem; font-family: 'Barlow Condensed', sans-serif;
+            font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+            padding: 1px 4px; border-radius: 2px;
+        }
+
+        /* ─── ACTION BAR ─────────────────────────────────── */
+        .action-bar {
+            background: var(--slate);
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            padding: 1rem 1.25rem;
+            display: flex;
+            align-items: center;
+            gap: .75rem;
+        }
+        .btn-action {
+            flex: 1;
+            padding: .85rem 1rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 1rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+            border: none; border-radius: 4px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: .5rem;
+            transition: all .2s;
+        }
+        .btn-iniciar   { background: var(--ore);     color: var(--ink); }
+        .btn-iniciar:hover   { background: var(--ore-dk); }
+        .btn-finalizar { background: rgba(78,158,110,.85); color: #fff; }
+        .btn-finalizar:hover { background: var(--success); }
+        .btn-action:disabled { opacity: .5; cursor: not-allowed; }
+
+        .action-bar-label { font-size: .72rem; color: var(--mist); flex-shrink: 0; }
+
+        /* ─── MOBILE ─────────────────────────────────────── */
+        .sidebar-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(0,0,0,.5); z-index: 300;
+        }
+        .sidebar-overlay.active { display: block; }
+        .fab-toggle {
+            display: none; position: fixed; bottom: 1.5rem; right: 1.5rem;
+            z-index: 400; width: 52px; height: 52px; border-radius: 50%;
+            background: var(--ore); border: none; color: var(--ink);
+            font-size: 1.2rem; cursor: pointer; align-items: center; justify-content: center;
+            box-shadow: 0 4px 16px rgba(0,0,0,.4);
+        }
+
+        @media (max-width: 900px) {
+            .page-wrap { grid-template-columns: 1fr; }
+            .sidebar {
+                position: fixed; left: -300px; top: 60px; bottom: 0; width: 300px;
+                z-index: 350; transition: left .3s;
+            }
+            .sidebar.active { left: 0; }
+            .fab-toggle { display: flex; }
+            .info-grid { grid-template-columns: 1fr; }
+            .checklist-grid { grid-template-columns: 1fr; }
+            .os-meta-grid { grid-template-columns: 1fr 1fr; }
+        }
+        @media (max-width: 560px) {
+            .os-meta-grid { grid-template-columns: 1fr; }
+            .os-header-band { flex-direction: column; }
+            .os-header-meta { align-items: flex-start; }
+        }
     </style>
 </head>
 <body>
-    
-    <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 
-<button class="btn btn-warning menu-toggle" id="btnToggle" onclick="toggleSidebar()">
-    <i class="bi bi-list fs-3"></i>
-</button>
+<!-- TOPBAR -->
+<header class="topbar">
+    <div class="topbar-brand">
+        <span class="sigm">PLUS</span>
+        <div class="divider-v"></div>
+        <span class="module-name">Execução</span>
+    </div>
+    <nav class="topbar-nav">
+        <a href="../dashboard.php"   class="btn-nav btn-nav-ghost"><i class="bi bi-house-door"></i> <span>Início</span></a>
+        <a href="gerenciar_os.php"   class="btn-nav btn-nav-ghost"><i class="bi bi-sliders"></i> Gerenciar OS</a>
+    </nav>
+</header>
 
-<div class="wrapper">
-    <div class="sidebar-os" id="sidebarOS">
+<!-- OVERLAY MOBILE -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<button class="fab-toggle" id="fabToggle" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+
+<div class="page-wrap">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebarOS">
         <div class="sidebar-header">
-            
-            <h5 class="mb-0 fw-bold">
-            <i class="bi bi-tools me-2 text-warning"></i>OS Pendentes
-        </h5>
-        <a href="../dashboard.php" class="btn btn-outline-light btn-sm d-flex align-items-center gap-1">
-            <i class="bi bi-house-door"></i> <span>Início</span>
-        </a>
-            <small class="opacity-75"><?= $res_lista->num_rows ?> ordens em aberto</small>
+            <div class="sidebar-header-title"><i class="bi bi-activity"></i> OS Pendentes</div>
+            <div class="sidebar-count">
+                <?= $res_lista->num_rows ?>
+                <small>ordens em aberto</small>
+            </div>
         </div>
-        <div class="os-list">
-            <?php while($item = $res_lista->fetch_assoc()): ?>
-                <a href="?id=<?= $item['id'] ?>" class="os-item <?= ($id_selecionado == $item['id']) ? 'active' : '' ?>">
-                    <div class="d-flex justify-content-between align-items-start mb-1">
-                        <span class="fw-bold">#<?= $item['id'] ?></span>
-                        <span class="badge <?= $item['prioridade_real'] == 'Crítica' ? 'badge-critica' : 'bg-secondary' ?> small">
-                            <?= $item['prioridade_real'] ?>
-                        </span>
-                    </div>
-                    <div class="small fw-bold text-truncate"><?= $item['tag_equipamento'] ?></div>
-                    <div class="d-flex justify-content-between mt-2">
-                        <span class="badge bg-light text-dark border"><?= $item['status'] ?></span>
-                        <small class="text-muted"><?= date('d/m H:i', strtotime($item['data_inicio'])) ?></small>
-                    </div>
-                </a>
+        <div class="sidebar-list">
+            <?php
+            // reset pointer after counting
+            $res_lista->data_seek(0);
+            while ($item = $res_lista->fetch_assoc()):
+                $prio_lower = strtolower($item['prioridade_real']);
+                $pill_cls = match($prio_lower) {
+                    'urgente' => 'p-urgente',
+                    'alta'    => 'p-alta',
+                    'média','media' => 'p-media',
+                    default   => 'p-baixa'
+                };
+                $st_cls = ($item['status'] === 'Em Execução') ? 'st-execucao' : 'st-aberta';
+            ?>
+            <a href="?id=<?= $item['id'] ?>" class="os-item <?= ($id_selecionado == $item['id']) ? 'active' : '' ?>">
+                <div class="os-item-top">
+                    <span class="os-item-num">#<?= $item['id'] ?></span>
+                    <span class="pill <?= $pill_cls ?>"><?= htmlspecialchars($item['prioridade_real']) ?></span>
+                </div>
+                <div class="os-item-tag"><?= htmlspecialchars($item['tag_equipamento']) ?></div>
+                <div class="os-item-bottom">
+                    <span class="pill <?= $st_cls ?>"><?= htmlspecialchars($item['status']) ?></span>
+                    <span class="os-item-date"><?= date('d/m H:i', strtotime($item['data_inicio'])) ?></span>
+                </div>
+            </a>
             <?php endwhile; ?>
         </div>
-    </div>
+    </aside>
 
-    <main class="main-content">
-        <?php if ($os): 
-            $res_mat = $conn->query("SELECT m.*, p.nome FROM manutencao_os_materiais m JOIN almoxarifado_produtos p ON m.produto_id = p.id WHERE m.os_id = $id_selecionado");
-            $atividades = explode("\n", $os['servico_executar'] ?? $os['descricao_servico']);
-        ?>
-            <div class="os-card bg-white">
-                <div class="header-exec d-flex justify-content-between align-items-center">
+    <!-- MAIN PANEL -->
+    <div class="main-panel">
+
+        <?php if ($os): ?>
+
+        <!-- OS HEADER -->
+        <div class="os-header-card">
+            <div class="os-header-band">
+                <div>
+                    <div class="os-big-num">OS #<?= $os['id'] ?></div>
+                    <div class="os-tag"><?= htmlspecialchars($os['tag_equipamento']) ?></div>
+                    <?php if (!empty($os['numero_controle'])): ?>
+                    <div class="os-control-ref">REF: <?= htmlspecialchars($os['numero_controle']) ?></div>
+                    <?php endif; ?>
+                </div>
+                <div class="os-header-meta">
+                    <?php
+                    $prio_lower = strtolower($os['prioridade_real'] ?? '');
+                    $pill_cls = match($prio_lower) {
+                        'urgente' => 'p-urgente', 'alta' => 'p-alta',
+                        'média','media' => 'p-media', default => 'p-baixa'
+                    };
+                    ?>
+                    <span class="pill <?= $pill_cls ?>" style="font-size:.72rem;padding:.2rem .7rem"><?= htmlspecialchars($os['prioridade_real']) ?></span>
+                    <?php if ($os['status'] === 'Em Execução'): ?>
+                    <span class="pill st-execucao" style="font-size:.72rem;padding:.2rem .7rem"><i class="bi bi-play-circle"></i> Em Execução</span>
+                    <?php else: ?>
+                    <span class="pill st-aberta" style="font-size:.72rem;padding:.2rem .7rem">Aberta</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <!-- Meta strip -->
+            <div class="os-meta-grid">
+                <div class="os-meta-cell">
+                    <div class="os-meta-label">Tipo</div>
+                    <div class="os-meta-val"><?= htmlspecialchars($os['tipo_manutencao'] ?? '—') ?></div>
+                </div>
+                <div class="os-meta-cell">
+                    <div class="os-meta-label">Área</div>
+                    <div class="os-meta-val"><?= htmlspecialchars($os['area_manutencao'] ?? '—') ?></div>
+                </div>
+                <div class="os-meta-cell">
+                    <div class="os-meta-label">Turno</div>
+                    <div class="os-meta-val"><?= htmlspecialchars($os['turno'] ?? '—') ?></div>
+                </div>
+                <div class="os-meta-cell">
+                    <div class="os-meta-label">Previsão</div>
+                    <div class="os-meta-val">
+                        <?= !empty($os['data_previsao_termino']) ? date('d/m H:i', strtotime($os['data_previsao_termino'])) : '—' ?>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Progress bar -->
+            <div class="progress-bar-wrap">
+                <div class="progress-bar-fill" id="progressBar" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <!-- INFO GRID (Detalhes / Equipe / Materiais) -->
+        <div class="info-grid">
+
+            <!-- Detalhes -->
+            <div class="panel">
+                <div class="panel-header"><i class="bi bi-info-circle"></i> Detalhes</div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:.6rem">
+                    <?php
+                    $rows = [
+                        ['Técnico Abertura', 'tecnico_abertura', 'bi-person-badge'],
+                        ['Equip. de Apoio',  'maquinas_pesadas', 'bi-truck'],
+                        ['Observações',      'observacoes_os',   'bi-chat-left-text'],
+                    ];
+                    foreach ($rows as [$label, $field, $icon]): if (empty($os[$field])) continue; ?>
                     <div>
-                        <h3 class="mb-0">Executando OS #<?= $os['id'] ?></h3>
-                        <span class="opacity-75"><?= $os['tag_equipamento'] ?></span>
+                        <div style="font-size:.62rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--mist);margin-bottom:.2rem">
+                            <i class="bi <?= $icon ?>" style="margin-right:.3rem"></i><?= $label ?>
+                        </div>
+                        <div style="font-size:.84rem;color:var(--white)"><?= htmlspecialchars($os[$field]) ?></div>
                     </div>
-                    <span class="badge bg-warning text-dark p-2 fs-6"><?= $os['status'] ?></span>
-                </div>
-
-                <div class="p-4">
-    <div class="row g-3 mb-4">
-        <div class="col-md-4">
-            <div class="card h-100 border-0 shadow-sm bg-light">
-                <div class="card-body">
-                    <h6 class="info-label mb-2"><i class="bi bi-info-circle"></i> Detalhes da OS</h6>
-                    <div class="mb-1"><strong>Área:</strong> <span class="text-muted"><?= $os['area_manutencao'] ?></span></div>
-                    <div class="mb-1"><strong>Tipo:</strong> <span class="text-muted"><?= $os['tipo_manutencao'] ?></span></div>
-                    <div><strong>Equip. Apoio:</strong> <span class="text-primary fw-bold"><?= $os['maquinas_pesadas'] ?: 'Nenhum' ?></span></div>
+                    <?php endforeach; ?>
                 </div>
             </div>
-        </div>
 
-        <div class="col-md-4">
-            <div class="card h-100 border-0 shadow-sm" style="border-top: 3px solid var(--plus-gold) !important;">
-                <div class="card-body">
-                    <h6 class="info-label mb-3"><i class="bi bi-people-fill"></i> Equipe Técnica</h6>
-                    <div class="d-flex flex-wrap gap-1">
-                        <?php if($res_equipe_os->num_rows > 0): ?>
-                            <?php while($tecnico = $res_equipe_os->fetch_assoc()): ?>
-                                <span class="badge bg-white text-dark border fw-medium p-2">
-                                    <?= explode(' ', $tecnico['nome_completo'])[0] ?> </span>
-                            <?php endwhile; ?>
-                        <?php else: ?>
-                            <small class="text-muted">Sem equipe escalada.</small>
-                        <?php endif; ?>
-                    </div>
+            <!-- Equipe -->
+            <div class="panel">
+                <div class="panel-header"><i class="bi bi-people"></i> Equipe Técnica</div>
+                <div class="panel-body" style="display:flex;flex-wrap:wrap;gap:.45rem;align-content:flex-start">
+                    <?php if ($res_equipe_os && $res_equipe_os->num_rows > 0):
+                        while ($tecnico = $res_equipe_os->fetch_assoc()): ?>
+                        <span class="member-tag">
+                            <i class="bi bi-person-circle"></i>
+                            <?= htmlspecialchars(explode(' ', $tecnico['nome_completo'])[0]) ?>
+                        </span>
+                    <?php endwhile; else: ?>
+                        <span style="font-size:.78rem;color:var(--mist)">Sem equipe escalada.</span>
+                    <?php endif; ?>
                 </div>
             </div>
-        </div>
 
-        <div class="col-md-4">
-            <div class="card h-100 border-0 shadow-sm">
-                <div class="card-body p-2 px-3">
-                    <h6 class="info-label mb-2 mt-1"><i class="bi bi-box-seam"></i> Materiais</h6>
-                    <div style="max-height: 80px; overflow-y: auto;">
-                        <ul class="list-unstyled mb-0">
-                            <?php if($res_mat->num_rows > 0): 
-                                $res_mat->data_seek(0); 
-                                while($m = $res_mat->fetch_assoc()): ?>
-                                <li class="small d-flex justify-content-between border-bottom py-1">
-                                    <span><?= $m['nome'] ?></span>
-                                    <span class="badge bg-secondary"><?= $m['quantidade'] ?> <?= $m['unidade_medida'] ?></span>
-                                </li>
-                            <?php endwhile; else: ?>
-                                <li class="small text-muted">Sem materiais.</li>
-                            <?php endif; ?>
-                        </ul>
-                    </div>
+            <!-- Materiais -->
+            <div class="panel">
+                <div class="panel-header"><i class="bi bi-box-seam"></i> Materiais</div>
+                <div class="panel-body" style="padding:.6rem 1.1rem">
+                    <?php if ($res_mat && $res_mat->num_rows > 0):
+                        while ($m = $res_mat->fetch_assoc()): ?>
+                        <div class="mat-row">
+                            <span style="font-size:.82rem;color:var(--cloud)"><?= htmlspecialchars($m['nome']) ?></span>
+                            <span class="mat-qty"><?= $m['quantidade'] ?> <?= htmlspecialchars($m['unidade_medida'] ?? '') ?></span>
+                        </div>
+                    <?php endwhile; else: ?>
+                        <span style="font-size:.78rem;color:var(--mist)">Sem materiais.</span>
+                    <?php endif; ?>
                 </div>
             </div>
-        </div>
-    </div>
 
-    <div class="row">
-       <div class="col-md-6">
-    <div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
-        <h5 class="fw-bold mb-0 text-success"><i class="bi bi-list-check"></i> Atividades a Executar</h5>
-        <small class="text-muted" id="status-geral-tarefas">0/<?= count(array_filter($atividades)) ?> concluídas</small>
-    </div>
-    <div class="card-body p-0">
-        <?php foreach($atividades as $index => $tarefa): 
-            if(trim($tarefa) == "") continue; 
-            $tarefa_limpa = trim($tarefa);
-        ?>
-        <div class="checklist-item px-3 py-2 border-bottom">
-            <div class="row align-items-center">
-                <div class="col-md-6 col-12 mb-2 mb-md-0">
-                    <label class="fw-medium small d-block"><?= $tarefa_limpa ?></label>
+        </div><!-- /info-grid -->
+
+        <!-- CHECKLIST + FOTOS -->
+        <div class="checklist-grid">
+
+            <!-- Tarefas -->
+            <div class="checklist-panel">
+                <div class="checklist-header">
+                    <div class="checklist-title"><i class="bi bi-list-check"></i> Atividades</div>
+                    <span class="checklist-counter" id="taskCounter">0 / <?= count($atividades) ?></span>
                 </div>
-                <div class="col-md-6 col-12 d-flex justify-content-md-end gap-2">
-                    <div class="form-check">
-                        <input class="form-check-input border-primary" type="checkbox" 
-                               id="start_<?= $index ?>" 
-                               onclick="salvarTempoReal(<?= $os['id'] ?>, <?= $index ?>, '<?= addslashes($tarefa_limpa) ?>', 'inicio')">
-                        <label class="form-check-label small text-primary" for="start_<?= $index ?>">Início</label>
+                <?php foreach (array_values($atividades) as $index => $tarefa): ?>
+                <div class="task-item">
+                    <div>
+                        <div class="task-desc"><?= htmlspecialchars($tarefa) ?></div>
+                        <div class="task-timestamps" id="status-<?= $index ?>"></div>
                     </div>
-
-                    <div class="form-check">
-                        <input class="form-check-input border-success check-fim" type="checkbox" 
-                               id="end_<?= $index ?>" 
-                               onclick="salvarTempoReal(<?= $os['id'] ?>, <?= $index ?>, '<?= addslashes($tarefa_limpa) ?>', 'fim')">
-                        <label class="form-check-label small text-success" for="end_<?= $index ?>">Fim</label>
+                    <div class="check-pair">
+                        <label class="check-label inicio" for="start_<?= $index ?>">
+                            <input type="checkbox" id="start_<?= $index ?>"
+                                   onchange="salvarTempoReal(<?= $os['id'] ?>, <?= $index ?>, '<?= addslashes($tarefa) ?>', 'inicio', this)">
+                            <span class="check-box"><i class="bi bi-check2"></i></span>
+                            <span class="check-text">INÍCIO</span>
+                        </label>
+                        <label class="check-label fim" for="end_<?= $index ?>">
+                            <input type="checkbox" id="end_<?= $index ?>"
+                                   onchange="salvarTempoReal(<?= $os['id'] ?>, <?= $index ?>, '<?= addslashes($tarefa) ?>', 'fim', this)">
+                            <span class="check-box"><i class="bi bi-check2"></i></span>
+                            <span class="check-text">FIM</span>
+                        </label>
                     </div>
                 </div>
+                <?php endforeach; ?>
             </div>
-            <div class="mt-1" style="min-height: 15px;">
-                 <small id="status-<?= $index ?>" class="font-monospace text-muted" style="font-size: 0.7rem;"></small>
-            </div>
-        </div>
-        <?php endforeach; ?>
-    </div>
-</div>
-</div>
 
-        <div class="col-md-6">
-            <div class="card border-0 shadow-sm">
-                <div class="card-header bg-white border-bottom py-3">
-                    <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-camera"></i> Registrar Evidências</h5>
+            <!-- Fotos -->
+            <div class="upload-panel">
+                <div class="panel-header"><i class="bi bi-camera"></i> Registrar Evidências</div>
+                <div class="upload-zone" onclick="document.getElementById('foto_os').click()">
+                    <i class="bi bi-cloud-upload"></i>
+                    <p>Clique para anexar fotos<br><small>PNG, JPG · máx. 5 MB por arquivo</small></p>
+                    <input type="file" id="foto_os" class="d-none" accept="image/*" multiple onchange="previewImages()" style="display:none">
                 </div>
-                <div class="card-body">
-                    <div class="upload-area text-center p-4 border rounded bg-light mb-3" onclick="document.getElementById('foto_os').click()" style="cursor:pointer; border-style: dashed !important;">
-                        <i class="bi bi-cloud-upload display-6 text-muted"></i>
-                        <p class="mb-0 small text-muted">Clique para anexar fotos (Máx. 5MB/foto)</p>
-                        <input type="file" id="foto_os" class="d-none" accept="image/*" multiple onchange="previewImages()">
-                    </div>
-                    
-                    <div id="preview-container" class="d-flex gap-2 flex-wrap mt-3"></div>
-                </div>
+                <div class="photo-grid" id="previewContainer"></div>
             </div>
-        </div>
-    </div>
-</div>
-                    </div>
 
-                    <div class="card border-0 shadow-sm bg-white mt-4">
-    <div class="card-body p-3">
-        <div class="d-flex gap-3">
-            <?php if($os['status'] == 'Aberta'): ?>
-                <button id="btn-acao" onclick="atualizarStatus('Em Execução')" class="btn btn-lg btn-warning flex-grow-1 py-3 fw-bold shadow-sm">
-                    <i class="bi bi-play-circle-fill me-2"></i> INICIAR MANUTENÇÃO AGORA
-                </button>
-            <?php elseif($os['status'] == 'Em Execução'): ?>
-                <button id="btn-acao" onclick="atualizarStatus('Finalizada')" class="btn btn-lg btn-success flex-grow-1 py-3 fw-bold shadow-sm">
-                    <i class="bi bi-check-all me-2"></i> FINALIZAR E ENVIAR EVIDÊNCIAS
-                </button>
+        </div><!-- /checklist-grid -->
+
+        <!-- ACTION BAR -->
+        <div class="action-bar">
+            <?php if ($os['status'] === 'Aberta'): ?>
+            <span class="action-bar-label"><i class="bi bi-lightning" style="color:var(--ore)"></i></span>
+            <button id="btn-acao" class="btn-action btn-iniciar" onclick="atualizarStatus('Em Execução')">
+                <i class="bi bi-play-circle-fill"></i> Iniciar Manutenção
+            </button>
+            <?php elseif ($os['status'] === 'Em Execução'): ?>
+            <span class="action-bar-label"><i class="bi bi-check-all" style="color:#7ecf9a"></i></span>
+            <button id="btn-acao" class="btn-action btn-finalizar" onclick="atualizarStatus('Finalizada')">
+                <i class="bi bi-check-circle-fill"></i> Finalizar e Enviar Evidências
+            </button>
+            <?php else: ?>
+            <span style="font-size:.82rem;color:var(--mist)">Status atual: <strong><?= htmlspecialchars($os['status']) ?></strong></span>
             <?php endif; ?>
-            
         </div>
-    </div>
-</div>
-                </div>
-            </div>
-        <?php else: ?>
-            <div class="h-100 d-flex flex-column align-items-center justify-content-center text-muted">
-                <i class="bi bi-arrow-left-circle display-1 mb-3 opacity-25"></i>
-                <h4>Selecione uma Ordem de Serviço na lista ao lado</h4>
-            </div>
+
+        <?php else: /* ── Empty state ── */ ?>
+        <div class="empty-state">
+            <i class="bi bi-arrow-left-circle"></i>
+            <h3>Selecione uma OS</h3>
+            <p>Escolha uma ordem de serviço na lista ao lado para visualizar e executar.</p>
+        </div>
         <?php endif; ?>
-    </main>
-</div>
+
+    </div><!-- /main-panel -->
+</div><!-- /page-wrap -->
 
 <script>
-    // Toggle Sidebar Mobile
-    function toggleSidebar() {
-        document.getElementById('sidebarOS').classList.toggle('active');
-        document.getElementById('sidebarOverlay').classList.toggle('active');
-    }
-    </script>
-   
-   <<script>
-function atualizarContadorGeral() {
-    const totalTarefas = document.querySelectorAll('.checklist-item').length;
-    const concluidas = document.querySelectorAll('.check-fim:checked').length;
-    const labelContador = document.getElementById('status-geral-tarefas');
+/* ── Mobile sidebar toggle ── */
+function toggleSidebar() {
+    document.getElementById('sidebarOS').classList.toggle('active');
+    document.getElementById('sidebarOverlay').classList.toggle('active');
+}
 
-    if (labelContador) {
-        labelContador.innerText = `${concluidas}/${totalTarefas} concluídas`;
+/* ── Progress bar ── */
+function atualizarProgresso() {
+    const total     = document.querySelectorAll('[id^="end_"]').length;
+    const concluidas = document.querySelectorAll('[id^="end_"]:checked').length;
+    const pct       = total > 0 ? Math.round((concluidas / total) * 100) : 0;
 
-        if (concluidas === totalTarefas && totalTarefas > 0) {
-            labelContador.classList.replace('text-muted', 'text-success');
-            labelContador.classList.add('fw-bold');
-        } else {
-            labelContador.classList.replace('text-success', 'text-muted');
-            labelContador.classList.remove('fw-bold');
-        }
+    const bar     = document.getElementById('progressBar');
+    const counter = document.getElementById('taskCounter');
+    if (bar)     bar.style.width = pct + '%';
+    if (counter) {
+        counter.textContent = concluidas + ' / ' + total;
+        counter.classList.toggle('done', concluidas === total && total > 0);
     }
 }
 
-function salvarTempoReal(osId, index, descricao, tipo) {
-    const checkbox = document.getElementById(tipo === 'inicio' ? 'start_' + index : 'end_' + index);
-    const statusLabel = document.getElementById('status-' + index);
-
+/* ── Checklist save ── */
+function salvarTempoReal(osId, index, descricao, tipo, checkbox) {
     if (!checkbox.checked) return;
 
-    const dados = {
-        os_id: osId,
-        tarefa_index: index,
-        descricao: descricao,
-        tipo: tipo
-    };
-
-    statusLabel.innerHTML = `<span class="text-warning">Salvando...</span>`;
+    const statusEl = document.getElementById('status-' + index);
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--ore)">Salvando…</span>';
 
     fetch('salvar_tarefa_tempo.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(dados)
-        })
-        .then(response => response.json())
-        .then(result => {
-            if (result.status === 'success') {
-                const hora = new Date().toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                });
-                statusLabel.innerHTML = `<span class="text-success"><i class="bi bi-check"></i> ${tipo.toUpperCase()} registrado às ${hora}</span>`;
-                checkbox.disabled = true;
-
-                if (tipo === 'fim') {
-                    atualizarContadorGeral();
-                }
-            } else {
-                alert("Erro ao salvar: " + result.message);
-                checkbox.checked = false;
-                statusLabel.innerHTML = "";
-            }
-        })
-        .catch(error => {
-            console.error('Erro:', error);
-            statusLabel.innerHTML = `<span class="text-danger">Erro de conexão</span>`;
-            checkbox.checked = false; // Desmarca para o usuário tentar de novo
-        });
+        method : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body   : JSON.stringify({ os_id: osId, tarefa_index: index, descricao, tipo })
+    })
+    .then(r => r.json())
+    .then(result => {
+        if (result.status === 'success') {
+            const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            if (statusEl) statusEl.innerHTML =
+                `<span style="color:#7ecf9a"><i class="bi bi-check2"></i> ${tipo.toUpperCase()} às ${hora}</span>`;
+            checkbox.disabled = true;
+            if (tipo === 'fim') atualizarProgresso();
+        } else {
+            alert('Erro ao salvar: ' + result.message);
+            checkbox.checked = false;
+            if (statusEl) statusEl.innerHTML = '';
+        }
+    })
+    .catch(() => {
+        if (statusEl) statusEl.innerHTML = '<span style="color:#f09090">Erro de conexão</span>';
+        checkbox.checked = false;
+    });
 }
-</script>
-   <script>
-       let checklistDados = {}; // Objeto global para acumular dados localmente
 
+/* ── Atualizar status OS ── */
 async function atualizarStatus(novoStatus) {
-    const osId = <?= $id_selecionado ?>;
-    if(!confirm("Deseja alterar para " + novoStatus + "?")) return;
+    if (!confirm('Deseja alterar o status para "' + novoStatus + '"?')) return;
 
-    const btnAcao = document.getElementById('btn-acao');
-    btnAcao.disabled = true;
+    const btn = document.getElementById('btn-acao');
+    if (btn) btn.disabled = true;
 
     try {
         const formData = new FormData();
-        formData.append('os_id', osId);
+        formData.append('os_id',      <?= $id_selecionado ?>);
         formData.append('novo_status', novoStatus);
-        
+
         if (novoStatus === 'Finalizada') {
-            formData.append('checklist_json', JSON.stringify(checklistDados));
             const inputFotos = document.getElementById('foto_os');
-            for (let i = 0; i < inputFotos.files.length; i++) {
-                formData.append('fotos[]', inputFotos.files[i]);
+            if (inputFotos?.files) {
+                for (const f of inputFotos.files) formData.append('fotos[]', f);
             }
         }
 
-        const response = await fetch('atualizar_status_os.php', {
-            method: 'POST',
-            body: formData
-        });
+        const resp   = await fetch('atualizar_status_os.php', { method: 'POST', body: formData });
+        const result = await resp.json();
 
-        const result = await response.json();
-        if(result.status === 'success') {
+        if (result.status === 'success') {
             window.location.reload();
         } else {
             throw new Error(result.message);
         }
-    } catch (error) {
-        alert("Erro: " + error.message);
-        btnAcao.disabled = false;
+    } catch (err) {
+        alert('Erro: ' + err.message);
+        if (btn) btn.disabled = false;
     }
 }
-   </script>
-   <script>
-       function previewImages() {
-    const container = document.getElementById('preview-container');
-    const files = document.getElementById('foto_os').files;
+
+/* ── Foto preview ── */
+function previewImages() {
+    const container = document.getElementById('previewContainer');
+    const files     = document.getElementById('foto_os').files;
     container.innerHTML = '';
-    
     Array.from(files).forEach(file => {
         const reader = new FileReader();
-        reader.onload = (e) => {
-            const div = document.createElement('div');
-            div.className = 'position-relative animate__animated animate__fadeIn';
-            div.innerHTML = `
-                <img src="${e.target.result}" class="photo-preview shadow-sm" style="width:120px; height:120px; object-fit:cover; border-radius:10px; border:3px solid #fff;">
-                <span class="badge bg-success position-absolute bottom-0 end-0 m-1">Pronta</span>
-            `;
-            container.appendChild(div);
-        }
+        reader.onload = e => {
+            const wrap = document.createElement('div');
+            wrap.className = 'photo-thumb-wrap';
+            wrap.innerHTML = `<img src="${e.target.result}" class="photo-thumb"><span class="photo-badge">OK</span>`;
+            container.appendChild(wrap);
+        };
         reader.readAsDataURL(file);
     });
 }
-   </script>
-   
+
+/* init */
+atualizarProgresso();
+</script>
 </body>
 </html>

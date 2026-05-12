@@ -23,20 +23,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $tamanhos_raw = !empty($_POST['tamanhos']) ? sanitizeInput($_POST['tamanhos']) : 'Único';
     $tamanhos_array = array_filter(array_map('trim', explode(',', $tamanhos_raw)));
 
-    // 1. Inserir Produto (Removido codigo_produto da query manual)
-    $sql_produto = "INSERT INTO almoxarifado_produtos 
-                    (nome, local_setor, unidade_medida, estoque_minimo, codigo_patrimonio) 
-                    VALUES (?, ?, ?, ?, ?)";
+    $sql_produto = "INSERT INTO almoxarifado_produtos (nome, local_setor, unidade_medida, estoque_minimo, codigo_patrimonio) VALUES (?, ?, ?, ?, ?)";
     
     $stmt = $conn->prepare($sql_produto);
-    // Tipos ajustados para "sssis"
     $stmt->bind_param("sssis", $nome, $local_setor, $unidade, $estoque_minimo, $patrimonio);
     
     if ($stmt->execute()) {
-        // Pega o ID que o banco acabou de gerar automaticamente
         $produto_id = $conn->insert_id;
-        
-        // 2. Inserir Grade
         $sql_grade = "INSERT IGNORE INTO almoxarifado_estoque (produto_id, tamanho, codigo_ca, quantidade) VALUES (?, ?, ?, 0)";
         $stmt_g = $conn->prepare($sql_grade);
 
@@ -48,11 +41,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
-        
         header("Location: almoxarifado_dashboard.php?sucesso=1");
         exit;
     } else {
-        echo "Erro: " . $conn->error;
+        die("Erro ao cadastrar: " . $conn->error);
     }
 }
 ?>
@@ -61,88 +53,189 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Novo Produto | Plus Mineral</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
+    <link rel="icon" type="image/png" href="../img/Plusmineral.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <style>
-        .card { border-radius: 12px; }
-        .card-header { border-radius: 12px 12px 0 0 !important; }
-        #container_ca, #container_patrimonio { display: none; }
+        :root {
+            --ore: #C8A96E;
+            --ore-dk: #A07840;
+            --ink: #0D1117;
+            --slate: #1A2233;
+            --steel: #263248;
+            --mist: #8899AA;
+            --white: #F0F4F8;
+            --danger: #D94F4F;
+        }
+
+        body {
+            background-color: var(--ink);
+            color: var(--white);
+            font-family: 'Barlow', sans-serif;
+            min-height: 100vh;
+        }
+
+        .panel-sigma {
+            background: var(--slate);
+            border: 1px solid var(--steel);
+            border-radius: 4px;
+            padding: 2rem;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+        }
+
+        .panel-title {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 1.6rem;
+            color: var(--ore);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 2px solid var(--ore);
+            padding-bottom: 0.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .form-label {
+            color: var(--mist);
+            text-transform: uppercase;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        .form-control, .form-select {
+            background-color: rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--steel);
+            color: var(--white);
+            border-radius: 2px;
+            padding: 0.6rem 1rem;
+        }
+
+        .form-control:focus, .form-select:focus {
+            background-color: rgba(0, 0, 0, 0.3);
+            border-color: var(--ore);
+            color: var(--white);
+            box-shadow: 0 0 0 0.25rem rgba(200, 169, 110, 0.1);
+        }
+
+        .btn-sigma {
+            background: var(--ore);
+            color: var(--ink);
+            border: none;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            padding: 0.8rem 2rem;
+            border-radius: 2px;
+            transition: 0.3s;
+        }
+
+        .btn-sigma:hover {
+            background: var(--ore-dk);
+            transform: translateY(-2px);
+        }
+
+        .btn-sigma-outline {
+            border: 1px solid var(--steel);
+            color: var(--mist);
+            background: transparent;
+            text-transform: uppercase;
+            font-family: 'Barlow Condensed', sans-serif;
+            padding: 0.8rem 2rem;
+        }
+
+        .btn-sigma-outline:hover {
+            border-color: var(--ore);
+            color: var(--ore);
+        }
+
+        .dynamic-container {
+            background: rgba(200, 169, 110, 0.05);
+            border: 1px dashed var(--ore);
+            padding: 1.5rem;
+            border-radius: 4px;
+            display: none;
+        }
+
+        .form-text { color: var(--mist); font-size: 0.7rem; }
     </style>
 </head>
-<body class="bg-light">
-    <div class="container mt-5">
+<body>
+    <div class="container py-5">
         <div class="row justify-content-center">
             <div class="col-lg-8">
-                <div class="card shadow-sm border-0 mb-5">
-                    <div class="card-header bg-dark text-white p-3">
-                        <h5 class="mb-0"><i class="bi bi-box-seam me-2"></i>Cadastrar Item no Estoque</h5>
-                    </div>
-                    <div class="card-body p-4">
-                        <form method="POST">
-                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
-                            <div class="row g-3">
-                                <div class="col-md-12">
-                                    <label class="form-label fw-bold small">Nome do Produto</label>
-                                    <input type="text" name="nome" class="form-control form-control-lg" placeholder="Ex: Luva Anticorte" required>
-                                </div>
+                <div class="panel-sigma">
+                    <h2 class="panel-title">
+                        <i class="bi bi-box-seam me-2"></i>Novo Cadastro de Material
+                    </h2>
 
-                                <div class="col-md-4">
-                                    <label class="form-label fw-bold small">Setor Responsável</label>
-                                    <select name="local_setor" id="select_setor" class="form-select" required>
-                                        <option value="">Selecione...</option>
-                                        <option value="Almoxarifado">Almoxarifado</option>
-                                        <option value="Segurança do Trabalho">Segurança do Trabalho (EPI)</option>
-                                        <option value="Ferramentas">Ferramentas (Patrimônio)</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="form-label fw-bold small">Unidade de Medida</label>
-                                    <select name="unidade_medida" class="form-select">
-                                        <option value="UN">Unidade (UN)</option>
-                                        <option value="PAR">Par (PR)</option>
-                                        <option value="CX">Caixa (CX)</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="form-label fw-bold small text-danger">Mínimo para Alerta</label>
-                                    <input type="number" name="estoque_minimo" class="form-control border-danger" value="5" min="0">
-                                </div>
+                    <form method="POST">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
+                        
+                        <div class="row g-4">
+                            <div class="col-12">
+                                <label class="form-label">Nome Completo do Produto</label>
+                                <input type="text" name="nome" class="form-control" placeholder="Ex: BOTINA DE SEGURANÇA COM BIQUEIRA" required>
+                            </div>
 
-                                <div class="col-12" id="container_ca">
-                                    <div class="p-3 border rounded bg-white shadow-sm border-primary">
-                                        <label class="form-label fw-bold text-primary"><i class="bi bi-shield-check me-1"></i>Certificados de Aprovação (CA)</label>
-                                        <input type="text" name="codigo_ca" class="form-control" placeholder="Ex: 15000, 15001">
-                                        <div class="form-text">Separe por vírgula se houver vários.</div>
-                                    </div>
-                                </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Setor Responsável</label>
+                                <select name="local_setor" id="select_setor" class="form-select" required>
+                                    <option value="">Selecione o destino...</option>
+                                    <option value="Almoxarifado">ALMOXARIFADO</option>
+                                    <option value="Segurança do Trabalho">SEGURANÇA DO TRABALHO (EPI)</option>
+                                    <option value="Ferramentas">FERRAMENTAS (PATRIMÔNIO)</option>
+                                </select>
+                            </div>
 
-                                <div class="col-12" id="container_patrimonio">
-                                    <div class="p-3 border rounded bg-white shadow-sm border-primary">
-                                        <label class="form-label fw-bold text-primary"><i class="bi bi-tag me-1"></i>Código de Patrimônio</label>
-                                        <input type="text" name="codigo_patrimonio" class="form-control" placeholder="Ex: PM-FUR-001">
-                                    </div>
-                                </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Unidade</label>
+                                <select name="unidade_medida" class="form-select">
+                                    <option value="UN">UNIDADE</option>
+                                    <option value="PAR">PAR</option>
+                                    <option value="CX">CAIXA</option>
+                                    <option value="KG">QUILO</option>
+                                </select>
+                            </div>
 
-                                <div class="col-12">
-                                    <div class="p-3 border rounded bg-white shadow-sm">
-                                        <label class="form-label fw-bold"><i class="bi bi-rulers me-1"></i>Grade de Tamanhos</label>
-                                        <input type="text" name="tamanhos" class="form-control" placeholder="Ex: P, M, G ou 38, 40">
-                                        <div class="form-text">Deixe vazio para "Tamanho Único".</div>
-                                    </div>
-                                </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Estoque Mínimo</label>
+                                <input type="number" name="estoque_minimo" class="form-control" value="5" min="0">
+                            </div>
 
-                                <div class="col-12 mt-4 d-flex gap-2">
-                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-                                    <button type="submit" class="btn btn-success px-5 fw-bold py-2">
-                                        <i class="bi bi-check-lg me-1"></i> FINALIZAR CADASTRO
-                                    </button>
-                                    <a href="almoxarifado_dashboard.php" class="btn btn-outline-secondary px-4 py-2">Cancelar</a>
+                            <div class="col-12" id="container_ca">
+                                <div class="dynamic-container">
+                                    <label class="form-label text-ore">Certificados de Aprovação (CA)</label>
+                                    <input type="text" name="codigo_ca" class="form-control" placeholder="Ex: 15000, 15001">
+                                    <div class="form-text">Para múltiplos CAs, separe por vírgula.</div>
                                 </div>
                             </div>
-                        </form>
-                    </div>
+
+                            <div class="col-12" id="container_patrimonio">
+                                <div class="dynamic-container">
+                                    <label class="form-label text-ore">Código de Patrimônio / Série</label>
+                                    <input type="text" name="codigo_patrimonio" class="form-control" placeholder="Ex: PM-FER-001">
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Grade de Tamanhos</label>
+                                <input type="text" name="tamanhos" class="form-control" placeholder="Ex: P, M, G ou 38, 40, 42">
+                                <div class="form-text">Deixe em branco para itens sem variação (Tamanho Único).</div>
+                            </div>
+
+                            <div class="col-12 mt-5 d-flex flex-column flex-md-row gap-3">
+                                <button type="submit" class="btn-sigma">
+                                    <i class="bi bi-save me-2"></i>Salvar Produto
+                                </button>
+                                <a href="almoxarifado_dashboard.php" class="btn-sigma-outline text-center">
+                                    Voltar
+                                </a>
+                            </div>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
@@ -150,17 +243,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <script>
     const selectSetor = document.getElementById('select_setor');
-    const containerCA = document.getElementById('container_ca');
-    const containerPatrimonio = document.getElementById('container_patrimonio');
+    const containerCA = document.getElementById('container_ca').firstElementChild;
+    const containerPatrimonio = document.getElementById('container_patrimonio').firstElementChild;
 
     selectSetor.addEventListener('change', function() {
-        containerCA.style.display = 'none';
-        containerPatrimonio.style.display = 'none';
+        document.getElementById('container_ca').style.display = 'none';
+        document.getElementById('container_patrimonio').style.display = 'none';
 
         if (this.value === 'Segurança do Trabalho') {
-            containerCA.style.display = 'block';
+            document.getElementById('container_ca').style.display = 'block';
         } else if (this.value === 'Ferramentas') {
-            containerPatrimonio.style.display = 'block';
+            document.getElementById('container_patrimonio').style.display = 'block';
         }
     });
     </script>

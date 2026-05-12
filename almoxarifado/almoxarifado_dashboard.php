@@ -99,272 +99,1099 @@ if ($is_dp || $is_almoxarifado) {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
     <style>
-        .header-container { background: #fff; padding: 1.5rem; border-radius: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 2rem;}
-        .btn-action { padding: 0.6rem 1.6rem; border-radius: 10px; font-weight: 600; transition: all 0.3s ease; display: inline-flex; align-items: center; }
-        .stats-mini-card { padding: 1rem; border-radius: 12px; background: #f8f9fa; border-left: 4px solid #dee2e6; }
-        #signature-pad { border: 1px solid #ccc; background-color: #fff; width: 100%; height: 200px; touch-action: none; }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --ore:       #C8A96E;
+            --ore-dk:    #A07840;
+            --ore-lt:    rgba(200, 169, 110, 0.12);
+            --ink:       #0D1117;
+            --slate:     #1A2233;
+            --steel:     #263248;
+            --steel-lt:  #2e3d56;
+            --mist:      #8899AA;
+            --cloud:     #CDD5E0;
+            --white:     #F0F4F8;
+            --danger:    #D94F4F;
+            --danger-bg: rgba(217, 79, 79, 0.10);
+            --success:   #4e9e6e;
+            --success-bg: rgba(78, 158, 110, 0.10);
+            --warn:      #c8913e;
+            --warn-bg:   rgba(200, 145, 62, 0.12);
+            --border:    rgba(200, 169, 110, 0.15);
+            --border-soft: rgba(255,255,255,0.05);
+        }
+
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: 'Barlow', sans-serif;
+            background-color: var(--ink);
+            color: var(--cloud);
+            min-height: 100vh;
+        }
+
+        /* Grid background */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                repeating-linear-gradient(0deg, transparent, transparent 59px, rgba(255,255,255,0.018) 59px, rgba(255,255,255,0.018) 60px),
+                repeating-linear-gradient(90deg, transparent, transparent 59px, rgba(255,255,255,0.018) 59px, rgba(255,255,255,0.018) 60px);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* ---- TOPBAR ---- */
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: var(--slate);
+            border-bottom: 1px solid var(--border);
+            padding: 0 2rem;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            backdrop-filter: blur(8px);
+        }
+
+        .topbar-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .topbar-brand .sigm {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: var(--ore);
+            letter-spacing: -0.01em;
+            line-height: 1;
+        }
+
+        .topbar-brand .divider-v {
+            width: 1px;
+            height: 24px;
+            background: var(--border);
+        }
+
+        .topbar-brand .module-name {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.8rem;
+            font-weight: 600;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: var(--mist);
+        }
+
+        .topbar-nav {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn-nav {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.4rem 0.9rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.82rem;
+            font-weight: 600;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            text-decoration: none;
+            border-radius: 4px;
+            border: 1px solid transparent;
+            transition: all 0.2s;
+            cursor: pointer;
+            background: transparent;
+        }
+
+        .btn-nav-ghost {
+            color: var(--mist);
+            border-color: var(--border-soft);
+        }
+        .btn-nav-ghost:hover {
+            color: var(--white);
+            border-color: var(--border);
+            background: rgba(255,255,255,0.04);
+        }
+
+        .btn-nav-ore {
+            color: var(--ink);
+            background: var(--ore);
+            border-color: var(--ore);
+        }
+        .btn-nav-ore:hover {
+            background: var(--ore-dk);
+            border-color: var(--ore-dk);
+            color: var(--ink);
+        }
+
+        .btn-nav-outline {
+            color: var(--ore);
+            border-color: var(--border);
+        }
+        .btn-nav-outline:hover {
+            background: var(--ore-lt);
+            border-color: var(--ore);
+        }
+
+        .btn-nav-dark {
+            color: var(--cloud);
+            background: var(--steel);
+            border-color: var(--border-soft);
+        }
+        .btn-nav-dark:hover {
+            background: var(--steel-lt);
+            border-color: var(--border);
+        }
+
+        /* ---- MAIN CONTENT ---- */
+        .main {
+            position: relative;
+            z-index: 1;
+            padding: 2rem;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* ---- PAGE HEADER ---- */
+        .page-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            margin-bottom: 2rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border);
+            animation: fadeUp 0.5s ease both;
+        }
+
+        .page-header-left h1 {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--white);
+            letter-spacing: -0.01em;
+            line-height: 1;
+        }
+
+        .page-header-left p {
+            font-size: 0.82rem;
+            color: var(--mist);
+            margin-top: 0.35rem;
+            letter-spacing: 0.04em;
+        }
+
+        .ore-rule {
+            width: 36px;
+            height: 2px;
+            background: var(--ore);
+            margin: 0.6rem 0;
+        }
+
+        /* ---- STAT CARDS ---- */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-bottom: 2rem;
+            animation: fadeUp 0.5s 0.05s ease both;
+        }
+
+        .stat-card {
+            background: var(--slate);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 1.25rem 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            transition: border-color 0.2s;
+        }
+
+        .stat-card:hover { border-color: rgba(200,169,110,0.4); }
+
+        .stat-card-label {
+            font-size: 0.68rem;
+            font-weight: 600;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: var(--mist);
+            margin-bottom: 0.4rem;
+        }
+
+        .stat-card-value {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 2rem;
+            font-weight: 700;
+            line-height: 1;
+            letter-spacing: -0.01em;
+        }
+
+        .stat-card-unit {
+            font-size: 0.85rem;
+            font-weight: 400;
+            color: var(--mist);
+            margin-left: 0.3rem;
+        }
+
+        .stat-card-icon {
+            font-size: 2rem;
+            opacity: 0.15;
+        }
+
+        .stat-ore   .stat-card-value { color: var(--ore); }
+        .stat-ore   .stat-card-icon  { color: var(--ore); }
+        .stat-warn  .stat-card-value { color: var(--warn); }
+        .stat-warn  .stat-card-icon  { color: var(--warn); }
+        .stat-warn  { border-left: 2px solid var(--warn); cursor: pointer; }
+        .stat-danger .stat-card-value { color: var(--danger); }
+        .stat-danger .stat-card-icon  { color: var(--danger); }
+
+        /* ---- ALERT ASSINATURAS ---- */
+        .sig-alert {
+            background: var(--slate);
+            border: 1px solid rgba(99, 140, 230, 0.25);
+            border-left: 3px solid #638ce6;
+            border-radius: 6px;
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 2rem;
+            animation: fadeUp 0.5s 0.1s ease both;
+        }
+
+        .sig-alert-header {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .sig-alert-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: rgba(99, 140, 230, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #638ce6;
+            font-size: 1.1rem;
+            flex-shrink: 0;
+        }
+
+        .sig-alert-title {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 1rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--white);
+        }
+
+        .sig-alert-sub {
+            font-size: 0.78rem;
+            color: var(--mist);
+        }
+
+        /* Container de Alerta Sigma */
+.sig-alert {
+    background: var(--slate);
+    border-left: 4px solid var(--ore);
+    border-radius: 4px;
+    padding: 1.25rem;
+    margin-bottom: 1.5rem;
+    border-top: 1px solid var(--steel);
+    border-right: 1px solid var(--steel);
+    border-bottom: 1px solid var(--steel);
+}
+
+.sig-alert-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.sig-alert-icon {
+    width: 40px;
+    height: 40px;
+    background: rgba(200, 169, 110, 0.1);
+    color: var(--ore);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    border: 1px solid rgba(200, 169, 110, 0.2);
+}
+
+.sig-alert-title {
+    font-family: 'Barlow Condensed', sans-serif;
+    color: var(--ore);
+    font-size: 1.1rem;
+    text-transform: uppercase;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.sig-alert-sub {
+    color: var(--mist);
+    font-size: 0.85rem;
+}
+
+/* Grid de Itens */
+.sig-pending-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 0.75rem;
+}
+
+.sig-pending-item {
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid var(--steel);
+    padding: 0.75rem;
+    border-radius: 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: 0.2s;
+}
+
+.sig-pending-item:hover {
+    border-color: var(--ore-dk);
+    background: rgba(200, 169, 110, 0.05);
+}
+
+.sig-pending-mat {
+    display: block;
+    font-size: 0.65rem;
+    color: var(--ore);
+    font-weight: 700;
+}
+
+.sig-pending-name {
+    font-size: 0.9rem;
+    color: var(--white);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 150px;
+}
+
+/* Badge de Pendência */
+.sig-badge-pending {
+    background: rgba(217, 79, 79, 0.1);
+    color: var(--danger);
+    border: 1px solid var(--danger);
+    font-size: 0.7rem;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-weight: 700;
+}
+
+/* Botão Customizado */
+.btn-sigma-outline {
+    border: 1px solid var(--ore);
+    color: var(--ore);
+    background: transparent;
+    font-family: 'Barlow Condensed', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    transition: 0.3s;
+}
+
+.btn-sigma-outline:hover {
+    background: var(--ore);
+    color: var(--ink);
+}
+
+        .sig-badge {
+            background: var(--danger-bg);
+            border: 1px solid rgba(217,79,79,0.25);
+            color: #f09090;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            padding: 0.15rem 0.5rem;
+            border-radius: 20px;
+            white-space: nowrap;
+        }
+
+        /* ---- MAIN PANEL ---- */
+        .panel {
+            background: var(--slate);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            overflow: hidden;
+            animation: fadeUp 0.5s 0.15s ease both;
+        }
+
+        .panel-header {
+            padding: 1.25rem 1.5rem 0;
+            border-bottom: 1px solid var(--border-soft);
+        }
+
+        .panel-title {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 600;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            color: var(--mist);
+            margin-bottom: 1rem;
+        }
+
+        /* Search */
+        .search-bar {
+            display: flex;
+            align-items: center;
+            background: var(--steel);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            overflow: hidden;
+            max-width: 380px;
+            margin-bottom: 1rem;
+            transition: border-color 0.2s;
+        }
+
+        .search-bar:focus-within {
+            border-color: var(--ore);
+        }
+
+        .search-bar-icon {
+            padding: 0 0.75rem;
+            color: var(--mist);
+            font-size: 0.9rem;
+        }
+
+        .search-bar input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            padding: 0.55rem 0;
+            font-family: 'Barlow', sans-serif;
+            font-size: 0.88rem;
+            color: var(--white);
+        }
+
+        .search-bar input::placeholder { color: rgba(136,153,170,0.5); }
+
+        .search-bar button {
+            background: transparent;
+            border: none;
+            border-left: 1px solid var(--border-soft);
+            padding: 0.55rem 0.75rem;
+            color: var(--mist);
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+
+        .search-bar button:hover { color: var(--white); }
+
+        /* Tabs */
+        .tab-list {
+            display: flex;
+            gap: 0;
+            list-style: none;
+        }
+
+        .tab-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            padding: 0.65rem 1.1rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.82rem;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--mist);
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .tab-btn:hover {
+            color: var(--cloud);
+        }
+
+        .tab-btn.active {
+            color: var(--ore);
+            border-bottom-color: var(--ore);
+        }
+
+        /* Table */
+        .panel-body { padding: 0; }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88rem;
+        }
+
+        thead th {
+            padding: 0.7rem 1rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            color: var(--mist);
+            background: var(--steel);
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+
+        tbody tr.category-row {
+            background: rgba(200,169,110,0.04);
+            border-top: 1px solid var(--border-soft);
+        }
+
+        tbody tr.category-row td {
+            padding: 0.5rem 1rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: var(--ore);
+        }
+
+        tbody tr.linha-produto {
+            border-bottom: 1px solid var(--border-soft);
+            transition: background 0.15s;
+            cursor: pointer;
+        }
+
+        tbody tr.linha-produto:hover {
+            background: rgba(255,255,255,0.03);
+        }
+
+        tbody td {
+            padding: 0.7rem 1rem;
+            color: var(--cloud);
+            vertical-align: middle;
+        }
+
+        tbody td.muted { color: var(--mist); font-size: 0.8rem; }
+
+        .code-badge {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.78rem;
+            letter-spacing: 0.06em;
+            background: var(--steel);
+            border: 1px solid var(--border-soft);
+            color: var(--mist);
+            padding: 0.15rem 0.5rem;
+            border-radius: 3px;
+        }
+
+        .product-name {
+            font-weight: 600;
+            color: var(--white);
+        }
+
+        .product-ca {
+            font-size: 0.75rem;
+            color: var(--mist);
+            margin-top: 0.1rem;
+        }
+
+        .size-badge {
+            background: var(--steel);
+            border: 1px solid var(--border-soft);
+            color: var(--cloud);
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.15rem 0.5rem;
+            border-radius: 3px;
+        }
+
+        .qty-ok    { color: var(--white); font-weight: 700; font-family: 'Barlow Condensed', sans-serif; font-size: 1rem; }
+        .qty-zero  { color: var(--danger); font-weight: 700; font-family: 'Barlow Condensed', sans-serif; font-size: 1rem; }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            padding: 0.2rem 0.6rem;
+            border-radius: 20px;
+        }
+
+        .pill-ok {
+            background: var(--success-bg);
+            border: 1px solid rgba(78,158,110,0.3);
+            color: #7ecf9a;
+        }
+
+        .pill-low {
+            background: var(--warn-bg);
+            border: 1px solid rgba(200,145,62,0.3);
+            color: #dba96a;
+        }
+
+        .pill-empty {
+            background: var(--danger-bg);
+            border: 1px solid rgba(217,79,79,0.3);
+            color: #f09090;
+        }
+
+        .tab-pane { display: none; }
+        .tab-pane.active { display: block; }
+
+        /* ---- MODAL OVERRIDES ---- */
+        .modal-content {
+            background: var(--slate) !important;
+            border: 1px solid var(--border) !important;
+            color: var(--cloud) !important;
+            font-family: 'Barlow', sans-serif;
+        }
+
+        .modal-header {
+            border-bottom: 1px solid var(--border-soft) !important;
+            padding: 1rem 1.25rem !important;
+        }
+
+        .modal-header .modal-title {
+            font-family: 'Barlow Condensed', sans-serif !important;
+            font-size: 1rem !important;
+            font-weight: 700 !important;
+            letter-spacing: 0.1em !important;
+            text-transform: uppercase !important;
+            color: var(--white) !important;
+        }
+
+        .modal-header.bg-success { background: rgba(78,158,110,0.15) !important; border-bottom-color: rgba(78,158,110,0.2) !important; }
+        .modal-header.bg-success .modal-title { color: #7ecf9a !important; }
+        .modal-header.bg-primary { background: rgba(99,140,230,0.12) !important; border-bottom-color: rgba(99,140,230,0.2) !important; }
+        .modal-header.bg-primary .modal-title { color: #8eb0f0 !important; }
+        .modal-header.bg-warning { background: rgba(200,145,62,0.12) !important; border-bottom-color: rgba(200,145,62,0.2) !important; }
+        .modal-header.bg-warning .modal-title { color: #dba96a !important; }
+        .modal-header.bg-dark    { background: var(--steel) !important; border-bottom-color: var(--border) !important; }
+        .modal-header.bg-dark .modal-title { color: var(--white) !important; }
+
+        .modal-header .btn-close,
+        .modal-header .btn-close-white {
+            filter: invert(1) opacity(0.5) !important;
+        }
+
+        .modal-footer {
+            border-top: 1px solid var(--border-soft) !important;
+            background: var(--ink) !important;
+            padding: 0.75rem 1.25rem !important;
+        }
+
+        .modal-body label {
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--mist);
+            display: block;
+            margin-bottom: 0.4rem;
+        }
+
+        .modal-body input[type="text"],
+        .modal-body input[type="number"],
+        .modal-body input[type="date"],
+        .modal-body input[type="password"],
+        .modal-body select,
+        .modal-body textarea {
+            width: 100%;
+            background: var(--steel) !important;
+            border: 1px solid var(--border) !important;
+            border-radius: 4px !important;
+            padding: 0.6rem 0.9rem !important;
+            font-family: 'Barlow', sans-serif !important;
+            font-size: 0.9rem !important;
+            color: var(--white) !important;
+            outline: none !important;
+            transition: border-color 0.2s !important;
+        }
+
+        .modal-body input:focus,
+        .modal-body select:focus,
+        .modal-body textarea:focus {
+            border-color: var(--ore) !important;
+            background: rgba(200,169,110,0.04) !important;
+        }
+
+        .modal-body input::placeholder,
+        .modal-body textarea::placeholder { color: rgba(136,153,170,0.45) !important; }
+
+        .modal-body select option { background: var(--slate); color: var(--white); }
+
+        .modal-body .p-3.border.rounded-3.bg-light,
+        .modal-body .p-3.border.rounded-3 {
+            background: var(--steel) !important;
+            border-color: var(--border) !important;
+            border-radius: 4px !important;
+        }
+
+        .modal-body .bg-white.rounded {
+            background: var(--ink) !important;
+            border-color: var(--border-soft) !important;
+        }
+
+        .modal-body .form-text { color: var(--mist) !important; font-size: 0.75rem; }
+
+        /* modal action buttons */
+        .modal-body .btn-success { background: rgba(78,158,110,0.2) !important; border: 1px solid rgba(78,158,110,0.4) !important; color: #7ecf9a !important; }
+        .modal-body .btn-primary { background: rgba(99,140,230,0.15) !important; border: 1px solid rgba(99,140,230,0.35) !important; color: #8eb0f0 !important; }
+        .modal-body .btn-info    { background: rgba(80,200,210,0.12) !important; border: 1px solid rgba(80,200,210,0.3) !important;  color: #7ad8e0 !important; }
+        .modal-body .btn-success:hover { background: rgba(78,158,110,0.3) !important; }
+        .modal-body .btn-primary:hover { background: rgba(99,140,230,0.25) !important; }
+        .modal-body .btn-info:hover    { background: rgba(80,200,210,0.22) !important; }
+
+        .modal-footer .btn-success { background: rgba(78,158,110,0.2) !important; border: 1px solid rgba(78,158,110,0.4) !important; color: #7ecf9a !important; font-family: 'Barlow Condensed', sans-serif !important; font-weight: 700 !important; letter-spacing: 0.1em !important; text-transform: uppercase !important; padding: 0.7rem 1rem !important; }
+        .modal-footer .btn-primary { background: rgba(99,140,230,0.15) !important; border: 1px solid rgba(99,140,230,0.35) !important; color: #8eb0f0 !important; font-family: 'Barlow Condensed', sans-serif !important; font-weight: 700 !important; letter-spacing: 0.1em !important; text-transform: uppercase !important; padding: 0.7rem 1rem !important; }
+        .modal-footer .btn-warning { background: rgba(200,145,62,0.15) !important; border: 1px solid rgba(200,145,62,0.35) !important; color: #dba96a !important; font-family: 'Barlow Condensed', sans-serif !important; font-weight: 700 !important; letter-spacing: 0.1em !important; text-transform: uppercase !important; padding: 0.7rem 1rem !important; }
+        .modal-footer .btn-secondary { background: transparent !important; border: 1px solid var(--border) !important; color: var(--mist) !important; font-family: 'Barlow Condensed', sans-serif !important; font-weight: 600 !important; letter-spacing: 0.1em !important; text-transform: uppercase !important; }
+
+        /* modal inline form-switch */
+        .modal-body .form-check.form-switch.p-3.border.rounded-3 {
+            background: var(--steel) !important;
+            border-color: var(--border) !important;
+        }
+
+        .modal-body .form-check-label { text-transform: none !important; letter-spacing: 0 !important; color: var(--cloud) !important; }
+        .modal-body .form-check-label.text-danger { color: #f09090 !important; }
+        .modal-body .small.text-muted { color: var(--mist) !important; }
+        .modal-body .text-info { color: #8eb0f0 !important; }
+        .modal-body .text-success { color: #7ecf9a !important; }
+        .modal-body .text-primary { color: #8eb0f0 !important; }
+        .modal-body .text-warning { color: #dba96a !important; }
+
+        .modal-body .alert-info {
+            background: rgba(99,140,230,0.08) !important;
+            border: 1px solid rgba(99,140,230,0.2) !important;
+            color: #8eb0f0 !important;
+            font-size: 0.8rem !important;
+        }
+
+        /* Edit modal label */
+        #label_nome_produto { color: var(--ore) !important; }
+
+        /* ---- EMPTY STATE ---- */
+        .empty-state {
+            text-align: center;
+            padding: 3rem 1rem;
+            color: var(--mist);
+            font-size: 0.85rem;
+        }
+
+        /* ---- REPORT LINK ---- */
+        .report-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #638ce6;
+            text-decoration: none;
+            padding: 0.4rem 0.9rem;
+            border: 1px solid rgba(99,140,230,0.25);
+            border-radius: 4px;
+            transition: all 0.2s;
+        }
+
+        .report-link:hover {
+            background: rgba(99,140,230,0.08);
+            border-color: rgba(99,140,230,0.5);
+            color: #8eb0f0;
+        }
+
+        /* ---- SIGNATURE PAD ---- */
+        #signature-pad {
+            border: 1px solid var(--border) !important;
+            background: var(--steel) !important;
+            width: 100%;
+            height: 200px;
+            touch-action: none;
+            border-radius: 4px;
+        }
+
+        /* ---- ANIMATIONS ---- */
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(12px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ---- RESPONSIVE ---- */
+        @media (max-width: 768px) {
+            .topbar { padding: 0 1rem; }
+            .main   { padding: 1rem; }
+            .stats-grid { grid-template-columns: 1fr; }
+            .topbar-nav .btn-nav span { display: none; }
+        }
     </style>
 </head>
-<body class="bg-light">
+<body>
+    <header class="topbar">
+        <div class="topbar-brand">
+            <span class="sigm">SIGM</span>
+            <div class="divider-v"></div>
+            <span class="module-name">Almoxarifado</span>
+        </div>
+        <nav class="topbar-nav">
+        <a href="../dashboard.php" class="btn-nav btn-nav-ghost">
+            <i class="bi bi-house-door"></i>
+            <span>Início</span>
+        </a>
+        <a href="ficha_epi.php" class="btn-nav btn-nav-ghost">
+            <i class="bi bi-file-earmark-person"></i>
+            <span>Ficha EPI</span>
+        </a>
+        <a href="ficha_ferramentas.php" class="btn-nav btn-nav-ghost">
+            <i class="bi bi-tools"></i>
+            <span>Ferramentas</span>
+        </a>
+        <a href="almoxarifado_cadastrar.php" class="btn-nav btn-nav-outline">
+            <i class="bi bi-plus-circle"></i>
+            <span>Cadastrar</span>
+        </a>
+        <a href="almoxarifado_historico.php" class="btn-nav btn-nav-dark">
+            <i class="bi bi-clock-history"></i>
+            <span>Histórico</span>
+        </a>
+    </nav>
+    </header>
 
-<div class="container-fluid py-4">
-    <div class="header-container">
-        <div class="row align-items-center">
-    <div class="col-md-4">
-        <h3 class="mb-1 fw-bold"><i class="bi bi-boxes text-primary me-2"></i>Gestão de Materiais</h3>
-        <p class="text-muted small mb-0">Plus Mineral | Almoxarifado Central</p>
-    </div>
-    <div class="col-md-8 text-md-end mt-3 mt-md-0">
-        <div class="d-flex flex-wrap gap-2 justify-content-md-end">
-            <a href="../dashboard.php" class="btn btn-action btn-outline-secondary shadow-sm">
-                <i class="bi bi-house-door me-2"></i>Início
-            </a>
+    <!-- MAIN -->
+<main class="main">
 
-            <a href="ficha_epi.php" class="btn btn-action btn-warning">
-                <i class="bi bi-file-earmark-person me-2"></i>Ficha de EPI
-            </a>
-			
-			<a href="ficha_ferramentas.php" class="btn btn-action btn-primary">
-    <i class="bi bi-tools me-2"></i>Ficha de Ferramentas
-</a>
-            
-            <a href="almoxarifado_cadastrar.php" class="btn btn-action btn-outline-primary shadow-sm">
-                <i class="bi bi-plus-circle me-2"></i>Cadastrar Produto
-            </a>
-            
-            <a href="almoxarifado_historico.php" class="btn btn-action btn-dark shadow-sm">
-    <i class="bi bi-clock-history me-2"></i>Histórico / Relatórios
-</a>
+    <!-- PAGE HEADER -->
+    <div class="page-header">
+        <div class="page-header-left">
+            <p style="font-size:0.72rem;letter-spacing:0.18em;text-transform:uppercase;color:var(--mist);margin:0">Plus Mineral</p>
+            <div class="ore-rule"></div>
+            <h1>Gestão de Materiais</h1>
+            <p>Almoxarifado Central · <?= date('d/m/Y') ?></p>
         </div>
     </div>
-</div>
-<br>
 
-         <div class="row g-3 mb-4">
-    <div class="col-md-4">
-        <div class="card border-0 shadow-sm bg-primary text-white">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-center">
+        <!-- STATS -->
+    <div class="stats-grid">
+        <div class="stat-card stat-ore">
+            <div>
+                <div class="stat-card-label">Total em estoque</div>
+                <div class="stat-card-value">
+                    <?= number_format($total_itens, 0, ',', '.') ?>
+                    <span class="stat-card-unit">unid.</span>
+                </div>
+            </div>
+            <i class="bi bi-box-seam stat-card-icon"></i>
+        </div>
+
+        <div class="stat-card stat-warn" data-bs-toggle="modal" data-bs-target="#modalAlertasEstoque">
+            <div>
+                <div class="stat-card-label">Reposição necessária</div>
+                <div class="stat-card-value">
+                    <?= $itens_baixos ?>
+                    <span class="stat-card-unit">alertas</span>
+                </div>
+            </div>
+            <i class="bi bi-exclamation-triangle stat-card-icon"></i>
+        </div>
+
+        <div class="stat-card stat-danger">
+            <div>
+                <div class="stat-card-label">Saídas hoje</div>
+                <div class="stat-card-value">
+                    <?= $saidas_hoje ?>
+                    <span class="stat-card-unit">entregas</span>
+                </div>
+            </div>
+            <i class="bi bi-person-badge stat-card-icon"></i>
+        </div>
+    </div>
+
+        <?php if ($exibir_alerta_assinaturas_geral): ?>
+    <section class="sig-alert">
+        <div class="sig-alert-header">
+            <div class="sig-alert-icon">
+                <i class="bi bi-pen-fill"></i>
+            </div>
+            <div>
+                <div class="sig-alert-title">Assinaturas Pendentes</div>
+                <div class="sig-alert-sub">Colaboradores aguardando regularização de cautelas</div>
+            </div>
+        </div>
+
+        <div class="sig-pending-grid">
+            <?php foreach($lista_pendencias_geral as $p): ?>
+                <div class="sig-pending-item">
                     <div>
-                        <h6 class="small text-uppercase fw-bold opacity-75">Total em Estoque</h6>
-                        <h2 class="mb-0 fw-bold"><?= number_format($total_itens, 0, ',', '.') ?> <small class="fs-6 fw-normal">unid.</small></h2>
+                        <span class="sig-pending-mat">MAT: <?= htmlspecialchars($p['matricula']) ?></span>
+                        <div class="sig-pending-name"><?= htmlspecialchars($p['nome_completo']) ?></div>
                     </div>
-                    <i class="bi bi-box-seam fs-1 opacity-25"></i>
+                    <span class="sig-badge-pending">
+                        <?= $p['total_pendente'] ?> <small>ITENS</small>
+                    </span>
                 </div>
-            </div>
+            <?php endforeach; ?>
         </div>
-    </div>
 
-    <div class="col-md-4 mb-3" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#modalAlertasEstoque">
-        <div class="stats-mini-card border-warning bg-warning bg-opacity-10 h-100 p-3 rounded shadow-sm">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <small class="text-uppercase fw-bold text-warning" style="font-size: 0.7rem;">Reposição Necessária</small>
-                    <h4 class="mb-0 fw-bold text-warning"><?= $itens_baixos ?> <small class="fs-6 fw-normal">alertas</small></h4>
-                </div>
-                <i class="bi bi-exclamation-triangle fs-2 text-warning opacity-50"></i>
-            </div>
+        <div class="mt-4 pt-3 border-top border-secondary d-flex justify-content-center justify-content-md-end">
+            <a href="relatorio_pendencias.php" class="btn btn-sm btn-sigma-outline px-4 fw-bold">
+                <i class="bi bi-file-earmark-text me-2"></i>Ver Relatório Detalhado
+            </a> 
         </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="card border-0 shadow-sm bg-danger text-white">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-center">
-                    <div>
-                        <h6 class="small text-uppercase fw-bold opacity-75">Saídas (Hoje)</h6>
-                        <h2 class="mb-0 fw-bold"><?= $saidas_hoje ?> <small class="fs-6 fw-normal">entregas</small></h2>
-                    </div>
-                    <i class="bi bi-person-badge fs-1 opacity-25"></i>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-    
-    <?php if ($exibir_alerta_assinaturas_geral): ?>
-<div class="container mt-3 px-2 px-md-3">
-    <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
-        <div class="d-flex flex-column flex-sm-row">
-            <div style="width: 10px; background: #0d6efd;" class="d-none d-sm-block"></div>
-            <div style="height: 10px; background: #0d6efd;" class="d-block d-sm-none w-100"></div> 
-            
-            <div class="card-body bg-white p-3 p-md-4">
-                <div class="d-flex align-items-center mb-3">
-                    <div class="rounded-circle bg-primary bg-opacity-10 p-2 me-3">
-                        <i class="bi bi-person-exclamation text-primary fs-4"></i>
-                    </div>
-                    <div>
-                        <h5 class="fw-bold mb-0 text-dark" style="font-size: 1.1rem;">Gestão de Assinaturas Pendentes</h5>
-                        <p class="text-muted small mb-0">Funcionários com retiradas de EPI aguardando assinatura:</p>
-                    </div>
-                </div>
-
-                <div class="row g-2 g-md-3">
-                    <?php foreach($lista_pendencias_geral as $p): ?>
-                    <div class="col-12 col-sm-6 col-md-4">
-                        <div class="p-2 border rounded-3 bg-light d-flex justify-content-between align-items-center">
-                            <div class="text-truncate me-2">
-                                <small class="text-muted d-block" style="font-size: 0.7rem;">Mat: <?= $p['matricula'] ?></small>
-                                <span class="fw-bold text-dark" style="font-size: 0.9rem;"><?= $p['nome_completo'] ?></span>
-                            </div>
-                            <span class="badge bg-danger rounded-pill">
-                                <?= $p['total_pendente'] ?> <i class="bi bi-pen small"></i>
-                            </span>
-                        </div>
-                    </div>
-                    <?php endforeach; ?>
-                </div>
-                
-                <div class="mt-3 pt-3 border-top text-center text-md-end">
-                    <a href="relatorio_pendencias.php" class="btn btn-sm btn-primary rounded-pill px-4 fw-bold w-100 w-md-auto">
-                        Ver Relatório Detalhado <i class="bi bi-search ms-1"></i>
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+    </section>
 <?php endif; ?>
 
-<div class="row">
-    <div class="col-md-12">
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white border-0 pt-3">
-                <h6 class="fw-bold"><i class="bi bi-grid-3x3-gap me-2"></i>Gestão de Estoque por Setor</h6>
-                
-                <div class="row mt-3">
-                    <div class="col-md-6 ms-auto">
-                        <div class="input-group shadow-sm">
-                            <span class="input-group-text bg-primary text-white border-0">
-                                <i class="bi bi-search"></i>
-                            </span>
-                            <input type="text" id="filtroGlobal" class="form-control" placeholder="Buscar por Nome, CA ou Patrimônio...">
-                            <button class="btn btn-outline-secondary" type="button" id="limparBusca">
-                                <i class="bi bi-x-circle"></i>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <ul class="nav nav-pills mt-3" id="pills-tab" role="tablist">
-                    <li class="nav-item">
-                        <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tab-almoxarifado">
-                            <i class="bi bi-box-seam me-1"></i> Almoxarifado
-                        </button>
-                    </li>
-                    <li class="nav-item">
-                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-seguranca">
-                            <i class="bi bi-shield-shaded me-1"></i> Seg. do Trabalho
-                        </button>
-                    </li>
-                    <li class="nav-item">
-                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-ferramentas">
-                            <i class="bi bi-tools me-1"></i> Ferramentas
-                        </button>
-                    </li>
-                </ul>
-
-                <div class="card-body px-0">
-                    <div class="tab-content" id="pills-tabContent">
-                        <?php 
-                        $mapeamento = [
-                            'tab-almoxarifado' => 'Almoxarifado',
-                            'tab-seguranca' => 'Segurança do Trabalho',
-                            'tab-ferramentas' => 'Ferramentas'
-                        ];
-
-                        foreach($mapeamento as $idTab => $nomeSetor): 
-                            $active = ($idTab == 'tab-almoxarifado') ? 'show active' : '';
-                        ?>
-                        <div class="tab-pane fade <?= $active ?>" id="<?= $idTab ?>" role="tabpanel">
-                            <div class="table-responsive">
-                                <table class="table table-sm table-hover align-middle">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th width="10%">ID Est.</th>
-                                            <th width="15%">Ref/CA/Patr.</th>
-                                            <th width="30%">Produto / Descrição</th>
-                                            <th width="10%">Tam.</th>
-                                            <th width="10%" class="text-center">Qtd</th>
-                                            <th width="15%">Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php if(empty($setores[$nomeSetor])): ?>
-                                            <tr><td colspan="6" class="text-center text-muted py-4">Nenhum item cadastrado.</td></tr>
-                                        <?php else: 
-                                            $categorias = [];
-                                            foreach($setores[$nomeSetor] as $item) {
-                                                $primeiraPalavra = explode(' ', trim($item['nome']))[0];
-                                                $categorias[$primeiraPalavra][] = $item;
-                                            }
-
-                                            foreach($categorias as $nomeCat => $produtos): ?>
-                                                <tr class="bg-light">
-                                                    <td colspan="6" class="fw-bold text-primary py-2 shadow-sm">
-                                                        <i class="bi bi-collection me-2"></i><?= mb_strtoupper($nomeCat) ?>
-                                                    </td>
-                                                </tr>
-
-                                                <?php foreach($produtos as $item): 
-                                                    $corQtd = ($item['quantidade'] <= 0) ? 'text-danger' : 'text-dark';
-                                                ?>
-                                                <tr class="linha-produto" 
-                                                    data-id="<?= $item['prod_id'] ?>" 
-                                                    data-estoque-id="<?= $item['estoque_id'] ?>"
-                                                    data-nome="<?= htmlspecialchars($item['nome']) ?>"
-                                                    data-setor="<?= $nomeSetor ?>"
-                                                    data-ca="<?= $item['codigo_ca'] ?>" 
-                                                    data-tamanho="<?= $item['tamanho'] ?>"
-                                                    onclick="abrirAcaoRapida(this)" style="cursor:pointer;">
-                                                    
-                                                    <td class="text-muted small">#<?= $item['estoque_id'] ?></td>
-                                                    
-                                                    <td>
-                                                        <small class="badge bg-white text-dark border">
-                                                            <?= !empty($item['codigo_ca']) && $item['codigo_ca'] !== 'N/A' ? $item['codigo_ca'] : ($item['codigo_patrimonio'] ?: 'ID: '.$item['prod_id']) ?>
-                                                        </small>
-                                                    </td>
-
-                                                    <td class="fw-bold">
-                                                        <?= htmlspecialchars($item['nome']) ?>
-                                                        <div class="text-muted fw-normal" style="font-size: 0.75rem;">
-                                                            CA: <?= $item['codigo_ca'] ?: 'N/A' ?>
-                                                        </div>
-                                                    </td>
-
-                                                    <td><span class="badge bg-secondary"><?= $item['tamanho'] ?: 'Único' ?></span></td>
-
-                                                    <td class="text-center fw-bold <?= $corQtd ?>">
-                                                        <?= (int)$item['quantidade'] ?>
-                                                    </td>
-
-                                                    <td>
-                                                        <?php if($item['quantidade'] <= 0): ?>
-                                                            <span class="badge bg-danger text-uppercase">Esgotado</span>
-                                                        <?php elseif($item['quantidade'] <= $item['estoque_minimo']): ?>
-                                                            <span class="badge bg-warning text-dark text-uppercase">Repor</span>
-                                                        <?php else: ?>
-                                                            <span class="badge bg-success text-uppercase">Estável</span>
-                                                        <?php endif; ?>
-                                                    </td>
-                                                </tr>
-                                                <?php endforeach; ?>
-                                            <?php endforeach; ?>
-                                        <?php endif; ?>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        <?php endforeach; ?>
-                    </div>
+        <!-- MAIN PANEL -->
+    <div class="panel">
+        <div class="panel-header">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem">
+                <div class="panel-title"><i class="bi bi-grid-3x3-gap" style="margin-right:0.4rem"></i>Estoque por Setor</div>
+                <div class="search-bar">
+                    <span class="search-bar-icon"><i class="bi bi-search"></i></span>
+                    <input type="text" id="filtroGlobal" placeholder="Nome, CA, Patrimônio...">
+                    <button id="limparBusca" title="Limpar"><i class="bi bi-x"></i></button>
                 </div>
             </div>
+
+            <ul class="tab-list" id="tabList" role="tablist">
+                <li>
+                    <button class="tab-btn active" data-target="tab-almoxarifado">
+                        <i class="bi bi-box-seam"></i> Almoxarifado
+                    </button>
+                </li>
+                <li>
+                    <button class="tab-btn" data-target="tab-seguranca">
+                        <i class="bi bi-shield-shaded"></i> Seg. do Trabalho
+                    </button>
+                </li>
+                <li>
+                    <button class="tab-btn" data-target="tab-ferramentas">
+                        <i class="bi bi-tools"></i> Ferramentas
+                    </button>
+                </li>
+            </ul>
+        </div>
+
+        <div class="panel-body">
+            <?php 
+            $mapeamento = [
+                'tab-almoxarifado' => 'Almoxarifado',
+                'tab-seguranca'    => 'Segurança do Trabalho',
+                'tab-ferramentas'  => 'Ferramentas'
+            ];
+            foreach($mapeamento as $idTab => $nomeSetor): 
+                $activeClass = ($idTab == 'tab-almoxarifado') ? 'active' : '';
+            ?>
+            <div class="tab-pane <?= $activeClass ?>" id="<?= $idTab ?>" role="tabpanel">
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width:8%">ID</th>
+                                <th style="width:14%">Ref / CA</th>
+                                <th style="width:34%">Produto</th>
+                                <th style="width:9%">Tam.</th>
+                                <th style="width:8%;text-align:center">Qtd</th>
+                                <th style="width:12%">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if(empty($setores[$nomeSetor])): ?>
+                                <tr><td colspan="6"><div class="empty-state"><i class="bi bi-inbox" style="font-size:1.5rem;display:block;margin-bottom:0.5rem"></i>Nenhum item cadastrado.</div></td></tr>
+                            <?php else:
+                                $categorias = [];
+                                foreach($setores[$nomeSetor] as $item) {
+                                    $pv = explode(' ', trim($item['nome']))[0];
+                                    $categorias[$pv][] = $item;
+                                }
+                                foreach($categorias as $nomeCat => $produtos): ?>
+                                    <tr class="category-row">
+                                        <td colspan="6"><i class="bi bi-collection" style="margin-right:0.5rem;opacity:0.6"></i><?= mb_strtoupper($nomeCat) ?></td>
+                                    </tr>
+                                    <?php foreach($produtos as $item):
+                                        $corQtd = ($item['quantidade'] <= 0) ? 'qty-zero' : 'qty-ok';
+                                    ?>
+                                    <tr class="linha-produto"
+                                        data-id="<?= $item['prod_id'] ?>"
+                                        data-estoque-id="<?= $item['estoque_id'] ?>"
+                                        data-nome="<?= htmlspecialchars($item['nome']) ?>"
+                                        data-setor="<?= $nomeSetor ?>"
+                                        data-ca="<?= $item['codigo_ca'] ?>"
+                                        data-tamanho="<?= $item['tamanho'] ?>"
+                                        onclick="abrirAcaoRapida(this)">
+
+                                        <td class="muted">#<?= $item['estoque_id'] ?></td>
+
+                                        <td>
+                                            <span class="code-badge">
+                                                <?= !empty($item['codigo_ca']) && $item['codigo_ca'] !== 'N/A'
+                                                    ? $item['codigo_ca']
+                                                    : ($item['codigo_patrimonio'] ?: 'ID:'.$item['prod_id']) ?>
+                                            </span>
+                                        </td>
+
+                                        <td>
+                                            <div class="product-name"><?= htmlspecialchars($item['nome']) ?></div>
+                                            <div class="product-ca">CA: <?= $item['codigo_ca'] ?: 'N/A' ?></div>
+                                        </td>
+
+                                        <td><span class="size-badge"><?= $item['tamanho'] ?: 'Único' ?></span></td>
+
+                                        <td style="text-align:center">
+                                            <span class="<?= $corQtd ?>"><?= (int)$item['quantidade'] ?></span>
+                                        </td>
+
+                                        <td>
+                                            <?php if($item['quantidade'] <= 0): ?>
+                                                <span class="status-pill pill-empty">
+                                                    <i class="bi bi-x-circle" style="font-size:0.7rem"></i> Esgotado
+                                                </span>
+                                            <?php elseif($item['quantidade'] <= $item['estoque_minimo']): ?>
+                                                <span class="status-pill pill-low">
+                                                    <i class="bi bi-exclamation-circle" style="font-size:0.7rem"></i> Repor
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="status-pill pill-ok">
+                                                    <i class="bi bi-check-circle" style="font-size:0.7rem"></i> Estável
+                                                </span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                    <?php endforeach; ?>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <?php endforeach; ?>
         </div>
     </div>
-</div>
+
+</main>
+
 
 
 
@@ -656,13 +1483,39 @@ if ($is_dp || $is_almoxarifado) {
     </div>
 </div>
 
-
+</body>
 
 
 
 
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const tabButtons = document.querySelectorAll('.tab-btn');
+    const tabPanes = document.querySelectorAll('.tab-pane');
 
+    tabButtons.forEach(btn => {
+        btn.addEventListener('click', function() {
+            // 1. Remover classe 'active' de todos os botões
+            tabButtons.forEach(b => b.classList.remove('active'));
+            
+            // 2. Adicionar 'active' ao botão clicado
+            this.classList.add('active');
+
+            // 3. Esconder todos os painéis de conteúdo
+            tabPanes.forEach(pane => pane.classList.remove('active'));
+
+            // 4. Mostrar o painel correspondente ao data-target do botão
+            const targetId = this.getAttribute('data-target');
+            const targetPane = document.getElementById(targetId);
+            if (targetPane) {
+                targetPane.classList.add('active');
+            }
+        });
+    });
+});
+</script>
 <script>
 //Status produto
     function alternarStatusVariacao(idVariacao, statusAtual) {
@@ -679,52 +1532,59 @@ if ($is_dp || $is_almoxarifado) {
 /** * CATEGORIA 1: FILTRO E INTERFACE GLOBAL 
  * Mantive sua lógica, apenas garanti que busque também pelo ID do estoque
  */
-$(document).ready(function() {
-    $('#filtroGlobal').on('keyup', function() {
-        const termo = $(this).val().toLowerCase().trim();
-        const $abaAtiva = $('.tab-pane.active'); 
-        let encontrados = 0;
+document.addEventListener('DOMContentLoaded', function() {
+    const filtroInput = document.getElementById('filtroGlobal');
+    const btnLimpar = document.getElementById('limparBusca');
+    const linhasProdutos = document.querySelectorAll('.linha-produto');
+    const linhasCategorias = document.querySelectorAll('.category-row');
 
-        $abaAtiva.find('.linha-produto').each(function() {
-            const $linha = $(this);
-            const textoNome = $linha.find('.fw-bold').text().toLowerCase();
-            const textoCa = ($linha.data('ca') || '').toString().toLowerCase();
-            const textoIdEstoque = ($linha.data('estoque-id') || '').toString().toLowerCase();
-            const textoIdProd = ($linha.data('id') || '').toString().toLowerCase();
+    function filtrar() {
+        const termo = filtroInput.value.toLowerCase().trim();
 
-            const match = (textoNome.includes(termo) || 
-                           textoCa.includes(termo) || 
-                           textoIdEstoque.includes(termo) ||
-                           textoIdProd.includes(termo));
-
-            if (match) {
-                $linha.show();
-                encontrados++;
+        // 1. Filtrar as linhas de produtos
+        linhasProdutos.forEach(linha => {
+            // Busca nos atributos data que você já definiu no PHP
+            const nome = (linha.getAttribute('data-nome') || '').toLowerCase();
+            const ca = (linha.getAttribute('data-ca') || '').toLowerCase();
+            const id = (linha.getAttribute('data-estoque-id') || '').toLowerCase();
+            
+            if (nome.includes(termo) || ca.includes(termo) || id.includes(termo)) {
+                linha.style.display = "";
             } else {
-                $linha.hide();
+                linha.style.display = "none";
             }
         });
 
-        // Esconde categorias vazias
-        $abaAtiva.find('tr.bg-light').each(function() {
-            const $cabecalho = $(this);
-            const $produtosSeguintes = $cabecalho.nextUntil('tr.bg-light', '.linha-produto');
-            const temVisivel = $produtosSeguintes.filter(':visible').length > 0;
-            $cabecalho.toggle(temVisivel);
+        // 2. Lógica para esconder categorias vazias após o filtro
+        linhasCategorias.forEach(catRow => {
+            // Verifica se existe alguma linha de produto visível após esta linha de categoria
+            // até encontrar a próxima categoria ou o fim da tabela
+            let temProdutoVisivel = false;
+            let proximo = catRow.nextElementSibling;
+
+            while (proximo && !proximo.classList.contains('category-row')) {
+                if (proximo.classList.contains('linha-produto') && proximo.style.display !== "none") {
+                    temProdutoVisivel = true;
+                    break;
+                }
+                proximo = proximo.nextElementSibling;
+            }
+
+            catRow.style.display = temProdutoVisivel ? "" : "none";
         });
-
-        const $feedback = $('#resultadoContagem');
-        if (termo.length > 0) {
-            $feedback.fadeIn(100);
-            $('#itensEncontrados').text(encontrados);
-        } else {
-            $feedback.fadeOut(100);
-            $abaAtiva.find('tr').show();
+        
+        // Se o campo estiver vazio, mostra todas as categorias novamente
+        if (termo === "") {
+            linhasCategorias.forEach(cat => cat.style.display = "");
         }
-    });
+    }
 
-    $('#limparBusca').on('click', function() {
-        $('#filtroGlobal').val('').trigger('keyup').focus();
+    filtroInput.addEventListener('input', filtrar);
+
+    btnLimpar.addEventListener('click', function() {
+        filtroInput.value = "";
+        filtrar();
+        filtroInput.focus();
     });
 });
 </script>
@@ -960,6 +1820,6 @@ function dispararAcao(tipo) {
     alert("Ops! " + "<?= htmlspecialchars($_GET['erro']) ?>");
 </script>
 <?php endif; ?>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
 </body>
 </html>

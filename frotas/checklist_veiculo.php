@@ -7,288 +7,441 @@ $veiculo_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $tipo_checklist = sanitizeInput($_GET['tipo'] ?? 'inspecao');
 $allowed_checklists = ['inspecao', 'saida', 'baixa'];
 $tipo_checklist = in_array($tipo_checklist, $allowed_checklists, true) ? $tipo_checklist : 'inspecao';
-$veiculo = null;
-$dados_saida = null;
-$respostas_anteriores = [];
+$veiculo = null; $dados_saida = null; $respostas_anteriores = [];
 
 if ($veiculo_id > 0) {
-    $stmt_veiculo = $conn->prepare("SELECT * FROM frota_alugada WHERE id = ?");
-    $stmt_veiculo->bind_param('i', $veiculo_id);
-    $stmt_veiculo->execute();
-    $veiculo = $stmt_veiculo->get_result()->fetch_assoc();
+    $stmt = $conn->prepare("SELECT * FROM frota_alugada WHERE id = ?");
+    $stmt->bind_param('i', $veiculo_id); $stmt->execute();
+    $veiculo = $stmt->get_result()->fetch_assoc(); $stmt->close();
 
     if ($tipo_checklist === 'baixa' && $veiculo) {
         $stmt_saida = $conn->prepare("SELECT * FROM vistorias_veiculos WHERE veiculo_id = ? AND tipo_operacao = 'saida' ORDER BY data_hora DESC LIMIT 1");
-        $stmt_saida->bind_param('i', $veiculo_id);
-        $stmt_saida->execute();
+        $stmt_saida->bind_param('i', $veiculo_id); $stmt_saida->execute();
         $res_saida = $stmt_saida->get_result();
         if ($res_saida && $res_saida->num_rows > 0) {
             $dados_saida = $res_saida->fetch_assoc();
-            // Decodifica as respostas JSON armazenadas na saída
             $respostas_anteriores = json_decode($dados_saida['respostas'], true) ?? [];
         }
     }
 }
-
-if (!$veiculo) {
-    header("Location: frota.php?erro=veiculo_nao_encontrado");
-    exit;
-}
+if (!$veiculo) { header("Location: frota.php?erro=veiculo_nao_encontrado"); exit; }
 
 $nome_exibicao = $_SESSION['nome_completo'] ?? $_SESSION['usuario_nome'] ?? $_SESSION['nome'] ?? 'Usuário Logado';
 
-$titulo_acao = ($tipo_checklist == 'saida') ? 'RETIRADA (SAÍDA)' : (($tipo_checklist == 'baixa') ? 'DEVOLUÇÃO (BAIXA)' : 'INSPEÇÃO');
-$cor_header = ($tipo_checklist == 'baixa') ? 'bg-danger' : 'bg-plus';
+$titulo_acao = $tipo_checklist == 'saida' ? 'Retirada (Saída)' : ($tipo_checklist == 'baixa' ? 'Devolução (Baixa)' : 'Inspeção');
+$is_baixa = $tipo_checklist === 'baixa';
+$accent_color = $is_baixa ? 'var(--danger)' : 'var(--ore)';
 ?>
-
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
-    <meta name="theme-color" content="#073532">
+    <meta name="theme-color" content="#0D1117">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <title>Checklist <?= htmlspecialchars($titulo_acao, ENT_QUOTES, 'UTF-8') ?> - <?= htmlspecialchars($veiculo['prefixo'], ENT_QUOTES, 'UTF-8') ?></title>
+    <title>Checklist <?= htmlspecialchars($titulo_acao) ?> – <?= htmlspecialchars($veiculo['prefixo']) ?> | SIGM</title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <style>
-        :root { --plus-dark: #073532; }
-        body { background-color: #f0f2f5; }
-        .bg-plus { background: var(--plus-dark); color: white; }
-        @media (max-width: 768px) {
-            .table-responsive thead { display: none; }
-            .table-responsive tr { display: block; margin-bottom: 1rem; border: 1px solid #dee2e6; border-radius: 8px; background: white; }
-            .table-responsive td { display: flex; justify-content: space-between; align-items: center; border: none !important; padding: 0.5rem 1rem; }
-            .table-responsive td::before { content: attr(data-label); font-weight: bold; color: #666; font-size: 0.85rem; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+        --ore:#C8A96E; --ore-dk:#A07840; --ore-lt:rgba(200,169,110,0.1);
+        --ink:#0D1117; --slate:#1A2233; --steel:#263248;
+        --mist:#8899AA; --cloud:#CDD5E0; --white:#F0F4F8;
+        --danger:#D94F4F; --success:#3DAB6A; --warning:#E8A838; --info:#4A90D9;
+        --radius:8px; --radius-lg:12px;
+    }
+    body {
+        font-family: 'Barlow', sans-serif;
+        background: #111827; color: var(--cloud);
+        min-height: 100vh; padding: 1.5rem 1rem; font-size: 14px;
+    }
+    body::before {
+        content: ''; position: fixed; inset: 0;
+        background-image:
+            repeating-linear-gradient(0deg,transparent,transparent 39px,rgba(255,255,255,0.018) 39px,rgba(255,255,255,0.018) 40px),
+            repeating-linear-gradient(90deg,transparent,transparent 39px,rgba(255,255,255,0.018) 39px,rgba(255,255,255,0.018) 40px);
+        pointer-events: none; z-index: 0;
+    }
+    .wrap { position: relative; z-index: 1; max-width: 820px; margin: 0 auto; }
+
+    /* HEADER */
+    .checklist-header {
+        background: var(--slate);
+        border: 1px solid <?= $is_baixa ? 'rgba(217,79,79,0.3)' : 'rgba(200,169,110,0.2)' ?>;
+        border-top: 3px solid <?= $accent_color ?>;
+        border-radius: var(--radius-lg);
+        padding: 1.25rem 1.5rem;
+        margin-bottom: 1.5rem;
+        text-align: center;
+    }
+    .checklist-tipo {
+        font-size: 0.62rem; font-weight: 700; letter-spacing: 0.2em;
+        text-transform: uppercase; color: var(--mist); margin-bottom: 4px;
+    }
+    .checklist-title {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 1.6rem; font-weight: 700; line-height: 1;
+        color: <?= $accent_color ?>;
+    }
+    .checklist-title span { color: var(--white); }
+
+    /* CARD */
+    .card {
+        background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-radius: var(--radius-lg);
+        overflow: hidden; margin-bottom: 1.25rem;
+    }
+    .card-header-bar {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 10px 1.25rem;
+        border-bottom: 1px solid rgba(200,169,110,0.1);
+        background: rgba(200,169,110,0.03);
+    }
+    .section-label {
+        font-size: 0.62rem; font-weight: 700;
+        letter-spacing: 0.18em; text-transform: uppercase;
+        color: var(--ore); display: flex; align-items: center; gap: 6px;
+    }
+    .section-label.danger { color: var(--danger); }
+    .card-body { padding: 1.25rem; }
+
+    /* META FIELDS */
+    .meta-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    @media(max-width:600px) { .meta-grid { grid-template-columns: 1fr 1fr; } }
+    .field-group { display: flex; flex-direction: column; gap: 4px; }
+    .field-group label { font-size: 0.58rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mist); }
+    .field-group input, .field-group textarea {
+        background: var(--steel); border: 1px solid rgba(200,169,110,0.15);
+        border-radius: var(--radius); padding: 8px 12px;
+        font-family: 'Barlow', sans-serif; font-size: 0.85rem;
+        color: var(--white); outline: none; transition: border-color 0.15s; width: 100%;
+    }
+    .field-group input:focus, .field-group textarea:focus { border-color: var(--ore); }
+    .field-group input[readonly] { color: var(--mist); cursor: not-allowed; }
+    .field-group textarea { resize: vertical; min-height: 80px; line-height: 1.6; }
+    .field-group input.km-field { border-color: rgba(217,79,79,0.4); }
+    .field-group input.km-field:focus { border-color: var(--danger); }
+
+    /* CHECKLIST TABLE */
+    .checklist-table { width: 100%; border-collapse: collapse; }
+    .checklist-table thead th {
+        padding: 9px 14px; font-size: 0.58rem; font-weight: 700;
+        letter-spacing: 0.14em; text-transform: uppercase; color: var(--mist);
+        background: rgba(200,169,110,0.04);
+        border-bottom: 1px solid rgba(200,169,110,0.08);
+    }
+    .checklist-table thead th.center { text-align: center; }
+    .checklist-table tbody td {
+        padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.04);
+        color: var(--cloud); vertical-align: middle;
+    }
+    .checklist-table tbody tr:last-child td { border-bottom: none; }
+    .checklist-table tbody tr:hover td { background: rgba(200,169,110,0.03); }
+    .item-num { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; color: var(--ore); margin-right: 6px; }
+    .td-radio { text-align: center; }
+
+    /* CUSTOM RADIO */
+    .radio-ok, .radio-nc { display: none; }
+    .radio-ok + label, .radio-nc + label {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 32px; height: 32px; border-radius: 50%;
+        border: 2px solid rgba(255,255,255,0.1); cursor: pointer;
+        font-size: 0.9rem; transition: all 0.15s;
+    }
+    .radio-ok + label { color: rgba(61,171,106,0.4); }
+    .radio-ok + label:hover { border-color: var(--success); color: var(--success); }
+    .radio-ok:checked + label { background: rgba(61,171,106,0.15); border-color: var(--success); color: #6FD4A0; }
+    .radio-nc + label { color: rgba(217,79,79,0.4); }
+    .radio-nc + label:hover { border-color: var(--danger); color: var(--danger); }
+    .radio-nc:checked + label { background: rgba(217,79,79,0.15); border-color: var(--danger); color: #F4A0A0; }
+
+    /* Mobile checklist */
+    @media(max-width:640px) {
+        .checklist-table thead { display: none; }
+        .checklist-table tbody tr {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 8px 14px; flex-wrap: nowrap;
         }
-        .form-check-input { width: 1.5em; height: 1.5em; cursor: pointer; }
-        .is-valid-upload { border: 2px solid #198754 !important; background-color: #f8fff9; }
-        .img-referencia { max-height: 80px; cursor: zoom-in; transition: transform 0.2s; }
-        .img-referencia:hover { transform: scale(1.05); }
+        .checklist-table tbody td { padding: 0; border: none; }
+        .checklist-table tbody td.td-item { flex: 1; }
+        .checklist-table tbody td.td-radio { flex-shrink: 0; }
+        .radios-wrap { display: flex; gap: 6px; }
+    }
+
+    /* FOTOS */
+    .foto-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr)); gap: 12px; }
+    .foto-slot { display: flex; flex-direction: column; gap: 6px; }
+    .foto-slot label { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mist); }
+    .foto-referencia {
+        background: var(--ink); border: 1px solid rgba(200,169,110,0.15);
+        border-radius: var(--radius); overflow: hidden; margin-bottom: 4px;
+    }
+    .foto-referencia img { width: 100%; height: 80px; object-fit: cover; cursor: zoom-in; transition: opacity 0.15s; }
+    .foto-referencia img:hover { opacity: 0.85; }
+    .foto-referencia .ref-label { font-size: 0.55rem; padding: 2px 6px; background: var(--ink); color: var(--mist); text-transform: uppercase; letter-spacing: 0.1em; }
+
+    .foto-upload-area {
+        background: var(--steel); border: 1px dashed rgba(200,169,110,0.2);
+        border-radius: var(--radius); padding: 8px;
+        transition: border-color 0.15s;
+    }
+    .foto-upload-area input[type=file] {
+        width: 100%; font-size: 0.75rem; color: var(--mist);
+        background: transparent; border: none; outline: none; cursor: pointer;
+    }
+    .foto-upload-area input[type=file]::file-selector-button {
+        background: var(--steel); border: 1px solid rgba(200,169,110,0.2);
+        border-radius: 4px; color: var(--ore); padding: 4px 10px;
+        font-size: 0.72rem; cursor: pointer; font-family: 'Barlow', sans-serif; font-weight: 600;
+        margin-right: 8px;
+    }
+    .foto-upload-area.uploaded { border-color: rgba(61,171,106,0.4); }
+    .foto-preview { display: none; width: 100%; height: 100px; object-fit: cover; border-radius: 4px; margin-top: 4px; border: 1px solid rgba(61,171,106,0.2); }
+    .upload-spinner { display: none; text-align: center; padding: 6px; font-size: 0.7rem; color: var(--mist); }
+
+    /* BUTTONS */
+    .submit-bar {
+        display: flex; gap: 10px; margin-top: 1.5rem;
+        padding: 1.25rem; background: var(--slate);
+        border: 1px solid rgba(200,169,110,0.1);
+        border-radius: var(--radius-lg);
+    }
+    .btn-submit {
+        flex: 1; padding: 13px; border-radius: var(--radius);
+        font-family: 'Barlow Condensed', sans-serif; font-size: 1rem; font-weight: 700;
+        letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; border: none;
+        display: flex; align-items: center; justify-content: center; gap: 8px;
+        transition: all 0.15s;
+    }
+    .btn-submit-ok  { background: var(--success); color: var(--ink); }
+    .btn-submit-ok:hover  { background: #2e8a55; }
+    .btn-submit-low { background: var(--danger); color: var(--white); }
+    .btn-submit-low:hover { background: #b03030; }
+    .btn-cancel {
+        padding: 13px 20px; border-radius: var(--radius);
+        background: transparent; border: 1px solid rgba(200,169,110,0.2); color: var(--mist);
+        font-family: 'Barlow', sans-serif; font-size: 0.82rem; font-weight: 600;
+        letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; transition: all 0.15s;
+    }
+    .btn-cancel:hover { border-color: var(--ore); color: var(--ore); }
+
+    @keyframes fadeUp { from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);} }
+    .card { animation: fadeUp 0.35s ease both; }
+    .checklist-header { animation: fadeUp 0.3s ease both; }
+
+    @media print {
+        .no-print { display: none; }
+        body { background: white; color: #000; padding: 0; }
+        body::before { display: none; }
+        .card { background: white; border: 1px solid #ddd; }
+    }
     </style>
 </head>
-<body class="py-3 py-md-5">
+<body>
+<div class="wrap">
 
-<div class="container">
-    <div class="card shadow-sm border-0 rounded-4 overflow-hidden">
-        <div class="card-header <?= $cor_header ?> p-3 text-center text-white">
-            <h6 class="mb-1 opacity-75 text-uppercase">Sistema de Gestão de Frota</h6>
-            <h5 class="mb-0 fw-bold">CHECKLIST DE <?= $titulo_acao ?> - <?= $veiculo['prefixo'] ?></h5>
+    <!-- HEADER -->
+    <div class="checklist-header no-print">
+        <div class="checklist-tipo">Sistema de Gestão de Frota · Checklist</div>
+        <div class="checklist-title"><?= htmlspecialchars($titulo_acao) ?> — <span><?= htmlspecialchars($veiculo['prefixo']) ?></span></div>
+    </div>
+
+    <form action="salvar_checklist.php" id="full-checklist" method="POST" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" name="veiculo_id" value="<?= htmlspecialchars($veiculo['id'], ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" name="tipo_operacao" value="<?= htmlspecialchars($tipo_checklist, ENT_QUOTES, 'UTF-8') ?>">
+
+        <!-- META -->
+        <div class="card">
+            <div class="card-header-bar">
+                <span class="section-label"><i class="bi bi-info-circle"></i> Dados do Registro</span>
+            </div>
+            <div class="card-body">
+                <div class="meta-grid">
+                    <div class="field-group" style="grid-column:span 1;">
+                        <label>Inspetor</label>
+                        <input type="text" value="<?= htmlspecialchars($nome_exibicao) ?>" readonly>
+                    </div>
+                    <div class="field-group">
+                        <label>Placa</label>
+                        <input type="text" value="<?= htmlspecialchars($veiculo['placa']) ?>" readonly>
+                    </div>
+                    <div class="field-group">
+                        <label style="color:rgba(217,79,79,0.8);">KM <?= $is_baixa ? 'de Devolução' : 'Atual' ?> *</label>
+                        <input type="number" name="km_registro" class="km-field" value="<?= $veiculo['km_atual'] ?>" required>
+                    </div>
+                </div>
+            </div>
         </div>
 
-        <div class="card-body p-3 p-md-4">
-            <form action="salvar_checklist.php" id="full-checklist" method="POST" enctype="multipart/form-data">
-<input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-                        <input type="hidden" name="veiculo_id" value="<?= htmlspecialchars($veiculo['id'], ENT_QUOTES, 'UTF-8') ?>">
-                        <input type="hidden" name="tipo_operacao" value="<?= htmlspecialchars($tipo_checklist, ENT_QUOTES, 'UTF-8') ?>">
-                
-                <div class="row g-3 mb-4 bg-light p-3 rounded-3 border">
-                    <div class="col-md-6">
-                        <label class="small fw-bold text-muted">INSPETOR ATUAL:</label>
-                        <input type="text" class="form-control bg-white" value="<?= $nome_exibicao ?>" readonly>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <label class="small fw-bold text-muted">PLACA:</label>
-                        <input type="text" class="form-control bg-white" value="<?= $veiculo['placa'] ?>" readonly>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <label class="small fw-bold text-danger">KM <?= ($tipo_checklist == 'baixa' ? 'DE DEVOLUÇÃO' : 'ATUAL') ?>:</label>
-                        <input type="number" name="km_registro" class="form-control border-danger fw-bold" value="<?= $veiculo['km_atual'] ?>" required>
-                    </div>
-                </div>
-
-                <div class="table-responsive">
-                    <table class="table align-middle">
-                        <thead class="table-dark">
-                            <tr class="small text-uppercase">
-                                <th>Item de Inspeção</th>
-                                <th class="text-center">C (OK)</th>
-                                <th class="text-center">NC (RUIM)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php
-                            $itens = [
-                                1 => "Bandeirola e Giroled", 2 => "Freios (Serviço e Estacionamento)", 
-                                3 => "Limpador e Palhetas", 4 => "Luzes (Faróis, Setas, Ré)",
-                                5 => "Pneus e Estepe", 6 => "Óleo e Arrefecimento",
-                                7 => "Retrovisores e Vidros", 8 => "Cintos de Segurança",
-                                9 => "Extintor e Kit Socorro", 10 => "Limpeza Geral",
-                                11 => "Documentação", 12 => "Nível de Combustível",
-                                13 => "Ar Condicionado", 14 => "Macaco e Triângulo",
-                                15 => "Avarias na Lataria", 16 => "Alarme de Ré"
-                            ];
-                            foreach($itens as $num => $texto): 
-                                // Define se marca Sim ou Não baseado no checklist de saída
-                                $valor_padrao = $respostas_anteriores[$num] ?? 'Sim';
-                            ?>
-                            <tr>
-                                <td data-label="Item"><span class="fw-bold me-1"><?= $num ?>.</span> <?= $texto ?></td>
-                                <td class="text-center" data-label="Conforme">
-                                    <input type="radio" name="item_<?= $num ?>" value="Sim" class="form-check-input" <?= ($valor_padrao == 'Sim') ? 'checked' : '' ?>>
-                                </td>
-                                <td class="text-center" data-label="Não Conforme">
-                                    <input type="radio" name="item_<?= $num ?>" value="Não" class="form-check-input" <?= ($valor_padrao == 'Não') ? 'checked' : '' ?>>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="card bg-white mt-4 border-0 shadow-sm">
-                    <div class="card-body">
-                        <h6 class="fw-bold text-muted mb-3 text-uppercase small">
-                            <i class="bi bi-camera me-2"></i>Fotos do Registro
-                        </h6>
-
-                        <div class="row g-3">
-                            <?php 
-                            $fotos_labels = ['frontal' => 'Frente', 'motorista' => 'Lado Motorista', 'traseira' => 'Trás', 'passageiro' => 'Lado Passageiro', 'odometro' => 'Odômetro'];
-                            foreach($fotos_labels as $key => $label): 
-                                $path_saida = $dados_saida['foto_' . $key] ?? null;
-                            ?>
-                                <div class="col-12 col-md-4 mb-2">
-                                    <label class="small fw-bold d-block mb-1"><?= $label ?></label>
-                                    
-                                    <?php if ($tipo_checklist == 'baixa' && $path_saida): ?>
-                                        <div class="p-2 border rounded bg-light mb-2">
-                                            <span class="badge bg-dark mb-1" style="font-size: 0.6rem;">FOTO NA SAÍDA:</span>
-                                            <img src="<?= $path_saida ?>" class="img-fluid rounded img-referencia d-block" onclick="window.open(this.src)">
-                                        </div>
-                                    <?php endif; ?>
-
-                                    <div class="input-group input-group-sm">
-                                        <input type="file" name="foto_<?= $key ?>" class="form-control" accept="image/*" capture="environment">
-                                    </div>
-                                    <img id="preview_<?= $key ?>" class="img-fluid mt-2 rounded border d-none shadow-sm" style="max-height:150px;">
-                                </div>
-                            <?php endforeach; ?>
+        <!-- CHECKLIST -->
+        <div class="card">
+            <div class="card-header-bar">
+                <span class="section-label <?= $is_baixa ? 'danger' : '' ?>">
+                    <i class="bi bi-clipboard-check"></i> Itens de Inspeção
+                </span>
+                <span style="font-size:0.65rem;color:var(--mist);">
+                    <span style="color:#6FD4A0;font-weight:700;">C</span> = Conforme &nbsp;·&nbsp;
+                    <span style="color:#F4A0A0;font-weight:700;">NC</span> = Não Conforme
+                </span>
+            </div>
+            <table class="checklist-table">
+                <thead>
+                    <tr>
+                        <th>Item de Inspeção</th>
+                        <th class="center">C (OK)</th>
+                        <th class="center">NC (Ruim)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php
+                $itens = [
+                    1=>"Bandeirola e Giroled", 2=>"Freios (Serviço e Estacionamento)",
+                    3=>"Limpador e Palhetas", 4=>"Luzes (Faróis, Setas, Ré)",
+                    5=>"Pneus e Estepe", 6=>"Óleo e Arrefecimento",
+                    7=>"Retrovisores e Vidros", 8=>"Cintos de Segurança",
+                    9=>"Extintor e Kit Socorro", 10=>"Limpeza Geral",
+                    11=>"Documentação", 12=>"Nível de Combustível",
+                    13=>"Ar Condicionado", 14=>"Macaco e Triângulo",
+                    15=>"Avarias na Lataria", 16=>"Alarme de Ré"
+                ];
+                foreach($itens as $num => $texto):
+                    $vp = $respostas_anteriores[$num] ?? 'Sim';
+                ?>
+                <tr>
+                    <td class="td-item">
+                        <span class="item-num"><?= $num ?>.</span><?= htmlspecialchars($texto) ?>
+                    </td>
+                    <td class="td-radio">
+                        <div class="radios-wrap">
+                            <input type="radio" class="radio-ok" name="item_<?= $num ?>" id="ok_<?= $num ?>" value="Sim" <?= $vp=='Sim'?'checked':'' ?>>
+                            <label for="ok_<?= $num ?>"><i class="bi bi-check-lg"></i></label>
                         </div>
-                    </div>
-                </div>
-
-                <div class="mt-4">
-                    <label class="fw-bold small text-muted">OBSERVAÇÕES GERAIS:</label>
-                    <textarea name="observacoes" class="form-control" rows="3" placeholder="Relate aqui qualquer detalhe ou avaria encontrada..."><?= ($tipo_checklist == 'baixa' && isset($dados_saida['observacoes'])) ? "Obs. Saída: " . $dados_saida['observacoes'] : "" ?></textarea>
-                </div>
-
-                <div class="mt-4 row g-2">
-                    <div class="col-md-8">
-                        <button type="submit" name="finalizar_checklist" class="btn btn-success btn-lg w-100 fw-bold shadow">
-                            <i class="bi bi-check2-circle me-1"></i> FINALIZAR <?= $titulo_acao ?>
-                        </button>
-                    </div>
-                    <div class="col-md-4">
-                        <button type="button" onclick="cancelarChecklist()" class="btn btn-outline-secondary btn-lg w-100">
-                            CANCELAR
-                        </button>
-                    </div>
-                </div>
-            </form>
+                    </td>
+                    <td class="td-radio">
+                        <div class="radios-wrap">
+                            <input type="radio" class="radio-nc" name="item_<?= $num ?>" id="nc_<?= $num ?>" value="Não" <?= $vp=='Não'?'checked':'' ?>>
+                            <label for="nc_<?= $num ?>"><i class="bi bi-x-lg"></i></label>
+                        </div>
+                    </td>
+                </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
+
+        <!-- FOTOS -->
+        <div class="card">
+            <div class="card-header-bar">
+                <span class="section-label"><i class="bi bi-camera"></i> Fotos do Registro</span>
+            </div>
+            <div class="card-body">
+                <div class="foto-grid">
+                <?php
+                $fotos_labels = ['frontal'=>'Frente','motorista'=>'Lado Motorista','traseira'=>'Trás','passageiro'=>'Lado Passageiro','odometro'=>'Odômetro'];
+                foreach($fotos_labels as $key => $label):
+                    $path_saida = $dados_saida['foto_'.$key] ?? null;
+                ?>
+                <div class="foto-slot">
+                    <label><?= $label ?></label>
+                    <?php if($tipo_checklist == 'baixa' && $path_saida): ?>
+                    <div class="foto-referencia">
+                        <div class="ref-label">Foto na saída</div>
+                        <img src="<?= htmlspecialchars($path_saida) ?>" alt="Saída" onclick="window.open(this.src)">
+                    </div>
+                    <?php endif; ?>
+                    <div class="foto-upload-area" id="area_<?= $key ?>">
+                        <input type="file" name="foto_<?= $key ?>" accept="image/*" capture="environment" onchange="handleFoto(this, '<?= $key ?>')">
+                        <div class="upload-spinner" id="spin_<?= $key ?>"><i class="bi bi-arrow-repeat"></i> Enviando...</div>
+                        <img class="foto-preview" id="preview_<?= $key ?>" alt="">
+                    </div>
+                </div>
+                <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
+
+        <!-- OBSERVAÇÕES -->
+        <div class="card">
+            <div class="card-header-bar"><span class="section-label"><i class="bi bi-chat-text"></i> Observações Gerais</span></div>
+            <div class="card-body">
+                <div class="field-group">
+                    <label>Relate avarias, ajustes ou qualquer anormalidade</label>
+                    <textarea name="observacoes" rows="4" placeholder="Descreva aqui..."><?= ($is_baixa && isset($dados_saida['observacoes'])) ? "Obs. Saída: ".$dados_saida['observacoes'] : "" ?></textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- SUBMIT -->
+        <div class="submit-bar no-print">
+            <button type="submit" name="finalizar_checklist" class="btn-submit <?= $is_baixa ? 'btn-submit-low' : 'btn-submit-ok' ?>">
+                <i class="bi bi-check2-circle"></i> Finalizar <?= htmlspecialchars($titulo_acao) ?>
+            </button>
+            <button type="button" class="btn-cancel" onclick="cancelarChecklist()">Cancelar</button>
+        </div>
+    </form>
+
+    <div style="text-align:center;padding:1.5rem 0 0.5rem;font-size:0.65rem;color:rgba(136,153,170,0.3);letter-spacing:0.1em;" class="no-print">
+        &copy; 2026 SIGM v2.0 · Plus Mineral S.A.
     </div>
 </div>
 
 <script>
 function cancelarChecklist() {
-    if(confirm("Deseja realmente cancelar? Dados e fotos serão perdidos.")) {
-        window.location.href = "frota.php";
-    }
+    if(confirm("Deseja realmente cancelar? Dados e fotos serão perdidos.")) window.location.href = "frota.php";
 }
 
 async function compressImage(file) {
     return new Promise((resolve, reject) => {
         let img = new Image();
         const url = URL.createObjectURL(file);
-        
         img.onload = () => {
-            const MAX_SIZE = 1200;
-            let w = img.width;
-            let h = img.height;
-
-            if (w > MAX_SIZE || h > MAX_SIZE) {
-                if (w > h) { h *= MAX_SIZE / w; w = MAX_SIZE; }
-                else { w *= MAX_SIZE / h; h = MAX_SIZE; }
-            }
-
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d', { alpha: false });
-            ctx.drawImage(img, 0, 0, w, h);
-
-            canvas.toBlob((blob) => {
-                URL.revokeObjectURL(url);
-                const compressedFile = new File([blob], file.name, { type: 'image/jpeg' });
-                resolve(compressedFile);
-            }, 'image/jpeg', 0.7); 
+            const MAX = 1200; let w = img.width, h = img.height;
+            if(w > MAX || h > MAX) { if(w > h) { h *= MAX/w; w = MAX; } else { w *= MAX/h; h = MAX; } }
+            const c = document.createElement('canvas'); c.width = w; c.height = h;
+            c.getContext('2d',{alpha:false}).drawImage(img,0,0,w,h);
+            c.toBlob(blob => { URL.revokeObjectURL(url); resolve(new File([blob], file.name, {type:'image/jpeg'})); }, 'image/jpeg', 0.7);
         };
         img.onerror = () => { URL.revokeObjectURL(url); reject(); };
         img.src = url;
     });
 }
 
-document.querySelectorAll('input[type="file"]').forEach(input => {
-    input.addEventListener('change', function() {
-        if (!this.files || !this.files[0]) return;
-        
-        const file = this.files[0];
-        const parent = this.parentNode;
-        const inputRef = this;
-        
-        // Feedback visual de processamento
-        inputRef.classList.remove("is-valid-upload");
-        inputRef.disabled = true;
-
-        setTimeout(async () => {
-            try {
-                const compressedFile = await compressImage(file);
-                
-                const previewId = "preview_" + inputRef.name.replace("foto_", "");
-                const preview = document.getElementById(previewId);
-                const previewUrl = URL.createObjectURL(compressedFile);
-                preview.src = previewUrl;
-                preview.classList.remove("d-none");
-
-                const formData = new FormData();
-                formData.append("foto", compressedFile);
-                formData.append("campo", inputRef.name);
-
-                const xhr = new XMLHttpRequest();
-                xhr.open("POST", "upload_foto.php");
-
-                xhr.onload = () => {
-                    inputRef.disabled = false;
-                    try {
-                        const res = JSON.parse(xhr.responseText);
-                        if (res.success) {
-                            const hiddenName = inputRef.name + "_path";
-                            let hidden = document.querySelector(`input[name="${hiddenName}"]`);
-                            if(!hidden) {
-                                hidden = document.createElement("input");
-                                hidden.type = "hidden";
-                                hidden.name = hiddenName;
-                                document.getElementById('full-checklist').appendChild(hidden);
-                            }
-                            hidden.value = res.path;
-                            inputRef.classList.add("is-valid-upload");
-                        } else {
-                            alert("Erro no upload: " + res.message);
-                        }
-                    } catch(e) { console.error("Erro no retorno do servidor"); }
-                };
-                
-                xhr.send(formData);
-
-            } catch (err) {
-                inputRef.disabled = false;
-                alert("Erro ao processar imagem.");
-            }
-        }, 300);
-    });
-});
+async function handleFoto(input, key) {
+    if(!input.files || !input.files[0]) return;
+    const area = document.getElementById('area_' + key);
+    const spin = document.getElementById('spin_' + key);
+    const preview = document.getElementById('preview_' + key);
+    area.classList.remove('uploaded');
+    input.disabled = true; spin.style.display = 'block';
+    setTimeout(async () => {
+        try {
+            const compressed = await compressImage(input.files[0]);
+            preview.src = URL.createObjectURL(compressed);
+            preview.style.display = 'block';
+            const fd = new FormData();
+            fd.append('foto', compressed); fd.append('campo', input.name);
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', 'upload_foto.php');
+            xhr.onload = () => {
+                input.disabled = false; spin.style.display = 'none';
+                try {
+                    const res = JSON.parse(xhr.responseText);
+                    if(res.success) {
+                        let hidden = document.querySelector(`input[name="${input.name}_path"]`);
+                        if(!hidden) { hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = input.name + '_path'; document.getElementById('full-checklist').appendChild(hidden); }
+                        hidden.value = res.path;
+                        area.classList.add('uploaded');
+                    } else { alert('Erro no upload: ' + res.message); }
+                } catch(e) { console.error('Erro no retorno do servidor'); }
+            };
+            xhr.send(fd);
+        } catch(err) { input.disabled = false; spin.style.display = 'none'; alert('Erro ao processar imagem.'); }
+    }, 300);
+}
 </script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

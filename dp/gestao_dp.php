@@ -120,7 +120,7 @@ $usuarios = $conn->query($sql_listagem);
             <button class="btn btn-plus rounded-pill px-4 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCadastro">
                 <i class="bi bi-person-plus-fill me-2"></i> Novo Colaborador
             </button>
-            <a href="rh_analise_ia.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
+            <a href="../dp/rh_analise_ia.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
                 <i class="bi bi-robot me-2"></i> Triagem com IA
             </a>
             <a href="rh_ranking.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
@@ -178,9 +178,9 @@ $usuarios = $conn->query($sql_listagem);
                             <?php endif; ?>
                         </td>
                         <td style="font-size: 0.85rem;">
-                            <i class="bi bi-calendar-event me-1 text-muted"></i>
-                            <?= $u['data_contratacao'] ? date('d/m/Y', strtotime($u['data_contratacao'])) : '---' ?>
-                        </td>
+    <i class="bi bi-calendar-event me-1 text-muted"></i>
+    <?= (!empty($u['data_contratacao'])) ? date('d/m/Y', strtotime($u['data_contratacao'])) : '---' ?>
+</td>
                         <td>
                             <?php if($u['data_contratacao']): ?>
                                 <div class="d-flex align-items-center justify-content-between">
@@ -193,7 +193,11 @@ $usuarios = $conn->query($sql_listagem);
                                             <small class="d-block <?= $u['dias_restantes'] < 0 ? 'text-danger' : 'text-warning' ?> fw-bold">
                                                 <?= $u['dias_restantes'] < 0 ? 'Vencido' : 'Faltam '.$u['dias_restantes'].'d' ?>
                                             </small>
-                                            <span class="text-muted" style="font-size: 0.65rem;">Até: <?= date('d/m/Y', strtotime($u['fim_experiencia'])) ?></span>
+                                            <?php if(!empty($u['fim_experiencia'])): ?>
+    <span class="text-muted" style="font-size: 0.65rem;">
+        Até: <?= date('d/m/Y', strtotime($u['fim_experiencia'] ?? '')) ?>
+    </span>
+<?php endif; ?>
                                         <?php endif; ?>
                                     </div>
                                     <?php if($u['experiencia_tratada'] == 0 && $acesso_dp): ?>
@@ -257,6 +261,7 @@ $usuarios = $conn->query($sql_listagem);
 		<option value="Apoio Administrativo/ GES  01">Apoio Administrativo/ GES  01</option>
         <option value="Apoio Administrativo/ GES - 02">Apoio Administrativo/ GES - 02 </option>
         <option value="Operação/ GES - 05">Operação/ GES - 05 </option>
+        <option value="Manutenção / GES 09">Manutenção / GES 09</option>
         <option value="Manutenção / GES 10">Manutenção / GES 10</option>
         <option value="Apoio Operacional / GES - 04">Apoio Operacional / GES - 04 </option>
     </select>
@@ -381,6 +386,7 @@ $usuarios = $conn->query($sql_listagem);
 		<option value="Apoio Administrativo/ GES  01">Apoio Administrativo/ GES  01</option>
         <option value="Apoio Administrativo/ GES - 02">Apoio Administrativo/ GES - 02 </option>
         <option value="Operação/ GES - 05">Operação/ GES - 05 </option>
+        <option value="Manutenção / GES 09">Manutenção / GES 09</option>
         <option value="Manutenção / GES 10">Manutenção / GES 10</option>
         <option value="Apoio Operacional / GES - 04">Apoio Operacional / GES - 04 </option>
     </select>

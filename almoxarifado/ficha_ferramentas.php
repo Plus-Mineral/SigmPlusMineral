@@ -41,7 +41,8 @@ if ($matricula) {
 }
 
 $dominio = "www.sigmplusmineral.com.br"; 
-$url_validacao = "http://" . $dominio . "/seguranca/validar_ferramenta.php?matricula=" . urlencode($matricula);
+
+$url_validacao = "http://" . $dominio . "/seguranca/validar_ferramenta.php?matricula=" . urlencode($matricula ?? '');
 $qr_code_url = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" . urlencode($url_validacao);
 ?>
 
@@ -50,6 +51,7 @@ $qr_code_url = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" 
 <head>
     <meta charset="UTF-8">
     <title>Retirada de Ferramentas | Plus Mineral</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <style>
@@ -161,7 +163,7 @@ $qr_code_url = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" 
                 <td class="fw-bold"><?= $item['quantidade'] ?></td>
                 <td><?= date('d/m/Y', strtotime($item['data_movimento'])) ?></td>
                 <td class="fw-bold text-success">
-                <?= (!empty($item['data_devolucao']) && $row['data_devolucao'] != '0000-00-00') ? date('d/m/Y', strtotime($item['data_devolucao'])) : '---' ?>
+                <?= (!empty($item['data_devolucao']) && $item['data_devolucao'] != '0000-00-00') ? date('d/m/Y', strtotime($item['data_devolucao'] ?? '')) : '---' ?>
             </td>
                 <td class="small text-muted" style="font-size: 9px;"><?= htmlspecialchars($item['observacao'] ?: '') ?></td>
                 <td style="background-color: #fafafa; padding: 0 !important;">
@@ -232,6 +234,20 @@ $qr_code_url = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" 
 </div>
 </div>
 <?php endif; ?>
+<script>
+    // Função para alterar o título dinamicamente antes da impressão
+    window.onbeforeprint = function() {
+        <?php if ($funcionario): ?>
+            // Define o nome do arquivo para o PDF
+            document.title = "FICHA FERRAMENTARIA - <?= addslashes(mb_strtoupper($funcionario['nome_completo'])) ?>";
+        <?php endif; ?>
+    };
+
+    // Opcional: Voltar o título original após imprimir/gerar PDF
+    window.onafterprint = function() {
+        document.title = "Ficha de Ferramentas | Plus Mineral";
+    };
+</script>
 
 </body>
 </html>
