@@ -16,8 +16,10 @@ $itens_baixos = $conn->query($sql_baixo)->fetch_assoc()['baixo'] ?? 0;
 
 // 3. Movimentações do Dia (Entregas realizadas hoje)
 $hoje = date('Y-m-d');
-$res_hoje = $conn->query("SELECT COUNT(*) as saidas FROM almoxarifado_movimentacao WHERE tipo = 'Saida' AND DATE(data_movimento) = '$hoje'");
-$saidas_hoje = $res_hoje->fetch_assoc()['saidas'] ?? 0;
+$stmt_hoje = $conn->prepare("SELECT COUNT(*) as saidas FROM almoxarifado_movimentacao WHERE tipo = 'Saida' AND DATE(data_movimento) = ?");
+$stmt_hoje->bind_param("s", $hoje);
+$stmt_hoje->execute();
+$saidas_hoje = $stmt_hoje->get_result()->fetch_assoc()['saidas'] ?? 0;
 
 // SQL REFATORADO: Trazendo cada variação individual com seu respectivo setor
 $sql = "SELECT 

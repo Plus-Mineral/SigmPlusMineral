@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
 
         $conn->commit();
-        // RETORNO PARA O FETCH DO JAVASCRIPT
+        registrarLog($conn, 'ALTERAR_STATUS_OS', 'manutencao_ordens_servico', "OS #{$os_id} alterada para status: {$novo_status}");
         echo json_encode(['status' => 'success']);
         exit;
 

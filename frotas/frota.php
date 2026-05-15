@@ -1,13 +1,19 @@
 <?php
-require_once('../auth.php');
+require_once(__DIR__ . '/../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
 $cargo_user = $_SESSION['funcao'] ?? 'Não Definido';
 
+// CSRF validation for all POST operations
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $msg = "Requisição inválida. Atualize a página e tente novamente."; $msg_type = "danger";
+    } else {
+
 // 1. Atualização rápida
 if (isset($_POST['update_frota'])) {
     $id = (int)$_POST['id'];
-    $responsavel = $conn->real_escape_string($_POST['responsavel']);
+    $responsavel = sanitizeInput($_POST['responsavel']);
     $km = (int)$_POST['km'];
     $status = ($responsavel == 'Pátio' || empty($responsavel)) ? 'Disponível' : 'Em Uso';
     $stmt = $conn->prepare("UPDATE frota_alugada SET responsavel_atual = ?, km_atual = ?, status_veiculo = ? WHERE id = ?");
@@ -22,13 +28,13 @@ if (isset($_POST['update_frota'])) {
 // 1.1 Edição completa
 if (isset($_POST['edit_veiculo_completo'])) {
     $id = (int)$_POST['id'];
-    $prefixo = $conn->real_escape_string($_POST['prefixo']);
-    $placa = strtoupper($conn->real_escape_string($_POST['placa']));
-    $modelo = $conn->real_escape_string($_POST['modelo']);
-    $locadora = $conn->real_escape_string($_POST['locadora']);
-    $vencimento = $_POST['vencimento_contrato'];
-    $data_itaminas = !empty($_POST['data_vistoria_itaminas']) ? $_POST['data_vistoria_itaminas'] : null;
-    $venc_itaminas = !empty($_POST['venc_vistoria_itaminas']) ? $_POST['venc_vistoria_itaminas'] : null;
+    $prefixo = sanitizeInput($_POST['prefixo']);
+    $placa = strtoupper(sanitizeInput($_POST['placa']));
+    $modelo = sanitizeInput($_POST['modelo']);
+    $locadora = sanitizeInput($_POST['locadora']);
+    $vencimento = sanitizeInput($_POST['vencimento_contrato']);
+    $data_itaminas = !empty($_POST['data_vistoria_itaminas']) ? sanitizeInput($_POST['data_vistoria_itaminas']) : null;
+    $venc_itaminas = !empty($_POST['venc_vistoria_itaminas']) ? sanitizeInput($_POST['venc_vistoria_itaminas']) : null;
     $sql_update = "UPDATE frota_alugada SET prefixo=?,placa=?,modelo=?,locadora=?,vencimento_contrato=?,data_vistoria_itaminas=?,vencimento_vistoria_itaminas=? WHERE id=?";
     $stmt_edit = $conn->prepare($sql_update);
     $stmt_edit->bind_param("sssssssi", $prefixo, $placa, $modelo, $locadora, $vencimento, $data_itaminas, $venc_itaminas, $id);
@@ -53,9 +59,8 @@ if (isset($_POST['delete_veiculo'])) {
 if (isset($_POST['devolver_veiculo'])) {
     $id = (int)$_POST['id'];
     $km_final = (int)$_POST['km_final'];
-    $prefixo = $conn->real_escape_string($_POST['prefixo_hidden']);
+    $prefixo = sanitizeInput($_POST['prefixo_hidden']);
 
-    // Status 'Devolvido' agora bloqueia ações futuras
     $stmt = $conn->prepare("UPDATE frota_alugada SET status_veiculo = 'Devolvido', km_atual = ?, responsavel_atual = 'LOCADORA' WHERE id = ?");
     $stmt->bind_param("ii", $km_final, $id);
     
@@ -67,6 +72,9 @@ if (isset($_POST['devolver_veiculo'])) {
         $msg_type = "success";
     }
 }
+
+    } // fecha else do CSRF
+} // fecha if POST
 
 
 // 2. Dados
@@ -325,6 +333,9 @@ $veiculos = $conn->query($sql_veiculos);
                     $disponivel = $v['status_veiculo'] == 'Disponível';
                     $devolvido = $v['status_veiculo'] == 'Devolvido';
                     $exibir_nome = $v['responsavel_atual'];
+    if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])) {
+        $exibir_nome = $v['ultimo_responsavel_checklist'];
+    }
                     $hoje = strtotime('today');
     $venc_contrato = strtotime($v['vencimento_contrato']);
     $dias_c = ($venc_contrato - $hoje) / 86400;
@@ -332,6 +343,7 @@ $veiculos = $conn->query($sql_veiculos);
                 ?>
                 <tr>
                     <form method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                     <input type="hidden" name="id" value="<?= $v['id'] ?>">
 
                     <td style="padding-left:20px;">
@@ -380,6 +392,9 @@ $veiculos = $conn->query($sql_veiculos);
                                 <?php endforeach; ?>
                             <?php endif; ?>
                         </select>
+                        <?php if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])): ?>
+                        <small style="font-size:0.6rem;color:var(--mist);display:block;margin-top:2px;"><i class="bi bi-info-circle"></i> Via último checklist</small>
+                        <?php endif; ?>
                     </td>
 
                     <td style="text-align:center;">
@@ -427,6 +442,9 @@ $veiculos = $conn->query($sql_veiculos);
                     $disponivel = $v['status_veiculo'] == 'Disponível';
                     $devolvido = $v['status_veiculo'] == 'Devolvido';
                     $exibir_nome = $v['responsavel_atual'];
+    if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])) {
+        $exibir_nome = $v['ultimo_responsavel_checklist'];
+    }
                     $hoje = strtotime('today');
     $venc_contrato = strtotime($v['vencimento_contrato']);
     $dias_c = ($venc_contrato - $hoje) / 86400;
@@ -445,6 +463,7 @@ $veiculos = $conn->query($sql_veiculos);
         </div>
 
         <form method="POST">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="id" value="<?= $v['id'] ?>">
 
             <div style="margin-bottom:10px;">
@@ -467,6 +486,9 @@ $veiculos = $conn->query($sql_veiculos);
                                 <?php endforeach; ?>
                             <?php endif; ?>
                 </select>
+                <?php if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])): ?>
+                <small style="font-size:0.6rem;color:var(--mist);display:block;margin-top:2px;"><i class="bi bi-info-circle"></i> Via último checklist</small>
+                <?php endif; ?>
             </div>
 
             <div style="font-size:0.75rem;margin-bottom:6px;">
@@ -517,6 +539,7 @@ $veiculos = $conn->query($sql_veiculos);
         </div>
         <form method="POST">
             <div class="modal-body">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="id" id="dev_id">
                 <input type="hidden" name="prefixo_hidden" id="dev_prefixo_hidden">
                 

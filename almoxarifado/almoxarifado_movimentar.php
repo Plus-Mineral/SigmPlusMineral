@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $produto_id = intval($_POST['produto_id'] ?? 0);
     $estoque_id = intval($_POST['estoque_id'] ?? 0);
-    $tamanho    = sanitizeInput($_POST['tamanho'] ?? '');
+    $tamanho    = trim(sanitizeInput($_POST['tamanho'] ?? ''));
     $qtd        = intval($_POST['quantidade'] ?? 0);
     $tipo_raw   = sanitizeInput($_POST['tipo'] ?? '');
     $observacao = sanitizeInput($_POST['observacao'] ?? '');
@@ -138,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
                     $upd->bind_param("ii", $qtd, $estoque_id);
                 } else {
-                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE produto_id = ? AND TRIM(tamanho) = ? AND codigo_ca = ?");
+                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ?");
                     $upd->bind_param("iiss", $qtd, $produto_id, $tamanho_formatado, $codigo_ca);
                 }
                 $upd->execute();
@@ -154,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $upd_sub = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ? AND quantidade >= ?");
                     $upd_sub->bind_param("iii", $qtd, $estoque_id, $qtd);
                 } else {
-                    $upd_sub = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE produto_id = ? AND TRIM(tamanho) = ? AND codigo_ca = ? AND quantidade >= ?");
+                    $upd_sub = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ? AND quantidade >= ?");
                     $upd_sub->bind_param("iissi", $qtd, $produto_id, $tamanho_formatado, $codigo_ca, $qtd);
                 }
                 $upd_sub->execute();
@@ -178,7 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE id = ?");
                 $stmt_dev->bind_param("ssi", $data_final, $obs_final, $id_origem);
             } else {
-                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE usuario_matricula = ? AND produto_id = ? AND TRIM(tamanho) = ? AND tipo = 'Saida' AND (data_devolucao IS NULL OR data_devolucao <= '0001-01-01') ORDER BY data_movimento DESC LIMIT 1");
+                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE usuario_matricula = ? AND produto_id = ? AND tamanho = ? AND tipo = 'Saida' AND (data_devolucao IS NULL OR data_devolucao <= '0001-01-01') ORDER BY data_movimento DESC LIMIT 1");
                 $stmt_dev->bind_param("ssisss", $data_final, $obs_final, $matricula, $produto_id, $tamanho_formatado, $codigo_ca);
             }
             $stmt_dev->execute();

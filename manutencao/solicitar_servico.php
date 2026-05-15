@@ -24,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['registrar_ss'])) {
     $setor      = $_POST['setor']      ?? '';
     $equipamento = $_POST['equipamento'] ?? '';
     $descricao  = $_POST['descricao']  ?? '';
+    $observacoes = $_POST['observacoes'] ?? '';
     $prioridade = $_POST['prioridade'] ?? 'Média';
 
     /* --- Número de controle sequencial anual --- */
@@ -33,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['registrar_ss'])) {
     $numero_controle = "SS-{$ano}-{$sequencial}";
 
     /* --- Upload de arquivo --- */
-    $caminho_anexo = __DIR__ . '../manutencao/ssfotos/';
+    $caminho_anexo = null; // default: sem anexo
     if (!empty($_FILES['anexo']['name'])) {
         $ext_permitidas = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov'];
         $ext = strtolower(pathinfo($_FILES['anexo']['name'], PATHINFO_EXTENSION));
@@ -45,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['registrar_ss'])) {
             $msg_type = 'error';
             $msg_text = 'Arquivo muito grande. Limite: 20 MB.';
         } else {
-            $dir_upload = __DIR__ . '/../manutencao/ssfotos/';
+            $dir_upload = __DIR__ . '/../uploads/manutencao/';
             if (!is_dir($dir_upload)) mkdir($dir_upload, 0755, true);
             $nome_arquivo = $numero_controle . '_' . time() . '.' . $ext;
             $destino = $dir_upload . $nome_arquivo;
@@ -66,13 +67,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['registrar_ss'])) {
          */
         $sql_ins = "INSERT INTO manutencao_solicitacoes
                         (numero_controle, matricula_solicitante, setor,
-                         equipamento, descricao_defeito, anexo_path, prioridade, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'Pendente')";
+                         equipamento, descricao_defeito, observacoes, anexo_path, prioridade, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pendente')";
 
         $stmt_ins = $conn->prepare($sql_ins);
-        $stmt_ins->bind_param("sssssss",
+        $stmt_ins->bind_param("ssssssss",
             $numero_controle, $matricula, $setor,
-            $equipamento, $descricao, $caminho_anexo, $prioridade
+            $equipamento, $descricao, $observacoes, $caminho_anexo, $prioridade
         );
 
         if ($stmt_ins->execute()) {
@@ -373,6 +374,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['registrar_ss'])) {
     <?php endif; ?>
 
     <form method="POST" enctype="multipart/form-data" id="formSS">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <input type="hidden" name="registrar_ss" value="1">
 
         <!-- PAINEL 1: LOCALIZAÇÃO -->
@@ -435,7 +437,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['registrar_ss'])) {
             </div>
         </div>
 
-        <!-- PAINEL 3: ANEXO -->
+        <!-- PAINEL 3: OBSERVAÇÕES -->
+        <div class="panel">
+            <div class="panel-header">
+                <i class="bi bi-file-text"></i> Observações
+                <span style="margin-left:auto;font-size:0.68rem;color:var(--mist);font-weight:400;letter-spacing:0">opcional</span>
+            </div>
+            <div class="panel-body">
+                <div class="field">
+                    <label>Informações complementares</label>
+                    <div class="input-wrap" style="align-items:flex-start">
+                        <span class="input-icon" style="padding-top:0.7rem"><i class="bi bi-chat-left-dots"></i></span>
+                        <textarea name="observacoes" placeholder="Observações adicionais sobre a solicitação, histórico, tentativas anteriores, etc." style="min-height:80px;"></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PAINEL 4: ANEXO -->
         <div class="panel">
             <div class="panel-header">
                 <i class="bi bi-paperclip"></i> Evidência / Anexo

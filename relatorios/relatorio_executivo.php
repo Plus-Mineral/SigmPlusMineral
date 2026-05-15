@@ -1,1010 +1,1308 @@
 <?php
-/**
- * SIGM MASTER - RELATÓRIO DE PERFORMANCE INTEGRADO
- * Versão 3.1 - Full Build (Engenharia + Financeiro)
- */
-require_once('../auth.php');
-checkPageAccess($acesso_gerencial); 
-require_once(__DIR__ . '/../../config.php');
+require_once(__DIR__ . '/../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../cfg/logic.php');
 
-// 1. CONFIGURAÇÕES TÉCNICAS (DIÂMETROS EM METROS)
-$D_BA01       = 0.400; 
-$D_BP01       = 0.350; 
-$D_BP02       = 0.380; 
-$D_BP03       = 0.350; 
-$D_CORREIA    = 0.500; // Tambor de Acionamento
-$D_VIBRATORIO = 0.220; // Eixo excêntrico
-$limiteCritico = 25.00;
-$hoje         = date('Y-m-d');
-$mes_atual    = date('m');
-$ano_atual    = date('Y');
+// Resolver filtros
+$filtro = resolverFiltroPeriodo();
+$data_inicio = $filtro['ini'];
+$data_fim = $filtro['fim'];
+$turno_selecionado = $filtro['turno'] === 'TODOS' ? '' : $filtro['turno'];
+$per_dias = $filtro['periodo'];
+$filtro_periodo = isset($_GET['periodo']) ? (int)$_GET['periodo'] : 0;
 
-if (!function_exists('calcularVelocidadePeriferica')) {
-    function calcularVelocidadePeriferica($rpm, $diametro) {
-        if (!$rpm || $rpm <= 0) return 0;
-        return (pi() * $diametro * $rpm) / 60;
-    }
-}
+// Carregar dados de produção (RDO)
+$producao = carregarDadosProducao($conn, $data_inicio, $data_fim, $filtro['turno']);
+$rows = $producao['rows'];
+$total_geral = $producao['total_geral'];
+$stats_turno = $producao['stats_turno'];
 
-// 2. FILTROS DE TEMPO
-$filtro_periodo = $_GET['periodo'] ?? 'semana';
-$turno_selecionado = $_GET['filtro_turno'] ?? '';
+// Indicadores do período
+$ind = carregarIndicadoresPeriodo($conn, $per_dias);
+$per_res = $ind; // compatibilidade com blocos que usam $per_res
 
-switch ($filtro_periodo) {
-    case 'hoje':   $data_inicio = $data_fim = date('Y-m-d'); break;
-    case 'mes':    $data_inicio = date('Y-m-01'); $data_fim = date('Y-m-t'); break;
-    case 'semana': 
-        $data_inicio = date('Y-m-d', strtotime('monday this week'));
-        $data_fim = date('Y-m-d', strtotime('sunday this week'));
-        break;
-    default:
-        $data_inicio = $_GET['data_inicio'] ?? date('Y-m-d', strtotime('-7 days'));
-        $data_fim    = $_GET['data_fim'] ?? date('Y-m-d');
-        break;
-}
+// Financeiro
+$fin = carregarMetasFinanceiro($conn, $producao, $per_dias);
 
-// 3. LÓGICA DE PROCESSAMENTO CRONOLÓGICO
-function calcularVolumesCronologicos($conn, $data, $turno, $m3_hora_base, $h_total_turno) {
-    $volumes = ['high' => 0, 'std' => 0, 'low' => 0, 'total_paradas' => 0];
-    $sql_q = "SELECT hora_amostra, concentrado_fe FROM qualidade WHERE data_amostra = ? ORDER BY hora_amostra ASC";
-    $st_q = $conn->prepare($sql_q);
-    $st_q->bind_param("s", $data);
-    $st_q->execute();
-    $amostras = $st_q->get_result()->fetch_all(MYSQLI_ASSOC);
+// Último RDO
+$ult = carregarUltimoRdo($conn);
 
-    $inicio_turno_str = $data . ' 08:00:00'; 
-    $tempo_atual = strtotime($inicio_turno_str);
-    $fim_turno = $tempo_atual + ($h_total_turno * 3600);
+// Totais de qualidade (para gráficos)
+$total_high = $producao['total_high'] ?? 0;
+$total_std  = $producao['total_std']  ?? 0;
+$total_low  = $producao['total_low']  ?? 0;
 
-    if (empty($amostras)) {
-        $volumes['low'] = $m3_hora_base * $h_total_turno;
-        return $volumes;
-    }
-
-    foreach ($amostras as $am) {
-        $hora_am_timestamp = strtotime($data . ' ' . $am['hora_amostra']);
-        $fim_janela = min($hora_am_timestamp, $fim_turno);
-        
-        if ($fim_janela > $tempo_atual) {
-            $horas_na_janela = ($fim_janela - $tempo_atual) / 3600;
-            $sql_p = "SELECT hora_inicio, COALESCE(NULLIF(horario_retomada, '00:00:00'), hora_termino) as h_fim 
-                      FROM rdo_paradas p JOIN rdo_mineracao r ON p.rdo_id = r.id 
-                      WHERE r.data_rdo = ? AND r.turno = ? AND p.hora_inicio < ? AND 
-                      (COALESCE(NULLIF(p.horario_retomada, '00:00:00'), p.hora_termino)) > ?";
-            
-            $st_p = $conn->prepare($sql_p);
-            $h_fim_sql = date('H:i:s', $fim_janela);
-            $h_ini_sql = date('H:i:s', $tempo_atual);
-            $st_p->bind_param("ssss", $data, $turno, $h_fim_sql, $h_ini_sql);
-            $st_p->execute();
-            $res_p = $st_p->get_result();
-
-            $min_parados_janela = 0;
-            while($p = $res_p->fetch_assoc()) {
-                $p_start = max(strtotime($data . ' ' . $p['hora_inicio']), $tempo_atual);
-                $p_end   = min(strtotime($data . ' ' . $p['h_fim']), $fim_janela);
-                if ($p_start < $p_end) $min_parados_janela += ($p_end - $p_start) / 60;
-            }
-
-            $vol_liquido = ($m3_hora_base * $horas_na_janela) - (($min_parados_janela / 60) * $m3_hora_base);
-            $cat = ($am['concentrado_fe'] >= 62) ? 'high' : (($am['concentrado_fe'] >= 60) ? 'std' : 'low');
-            $volumes[$cat] += max(0, $vol_liquido);
-            $volumes['total_paradas'] += $min_parados_janela;
-            $tempo_atual = $fim_janela;
-        }
-    }
-    return $volumes;
-}
-
-// 4. EXECUÇÃO DA QUERY PRINCIPAL
-$query = "SELECT p.*, u.nome_completo AS operador FROM producao_mineracao p 
-          LEFT JOIN usuarios u ON p.operador_id = u.id 
-          WHERE p.data_registro BETWEEN ? AND ?";
-if ($turno_selecionado) $query .= " AND p.turno = '$turno_selecionado'";
-$query .= " ORDER BY p.data_registro DESC, p.turno ASC";
-
-$stmt = $conn->prepare($query);
-$stmt->bind_param("ss", $data_inicio, $data_fim);
-$stmt->execute();
-$result = $stmt->get_result();
-
-$rows = [];
-$stats_turno = ['A'=>['high'=>0,'std'=>0,'low'=>0], 'B'=>['high'=>0,'std'=>0,'low'=>0], 'C'=>['high'=>0,'std'=>0,'low'=>0], 'D'=>['high'=>0,'std'=>0,'low'=>0]];
-$total_geral = ['high'=>0,'std'=>0,'low'=>0];
-
-while($r = $result->fetch_assoc()) {
-    $v = calcularVolumesCronologicos($conn, $r['data_registro'], $r['turno'], $r['concentrado_m3'], $r['horas_totais_turno'] ?: 12);
-    $r['v_high'] = $v['high']; $r['v_std'] = $v['std']; $r['v_low'] = $v['low'];
-    $r['min_paradas'] = $v['total_paradas'];
-    $r['total_m3'] = $v['high'] + $v['std'] + $v['low'];
-    $r['df'] = ($r['total_m3'] > 0) ? (($r['total_m3'] / $r['concentrado_m3']) / ($r['horas_totais_turno'] ?: 12)) * 100 : 0;
-
-    if(isset($stats_turno[$r['turno']])) {
-        $stats_turno[$r['turno']]['high'] += $v['high'];
-        $stats_turno[$r['turno']]['std']  += $v['std'];
-        $stats_turno[$r['turno']]['low']  += $v['low'];
-    }
-    $total_geral['high'] += $v['high']; $total_geral['std'] += $v['std']; $total_geral['low'] += $v['low'];
-
-    // Engenharia
-    $r['ms_ba']   = calcularVelocidadePeriferica($r['ba_01_rpm'], $D_BA01);
-    $r['ms_bp1']  = calcularVelocidadePeriferica($r['bp_01_rpm'], $D_BP01);
-    $r['ms_bp2']  = calcularVelocidadePeriferica($r['bp_02_rpm'], $D_BP02);
-    $r['ms_bp3']  = calcularVelocidadePeriferica($r['bp_03_rpm'], $D_BP03);
-    $r['ms_corr'] = calcularVelocidadePeriferica($r['correia_rpm'] ?? 0, $D_CORREIA);
-    $r['ms_vib']  = calcularVelocidadePeriferica($r['vibratorio_rpm'] ?? 0, $D_VIBRATORIO);
-    $rows[] = $r;
-}
-
-// 5. METAS E FINANCEIRO
-$metas_res = $conn->query("SELECT * FROM metas_producao");
-$metas_config = []; $precos_config = [];
-while($m = $metas_res->fetch_assoc()) { 
-    $metas_config[$m['tipo']] = $m['valor_m3']; 
-    $precos_config[$m['tipo']] = $m['preco_m3'];
-}
-$meta_referencia = $metas_config[$filtro_periodo] ?? ($metas_config['semana'] ?? 1);
-$percentual_atingimento = ($meta_referencia > 0) ? (array_sum($total_geral) / $meta_referencia) * 100 : 0;
-
-$ganho_high = $total_geral['high'] * ($precos_config['high'] ?? 0);
-$ganho_std  = $total_geral['std']  * ($precos_config['std'] ?? 0);
-$ganho_low  = $total_geral['low']  * ($precos_config['low'] ?? 0);
-$ganho_total = $ganho_high + $ganho_std + $ganho_low;
-
-// -------------------------------------------------------------------------
-// 2. FUNÇÕES DE PROCESSAMENTO (LÓGICA UNIFICADA)
-// -------------------------------------------------------------------------
-
-/**
- * Processa paradas separando Operação (P1), Itaminas (P2) e Manutenção (HM)
- * HM afeta a DF, enquanto P1 e P2 são perdas de Utilização.
- */
-function processarParadasUnificadas($result_set) {
-    $dados = [
-        'p1' => 0,          // Perdas Internas (Operação)
-        'p2' => 0,          // Perdas Externas (Itaminas)
-        'hm' => 0,          // Horas de Manutenção (Mec/Eletr)
-        'manut_para_df' => 0, // Tempo real que parou a máquina (descontando sobreposições se houver)
-        'mecanica' => 0, 'eletrica' => 0, 'processo' => 0,
-        'mecanica_aprov' => 0, 'eletrica_aprov' => 0, 'processo_aprov' => 0
-    ];
-    
-    $manutencoes = [];
-    $janelas_itaminas = [];
-
-    while ($row = $result_set->fetch_assoc()) {
-        $minutos = (int)$row['real_min'];
-        $area = mb_strtolower($row['area'] ?? '', 'UTF-8');
-        
-        $h_ini = strtotime($row['hora_inicio']);
-        $h_fim = (!empty($row['horario_retomada']) && $row['horario_retomada'] !== '00:00:00') 
-                 ? strtotime($row['horario_retomada']) 
-                 : strtotime($row['hora_termino']);
-
-        // 1. Identifica Perdas Externas (P2 - Itaminas)
-        if (strpos($area, 'itaminas') !== false) {
-            $dados['p2'] += $minutos;
-            $janelas_itaminas[] = ['ini' => $h_ini, 'fim' => $h_fim];
-        } 
-        // 2. Identifica Manutenção (HM)
-        elseif (strpos($area, 'mecanica') !== false || strpos($area, 'mecânica') !== false || 
-                strpos($area, 'eletrica') !== false || strpos($area, 'elétrica') !== false) {
-            
-            $cat = (strpos($area, 'mecanica') !== false || strpos($area, 'mecânica') !== false) ? 'mecanica' : 'eletrica';
-            
-            $dados['hm'] += $minutos;
-            $dados[$cat] += $minutos;
-            $manutencoes[] = ['ini' => $h_ini, 'fim' => $h_fim, 'cat' => $cat];
-            
-            // Impacto na DF (Tempo cronológico da parada)
-            if ($h_fim > $h_ini) {
-                $dados['manut_para_df'] += ($h_fim - $h_ini) / 60;
-            }
-        }
-        // 3. Identifica Perdas Internas/Operação (P1)
-        else {
-            // Se for 'processo' ou qualquer outra área operacional (ex: demora pra descer)
-            $dados['p1'] += $minutos;
-            if (strpos($area, 'processo') !== false) {
-                $dados['processo'] += $minutos;
-                $manutencoes[] = ['ini' => $h_ini, 'fim' => $h_fim, 'cat' => 'processo'];
-            }
-        }
-    }
-
-    // 4. Cálculo de Aproveitamento HM dentro de janelas Itaminas
-    foreach ($manutencoes as $m) {
-        foreach ($janelas_itaminas as $j) {
-            $overlap_ini = max($m['ini'], $j['ini']);
-            $overlap_fim = min($m['fim'], $j['fim']);
-
-            if ($overlap_ini < $overlap_fim) {
-                $dados[$m['cat'] . '_aprov'] += ($overlap_fim - $overlap_ini) / 60;
-            }
-        }
-    }
-    return $dados;
-}
-// -------------------------------------------------------------------------
-// 5. INDICADORES DO PERÍODO SELECIONADO (FILTRO)
-// -------------------------------------------------------------------------
-$per_dias_sel = isset($_GET['periodo']) ? (int)$_GET['periodo'] : 7;
-$per_data_ini = date('Y-m-d', strtotime("-$per_dias_sel days"));
-
-// Cálculo de horas calendário (evitando o erro de zerar se for dia novo)
-$per_min_cal = 0;
-for ($i = 0; $i < $per_dias_sel; $i++) {
-    $data_check = date('Y-m-d', strtotime("-$i days"));
-    if ($data_check < $hoje) {
-        $per_min_cal += 720; // 12h fixas para dias passados
-    } else {
-        $hora = date('H:i');
-        $limite = ($hora > "20:00") ? "20:00" : ($hora < "08:00" ? "08:00" : $hora);
-        $diff = (new DateTime("08:00"))->diff(new DateTime($limite));
-        $per_min_cal += ($diff->h * 60) + $diff->i;
-    }
-}
-
-// 1. Executa a Query do Período
-$sql_per = "SELECT p.* FROM rdo_paradas p 
-            INNER JOIN rdo_mineracao r ON p.rdo_id = r.id 
-            WHERE r.data_rdo BETWEEN '$per_data_ini' AND '$hoje'
-            ORDER BY r.data_rdo DESC";
-
-// 2. Processa os dados primeiro
-$per_res = processarParadasUnificadas($conn->query($sql_per));
-
-// 3. Agora calcula os percentuais (Com a soma do HM corrigida)
-if ($per_min_cal > 0) {
-    // SOMA DAS MANUTENÇÕES (Mecânica + Elétrica)
-    $total_minutos_hm = $per_res['mecanica'] + $per_res['eletrica'];
-    
-    // Percentual principal em VERMELHO
-    $per_hm_pct = ($total_minutos_hm / $per_min_cal) * 100;
-
-    // DF: Disponibilidade Física
-    $per_df_pct = (($per_min_cal - $per_res['manut_para_df']) / $per_min_cal) * 100;
-    
-    // UT: Utilização (Calendário - P1 - P2 - HM)
-    $total_paradas = $per_res['p1'] + $per_res['p2'] + $per_res['hm'];
-    $per_ut_pct = (max(0, $per_min_cal - $total_paradas)) / $per_min_cal * 100;
-    
-    // Outros indicadores
-    $per_p1_pct = ($per_res['p1'] / $per_min_cal) * 100;
-    $per_p2_pct = ($per_res['p2'] / $per_min_cal) * 100;
-} else {
-    $per_hm_pct = 0; $per_df_pct = 100; $per_ut_pct = 0; $per_p1_pct = 0; $per_p2_pct = 0;
-}
-
-$per_cor_meta = ($per_ut_pct >= 80) ? 'success' : 'warning';
-$per_status_txt = ($per_ut_pct >= 80) ? 'Dentro da Meta' : 'Abaixo da Meta';
-
-// -------------------------------------------------------------------------
-// 6. PROCESSAMENTO UNIFICADO DO ÚLTIMO RDO
-// -------------------------------------------------------------------------
-
-$sql_last = "SELECT r.id, r.data_rdo 
-             FROM rdo_mineracao r 
-             INNER JOIN rdo_paradas p ON r.id = p.rdo_id 
-             ORDER BY r.data_rdo DESC, r.id DESC LIMIT 1";
-
-$res_ult = $conn->query($sql_last);
-
-if ($u = $res_ult->fetch_assoc()) {
-    $ult_id = $u['id']; 
-    $ult_data = $u['data_rdo'];
-    $ult_min_cal = ($ult_data < date('Y-m-d')) ? 720 : (isset($per_min_cal) ? $per_min_cal : 720); 
-    
-    // Busca todas as paradas de uma vez para popular os cards e a tabela
-    $sql_paradas = "SELECT * FROM rdo_paradas WHERE rdo_id = $ult_id";
-    $query_paradas = $conn->query($sql_paradas); // Esta variável será usada na Tabela de Detalhes
-    
-    // Processamos os dados usando a função do Bloco 2
-    $ult_res = processarParadasUnificadas($query_paradas);
-    
-    // Resetamos o ponteiro para que a tabela de detalhes possa ler a query novamente
-    $query_paradas->data_seek(0);
-
-    if ($ult_min_cal > 0) {
-        // DF: Considera o tempo que a máquina ficou indisponível por manutenção
-        $ult_df_pct = (($ult_min_cal - $ult_res['manut_para_df']) / $ult_min_cal) * 100;
-        
-        // HM: Soma total de manutenção para exibição no card
-        $total_hm_minutos = $ult_res['mecanica'] + $ult_res['eletrica'] + $ult_res['processo'];
-        $ult_hm_pct = ($total_hm_minutos / $ult_min_cal) * 100;
-
-        // UT: Tempo de produção real (Calendário - P1 - P2 - HM Real)
-        $total_paradas = $ult_res['p1'] + $ult_res['p2'] + $ult_res['manut_para_df'];
-        $ult_ut_pct = (max(0, $ult_min_cal - $total_paradas)) / $ult_min_cal * 100;
-        
-        $ult_p1_pct = ($ult_res['p1'] / $ult_min_cal) * 100;
-        $ult_p2_pct = ($ult_res['p2'] / $ult_min_cal) * 100;
-    }
-} else {
-    $ult_id = "N/A"; $ult_df_pct = 0; $ult_ut_pct = 0; $ult_hm_pct = 0;
-}
+// Query string para preservar filtro entre páginas
+$qs_filtro = http_build_query(array_filter([
+    'periodo' => $_GET['periodo'] ?? null,
+    'turno'   => $_GET['turno'] ?? null,
+    'data_ini' => $_GET['data_ini'] ?? null,
+    'data_fim' => $_GET['data_fim'] ?? null,
+]));
 ?>
-
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
-    <title>SIGM PLUS | Performance Master</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIGM PLUS | Performance Master 3.2</title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-   <style>
-        :root { 
-            --plus-dark: #0f172a; 
-            --high: #10b981; 
-            --std: #f59e0b; 
-            --low: #ef4444; 
-            --bg-body: #f8fafc;
-        }
-        
-        body { background: var(--bg-body); font-family: 'Inter', system-ui, sans-serif; font-size: 0.85rem; color: #334155; }
-        
-        /* Ajustes Executivos */
-        .card-report { 
-            border: 1px solid #e2e8f0; 
-            border-radius: 8px; 
-            box-shadow: none;
-            background: #ffffff;
-            page-break-inside: avoid;
-        }
 
-        .table thead th { 
-            background: #f1f5f9; 
-            color: #475569; 
-            font-weight: 700;
-            text-transform: uppercase;
-            font-size: 0.65rem; 
-            padding: 10px;
-            border-bottom: 2px solid #cbd5e1;
-        }
-        
-        .badge-turno { background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 4px 8px; border-radius: 4px; font-weight: 700; }
+    <style>
+    /* ══════════════════════════════════════════════════════════
+       PLUS MINERAL — DESIGN SYSTEM (Industrial Dark v3.2)
+    ══════════════════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-        /* Estilos de Impressão Empresarial */
-        @media print {
-            @page { size: A4; margin: 15mm; }
-            body { background: white; padding: 0 !important; }
-            .no-print { display: none !important; }
-            .card-report { border: 1px solid #ddd !important; margin-bottom: 20px !important; }
-            .container-fluid { width: 100% !important; padding: 0 !important; }
-            
-            /* Cabeçalho de PDF Profissional */
-            .print-header {
-                display: flex !important;
-                justify-content: space-between;
-                align-items: center;
-                border-bottom: 2px solid var(--plus-dark);
-                padding-bottom: 10px;
-                margin-bottom: 20px;
-            }
-        }
-        
-        .print-header { display: none; }
+    :root {
+        --ore:        #C8A96E;
+        --ore-dk:     #A07840;
+        --ore-lt:     rgba(200,169,110,0.12);
+        --ink:        #0D1117;
+        --slate:      #1A2233;
+        --steel:      #263248;
+        --steel-lt:   #2E3D56;
+        --mist:       #8899AA;
+        --cloud:      #CDD5E0;
+        --white:      #F0F4F8;
+        --line:       rgba(200,169,110,0.15);
+        --line-soft:  rgba(255,255,255,0.05);
+        --success:    #4CAF50;
+        --success-bg: rgba(76,175,80,0.1);
+        --danger:     #D94F4F;
+        --danger-bg:  rgba(217,79,79,0.1);
+        --info:       #5B9BD5;
+        --info-bg:    rgba(91,155,213,0.1);
+        --warn:       #E0A84F;
+        --warn-bg:    rgba(224,168,79,0.1);
+        --high:       #4CAF50;
+        --low:        #D94F4F;
+        --sidebar-w:  220px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+        font-family: 'Barlow', sans-serif;
+        background: var(--ink);
+        color: var(--cloud);
+        min-height: 100vh;
+        display: flex;
+        overflow-x: hidden;
+        position: relative;
+    }
+
+    body::before {
+        content: '';
+        position: fixed; inset: 0;
+        background-image:
+            repeating-linear-gradient(0deg, transparent, transparent 59px, rgba(255,255,255,0.015) 59px, rgba(255,255,255,0.015) 60px),
+            repeating-linear-gradient(90deg, transparent, transparent 59px, rgba(255,255,255,0.015) 59px, rgba(255,255,255,0.015) 60px);
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    /* ── SIDEBAR ── */
+    .sidebar {
+        position: fixed; top: 0; left: 0;
+        width: var(--sidebar-w); height: 100vh;
+        background: var(--slate);
+        border-right: 1px solid var(--line);
+        display: flex; flex-direction: column;
+        padding: 1.5rem 1.1rem 1.25rem;
+        z-index: 200;
+        gap: 0;
+    }
+
+    .sidebar-logo {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 1.65rem; font-weight: 700;
+        color: var(--ore); letter-spacing: -0.5px;
+        line-height: 1;
+    }
+    .sidebar-logo em { color: var(--info); font-style: normal; }
+
+    .sidebar-sub {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.65rem; color: var(--mist);
+        text-transform: uppercase; letter-spacing: 0.18em;
+        margin-top: 0.2rem; margin-bottom: 1.75rem;
+    }
+
+    .sidebar-section {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.6rem; color: var(--ore-dk);
+        text-transform: uppercase; letter-spacing: 0.2em;
+        padding: 0 0.4rem;
+        margin-bottom: 0.5rem; margin-top: 1.25rem;
+    }
+    .sidebar-section:first-of-type { margin-top: 0; }
+
+    .sidebar-nav { list-style: none; padding: 0; margin: 0; }
+    .sidebar-nav li { margin-bottom: 1px; }
+    .sidebar-nav a {
+        display: flex; align-items: center; gap: 10px;
+        color: var(--mist); font-size: 0.82rem; font-weight: 500;
+        text-decoration: none; padding: 8px 12px; border-radius: 4px;
+        transition: all 0.18s;
+        border-left: 2px solid transparent;
+    }
+    .sidebar-nav a:hover  { background: rgba(255,255,255,0.04); color: var(--white); }
+    .sidebar-nav a.active { background: var(--ore-lt); color: var(--ore); border-left-color: var(--ore); }
+    .sidebar-nav a i      { font-size: 1rem; width: 18px; text-align: center; }
+
+    .sidebar-footer {
+        margin-top: auto;
+        font-size: 0.65rem; color: rgba(136,153,170,0.45);
+        letter-spacing: 0.04em; line-height: 1.7;
+        padding-top: 1rem; border-top: 1px solid var(--line);
+    }
+
+    /* ── MAIN ── */
+    .main {
+        margin-left: var(--sidebar-w);
+        padding: 2rem;
+        flex: 1;
+        position: relative; z-index: 1;
+        max-width: 100%;
+    }
+
+    /* ── TOPBAR ── */
+    .topbar {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        margin-bottom: 1.5rem;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+    .topbar-title {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 1.6rem; font-weight: 700;
+        color: var(--white); letter-spacing: -0.02em;
+        display: flex; align-items: center; gap: 0.6rem;
+    }
+    .topbar-sub {
+        font-size: 0.75rem; color: var(--mist);
+        letter-spacing: 0.05em; margin-top: 2px;
+    }
+    .badge-version {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.7rem; font-weight: 700;
+        background: var(--ore-lt);
+        color: var(--ore);
+        border: 1px solid rgba(200,169,110,0.25);
+        padding: 0.15rem 0.55rem;
+        border-radius: 3px;
+        letter-spacing: 0.05em;
+    }
+
+    /* ── FILTER BAR ── */
+    .filter-bar {
+        background: var(--slate);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 1.1rem 1.25rem;
+        margin-bottom: 1.5rem;
+    }
+    .form-label {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.65rem; font-weight: 700;
+        color: var(--mist); text-transform: uppercase; letter-spacing: 0.14em;
+        margin-bottom: 0.35rem; display: block;
+    }
+    .form-select, .form-control {
+        background: var(--steel) !important;
+        border: 1px solid rgba(200,169,110,0.15) !important;
+        color: var(--white) !important;
+        font-family: 'Barlow', sans-serif;
+        font-size: 0.85rem;
+        border-radius: 4px;
+        padding: 0.5rem 0.8rem;
+        outline: none;
+        transition: border-color 0.2s;
+        width: 100%;
+    }
+    .form-select:focus, .form-control:focus { border-color: var(--ore) !important; box-shadow: none !important; }
+    .form-select option { background: var(--slate); }
+
+    /* ── BUTTONS ── */
+    .btn-ore {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.82rem; font-weight: 700; letter-spacing: 0.1em;
+        text-transform: uppercase;
+        padding: 0.5rem 1.1rem; border-radius: 4px;
+        border: none; cursor: pointer;
+        display: inline-flex; align-items: center; gap: 0.4rem;
+        transition: background 0.2s, color 0.2s;
+        text-decoration: none;
+    }
+    .btn-ore.primary { background: var(--ore); color: var(--ink); }
+    .btn-ore.primary:hover { background: var(--ore-dk); }
+    .btn-ore.ghost { background: transparent; color: var(--mist); border: 1px solid rgba(200,169,110,0.2); }
+    .btn-ore.ghost:hover { border-color: var(--ore); color: var(--ore); }
+
+    /* ── SECTION LABEL ── */
+    .section-label {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.7rem; font-weight: 700; letter-spacing: 0.22em;
+        text-transform: uppercase; color: var(--ore);
+        margin: 2rem 0 1rem;
+        display: flex; align-items: center; gap: 1rem;
+    }
+    .section-label::after {
+        content: ''; flex: 1; height: 1px;
+        background: var(--line);
+    }
+    .section-label .badge-section {
+        font-size: 0.6rem; background: var(--ore-lt);
+        border: 1px solid rgba(200,169,110,0.2);
+        color: var(--mist); padding: 0.1rem 0.5rem; border-radius: 3px;
+        letter-spacing: 0.08em; white-space: nowrap;
+    }
+
+    /* ── CARDS ── */
+    .card-dark {
+        background: var(--slate);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 1.25rem;
+    }
+    .card-label {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.63rem; font-weight: 700; color: var(--mist);
+        text-transform: uppercase; letter-spacing: 0.16em;
+        margin-bottom: 0.5rem;
+    }
+
+    /* ── KPI STAT SIZES ── */
+    .stat-xl {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 2.4rem; font-weight: 700; color: var(--white);
+        line-height: 1; letter-spacing: -0.02em;
+    }
+    .stat-lg {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 1.75rem; font-weight: 700; color: var(--ore);
+        line-height: 1;
+    }
+    .stat-md {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 1.35rem; font-weight: 700; color: var(--white);
+        line-height: 1;
+    }
+
+    /* ── PROGRESS BAR ── */
+    .pbar { height: 4px; background: var(--steel); border-radius: 2px; margin-top: 8px; }
+    .pbar-fill { height: 100%; border-radius: 2px; transition: width 0.8s ease; }
+    .fill-success { background: var(--success); }
+    .fill-warning { background: var(--warn); }
+    .fill-danger  { background: var(--danger); }
+    .fill-info    { background: var(--info); }
+    .fill-ore     { background: var(--ore); }
+
+    /* ── INDICATOR ROW ── */
+    .ind-row {
+        background: var(--slate);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        display: flex;
+        overflow: hidden;
+    }
+    .ind-col {
+        flex: 1;
+        padding: 1.1rem 1.25rem;
+        text-align: center;
+        border-right: 1px solid var(--line-soft);
+        position: relative;
+    }
+    .ind-col:last-child { border-right: none; }
+    .ind-col.meta-ok   { border-top: 2px solid var(--success); background: rgba(76,175,80,0.04); }
+    .ind-col.meta-warn { border-top: 2px solid var(--warn);    background: rgba(224,168,79,0.04); }
+    .ind-col.meta-bad  { border-top: 2px solid var(--danger);  background: rgba(217,79,79,0.04); }
+
+    /* ── PERIOD SELECTOR ── */
+    .period-wrap {
+        display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 1rem;
+    }
+    .period-btn {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em;
+        text-transform: uppercase; padding: 5px 14px; border-radius: 4px;
+        border: 1px solid var(--line-soft);
+        background: var(--steel); color: var(--mist);
+        text-decoration: none; transition: all 0.18s; cursor: pointer;
+    }
+    .period-btn:hover, .period-btn.active {
+        background: var(--ore); color: var(--ink); border-color: var(--ore);
+    }
+
+    /* ── TABLE ── */
+    .ore-table { width: 100%; border-collapse: collapse; }
+    .ore-table thead th {
+        background: var(--steel);
+        color: var(--mist);
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.62rem; font-weight: 700;
+        text-transform: uppercase; letter-spacing: 0.14em;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+    }
+    .ore-table tbody td {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line-soft);
+        color: var(--cloud); font-size: 0.83rem;
+        vertical-align: middle;
+    }
+    .ore-table tbody tr:hover { background: rgba(255,255,255,0.018); }
+    .tag-turno {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.68rem; font-weight: 700;
+        background: var(--steel); color: var(--ore);
+        border: 1px solid var(--line);
+        padding: 1px 7px; border-radius: 3px;
+        display: inline-block;
+    }
+
+    /* ── PILLS ── */
+    .pill {
+        display: inline-block; font-size: 0.62rem; font-weight: 700;
+        letter-spacing: 0.1em; text-transform: uppercase;
+        padding: 0.18rem 0.55rem; border-radius: 3px;
+    }
+    .pill-ok      { background: var(--success-bg); color: var(--success); }
+    .pill-warn    { background: var(--warn-bg);    color: var(--warn); }
+    .pill-danger  { background: var(--danger-bg);  color: var(--danger); }
+    .pill-info    { background: var(--info-bg);    color: var(--info); }
+    .pill-ore     { background: var(--ore-lt);     color: var(--ore); }
+
+    /* ── PARAM CARD ── */
+    .param-card {
+        background: var(--steel);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0.85rem;
+        text-align: center;
+    }
+    .param-card .p-label { font-size: 0.62rem; color: var(--mist); text-transform: uppercase; letter-spacing: 0.12em; }
+    .param-card .p-val   { font-family: 'Barlow Condensed', sans-serif; font-size: 1.5rem; font-weight: 700; color: var(--white); margin: 3px 0; }
+    .param-card .p-unit  { font-size: 0.6rem; color: var(--mist); }
+    .param-card .p-ms    { font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 20px; margin-top: 5px; display: inline-block; }
+
+    /* ── MODAL ── */
+    .modal-content {
+        background: var(--slate) !important;
+        border: 1px solid var(--line) !important;
+        border-radius: 6px !important;
+        color: var(--cloud) !important;
+    }
+    .modal-header-dark {
+        padding: 0.9rem 1.25rem;
+        background: var(--steel);
+        border-bottom: 1px solid var(--line);
+        border-radius: 5px 5px 0 0;
+    }
+    .modal-body-custom {
+        padding: 1.25rem;
+    }
+    .btn-close-white { filter: invert(1) opacity(0.6); }
+    .btn-close-white:hover { opacity: 1; filter: invert(1); }
+
+    /* ── ICON BUTTON ── */
+    .btn-icon {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 28px; height: 28px;
+        background: var(--steel); border: 1px solid var(--line);
+        border-radius: 4px; color: var(--mist); cursor: pointer;
+        transition: all 0.15s;
+    }
+    .btn-icon:hover { background: var(--ore-lt); color: var(--ore); border-color: rgba(200,169,110,0.35); }
+
+    /* ── APROV STRIP ── */
+    .aprov-strip {
+        background: rgba(224,168,79,0.06);
+        border: 1px solid rgba(224,168,79,0.15);
+        border-radius: 4px;
+        padding: 0.85rem 1.1rem;
+    }
+
+    /* ── EXPANSION SLOT ── */
+    .expansion-slot {
+        background: var(--slate);
+        border: 1px dashed rgba(200,169,110,0.2);
+        border-radius: 5px;
+        padding: 2rem;
+        text-align: center;
+        color: var(--mist);
+        transition: border-color 0.2s, background 0.2s;
+    }
+    .expansion-slot:hover {
+        border-color: rgba(200,169,110,0.4);
+        background: rgba(200,169,110,0.03);
+    }
+    .expansion-slot i { font-size: 1.5rem; opacity: 0.35; display: block; margin-bottom: 0.5rem; }
+    .expansion-slot span {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 0.72rem; font-weight: 700;
+        letter-spacing: 0.15em; text-transform: uppercase;
+    }
+
+    /* ── SCROLLBAR ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--ink); }
+    ::-webkit-scrollbar-thumb { background: var(--steel); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--mist); }
+
+    /* ── PRINT ── */
+    @media print {
+        .sidebar, .no-print { display: none !important; }
+        .main { margin-left: 0 !important; padding: 0 !important; }
+        body { background: white; color: black; }
+        .card-dark { border: 1px solid #ddd !important; background: white !important; }
+    }
+
+    /* ── CANVAS WRAPPER (evita loop infinito de resize do Chart.js) ── */
+    .card-dark canvas { display: block; width: 100% !important; height: 100% !important; }
+
+    /* ── H-100 UTILITY (fallback sem Bootstrap CSS) ── */
+    .h-100 { height: 100%; }
+
+    /* ── ANIMATIONS ── */
+    @keyframes fadeUp {
+        from { opacity: 0; transform: translateY(10px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+    .card-dark { animation: fadeUp 0.4s ease both; }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 900px) {
+        .sidebar { display: none; }
+        .main { margin-left: 0; padding: 1rem; }
+        .ind-row { flex-direction: column; }
+        .ind-col { border-right: none; border-bottom: 1px solid var(--line-soft); }
+    }
     </style>
 </head>
-<body class="p-3 p-md-5">
+<body>
 
-<div class="container-fluid">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+<!-- ════════════════════════════════════════ SIDEBAR -->
+<aside class="sidebar no-print">
+    <div class="sidebar-logo">SIGM <em>PLUS</em></div>
+    <div class="sidebar-sub">Controle de Mineração</div>
+
+    <div class="sidebar-section">Relatórios</div>
+    <ul class="sidebar-nav">
+        <li><a href="#" class="active"><i class="bi bi-speedometer2"></i> Performance Master</a></li>
+        <li><a href="relatorio_apresentacao.php<?= $qs_filtro ? '?'.$qs_filtro : '' ?>"><i class="bi bi-file-earmark-bar-graph"></i> Apresentação</a></li>
+    </ul>
+
+    <div class="sidebar-section">Operação</div>
+    <ul class="sidebar-nav">
+        <li><a href="../dashboard.php"><i class="bi bi-grid-1x2"></i> Dashboard</a></li>
+        <li><a href="../rdo/listar_rdos.php"><i class="bi bi-journal-text"></i> RDO</a></li>
+        <li><a href="../manutencao/gerenciar_os.php"><i class="bi bi-wrench"></i> Manutenção</a></li>
+    </ul>
+
+    <div class="sidebar-section">Módulos</div>
+    <ul class="sidebar-nav">
+        <li><a href="../almoxarifado/almoxarifado_dashboard.php"><i class="bi bi-boxes"></i> Almoxarifado</a></li>
+        <li><a href="../seguranca/seguranca_dashboard.php"><i class="bi bi-shield-shaded"></i> SESMT</a></li>
+    </ul>
+
+    <div class="sidebar-footer">
+        SIGM Master v3.2<br>
+        <?php echo date('d/m/Y H:i'); ?><br>
+        Plus Mineral
+    </div>
+</aside>
+
+<!-- ════════════════════════════════════════ MAIN -->
+<main class="main">
+
+    <!-- TOPBAR -->
+    <div class="topbar">
         <div>
-            <h3 class="fw-bold text-dark mb-0">Performance Master <span class="text-primary">3.1</span></h3>
-            <p class="text-muted mb-0">Engenharia e Controle de Produção</p>
+            <div class="topbar-title">
+                Performance Master
+                <span class="badge-version">v3.2</span>
+            </div>
+            <div class="topbar-sub">Engenharia · Qualidade · Financeiro · Manutenção</div>
         </div>
-        <div class="no-print">
-    <a href="../dashboard.php" class="btn btn-light border btn-sm px-3 rounded-pill me-2">
-        <i class="bi bi-arrow-left me-1"></i> Voltar
-    </a>
-    <button onclick="window.print()" class="btn btn-dark btn-sm px-4 rounded-pill">
-        <i class="bi bi-printer me-2"></i> Gerar Relatório PDF Detalhado
-    </button>
-</div>
+        <div class="d-flex gap-2 no-print" style="flex-wrap:wrap;">
+            <button onclick="window.print()" class="btn-ore ghost">
+                <i class="bi bi-printer"></i> Gerar PDF
+            </button>
+            <a href="relatorio_apresentacao.php<?= $qs_filtro ? '?'.$qs_filtro : '' ?>" class="btn-ore primary">
+                <i class="bi bi-file-earmark-bar-graph"></i> Apresentação
+            </a>
+        </div>
     </div>
 
-    <div class="card card-report p-3 mb-4 no-print">
-        <form class="row g-3 align-items-end">
-            <div class="col-md-3">
-                <label class="form-label fw-bold small text-muted">Período de Análise</label>
-                <select name="periodo" class="form-select form-select-sm border-light-subtle">
-                    <option value="semana" <?= $filtro_periodo=='semana'?'selected':'' ?>>Esta Semana</option>
-                    <option value="mes" <?= $filtro_periodo=='mes'?'selected':'' ?>>Este Mês</option>
+    <!-- ── FILTER BAR ── -->
+    <div class="filter-bar no-print">
+        <form class="row align-items-end" style="gap:0.75rem;" method="GET">
+            <div style="flex:1;min-width:160px;">
+                <label class="form-label">Período de Análise</label>
+                <select name="periodo" class="form-select">
+                    <?php
+                    $opcoes = [7=>'Últimos 7 Dias',15=>'Últimos 15 Dias',30=>'Este Mês',90=>'Último Trimestre'];
+                    foreach($opcoes as $v=>$l) {
+                        $sel = (isset($filtro_periodo) && $filtro_periodo==$v) ? 'selected' : '';
+                        echo "<option value='$v' $sel>$l</option>";
+                    }
+                    ?>
                 </select>
             </div>
-            <div class="col-md-3">
-                <label class="form-label fw-bold small text-muted">Turno Específico</label>
-                <select name="filtro_turno" class="form-select form-select-sm border-light-subtle">
-                    <option value="">Todos os Turnos (A, B, C, D)</option>
-                    <?php foreach(['A','B','C','D'] as $t) echo "<option value='$t' ".($turno_selecionado==$t?'selected':'').">Turno $t</option>"; ?>
+            <div style="flex:1;min-width:140px;">
+                <label class="form-label">Turno</label>
+                <select name="turno" class="form-select">
+                    <option value="" <?= empty($turno_selecionado) ? 'selected' : '' ?>>Todos (A, B, C, D)</option>
+                    <?php foreach(['A','B','C','D'] as $t):
+                        $sel = (!empty($turno_selecionado) && $turno_selecionado==$t) ? 'selected' : '';
+                    ?>
+                    <option value="<?=$t?>" <?=$sel?>>Turno <?=$t?></option>
+                    <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-2">
-                <button type="submit" class="btn btn-primary btn-sm w-100 rounded-pill">
-                    <i class="bi bi-filter me-1"></i> Aplicar Filtros
+            <div style="flex:1;min-width:140px;">
+                <label class="form-label">Data Início</label>
+                <input type="date" name="data_ini" class="form-control" value="<?= isset($data_inicio) ? $data_inicio : date('Y-m-01') ?>">
+            </div>
+            <div style="flex:1;min-width:140px;">
+                <label class="form-label">Data Fim</label>
+                <input type="date" name="data_fim" class="form-control" value="<?= isset($data_fim) ? $data_fim : date('Y-m-d') ?>">
+            </div>
+            <div style="flex:0 0 auto;">
+                <button type="submit" class="btn-ore primary">
+                    <i class="bi bi-funnel"></i> Aplicar
                 </button>
             </div>
         </form>
     </div>
-    
-    <div class="card card-report overflow-hidden mb-5">
-        <div class="card-header bg-white py-3 border-0">
-            <h6 class="fw-bold mb-0"><i class="bi bi-list-check me-2"></i>Detalhamento da Produção</h6>
+
+    <!-- ══════════════════════════════════════════════════════
+         BLOCO 1 — KPIs PRINCIPAIS
+    ══════════════════════════════════════════════════════ -->
+    <div class="section-label">
+        KPIs Principais
+        <span class="badge-section">Produção · Financeiro · Eficiência</span>
+    </div>
+
+    <div class="row g-3 mb-3" style="--bs-gutter-x:1rem;">
+
+        <!-- Meta de Volume -->
+        <div class="col-md-3">
+            <div class="card-dark h-100">
+                <div class="card-label">Meta do Período</div>
+                <div class="stat-xl" style="color:var(--warn); margin: 8px 0 4px;">
+                    <?= isset($fin) ? number_format($fin['pct_atingimento'],1) : '—' ?>%
+                </div>
+                <div style="font-size:.72rem; color:var(--mist); margin-bottom:12px;">Progresso de volume</div>
+                <div style="font-size:.72rem; color:var(--mist); display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span>Produção real</span>
+                    <span><?= isset($total_geral) ? number_format($total_geral,1) : '—' ?> m³</span>
+                </div>
+                <div class="pbar">
+                    <div class="pbar-fill fill-ore" style="width:<?= isset($fin) ? min(100,$fin['pct_atingimento']) : 0 ?>%"></div>
+                </div>
+                <div style="margin-top:10px; font-size:.7rem; color:var(--mist); display:flex; justify-content:space-between;">
+                    <span>Meta</span>
+                    <span><?= isset($fin['meta_volume']) ? number_format($fin['meta_volume'],1) : '5.000' ?> m³</span>
+                </div>
+            </div>
         </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 text-center">
-                <thead>
-                    <tr>
-                        <th class="text-start ps-4">DATA / TURNO</th>
-                        <th>PARADAS</th>
-                        <th>HIGH (m³)</th>
-                        <th>STD (m³)</th>
-                        <th>LOW (m³)</th>
-                        <th class="bg-light">TOTAL REAL</th>
-                        <th>DESMP. %</th>
-                        <th class="no-print">ENG.</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach($rows as $idx => $r): ?>
-                    <tr>
-                        <td class="text-start ps-4">
-                            <span class="fw-bold text-dark"><?= date('d/m/Y', strtotime($r['data_registro'])) ?></span>
-                            <span class="badge-turno ms-2"><?= $r['turno'] ?></span>
-                        </td>
-                        <td class="<?= $r['min_paradas'] > 30 ? 'text-danger' : 'text-muted' ?> fw-bold">
-                            <?= $r['min_paradas'] ?> min
-                        </td>
-                        <td class="text-success fw-bold"><?= number_format($r['v_high'], 1) ?></td>
-                        <td class="text-warning fw-bold"><?= number_format($r['v_std'], 1) ?></td>
-                        <td class="text-danger fw-bold"><?= number_format($r['v_low'], 1) ?></td>
-                        <td class="bg-light fw-bold text-dark"><?= number_format($r['total_m3'], 1) ?></td>
-                        <td>
-                            <div class="d-flex align-items-center justify-content-center">
-                                <span class="me-2 small fw-bold"><?= (int)$r['df'] ?>%</span>
-                                <div class="progress" style="height: 6px; width: 40px;">
-                                    <div class="progress-bar bg-<?= $r['df'] > 85 ? 'success':'danger' ?>" style="width: <?= $r['df'] ?>%"></div>
+
+        <!-- Receita Estimada -->
+        <div class="col-md-3">
+            <div class="card-dark h-100">
+                <div class="card-label">Receita Estimada</div>
+                <div class="stat-lg" style="margin: 6px 0 4px;">
+                    R$ <?= isset($fin) ? number_format($fin['faturamento_est'],0,',','.') : '—' ?>
+                </div>
+                <div style="font-size:.7rem; color:var(--mist); margin-bottom:12px;">Custo est.: R$ <?= isset($fin) ? number_format($fin['custo_est'],0,',','.') : '—' ?></div>
+                <div style="height:80px;position:relative;"><canvas id="chartFinanceiro"></canvas></div>
+            </div>
+        </div>
+
+        <!-- Volume por Turno -->
+        <div class="col-md-3">
+            <div class="card-dark h-100">
+                <div class="card-label">Volume por Turno (m³)</div>
+                <div style="height:130px;position:relative;"><canvas id="chartTurnos"></canvas></div>
+            </div>
+        </div>
+
+        <!-- Distribuição temporal -->
+        <div class="col-md-3">
+            <div class="card-dark h-100">
+                <div class="card-label">Distribuição do Tempo (%)</div>
+                <div style="height:130px;position:relative;"><canvas id="graficoPizzaTempo"></canvas></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════
+         BLOCO 2 — INDICADORES DO PERÍODO
+    ══════════════════════════════════════════════════════ -->
+    <div class="section-label">
+        Indicadores Operacionais
+        <span class="badge-section">DF · HM · Pi · Pe · UT</span>
+    </div>
+
+    <div class="period-wrap no-print">
+        <?php foreach([7=>'7 Dias',15=>'15 Dias',30=>'30 Dias',90=>'Trimestre'] as $d=>$lbl):
+            $ativo = (isset($per_dias) && $per_dias==$d) ? 'active' : '';
+        ?>
+        <a href="?periodo=<?=$d?>" class="period-btn <?=$ativo?>"><?=$lbl?></a>
+        <?php endforeach; ?>
+    </div>
+
+    <div class="ind-row mb-3">
+        <?php
+        // Dados com fallback seguro
+        $ind_safe = isset($ind) ? $ind : [];
+        $hcal   = isset($ind_safe['min_cal'])  ? round($ind_safe['min_cal']/60,1)     : 0;
+        $df_pct = isset($ind_safe['df_pct'])   ? $ind_safe['df_pct']                  : 0;
+        $hm_pct = isset($ind_safe['hm_pct'])   ? $ind_safe['hm_pct']                  : 0;
+        $p1_pct = isset($ind_safe['p1_pct'])   ? $ind_safe['p1_pct']                  : 0;
+        $p2_pct = isset($ind_safe['p2_pct'])   ? $ind_safe['p2_pct']                  : 0;
+        $ut_pct = isset($ind_safe['ut_pct'])   ? $ind_safe['ut_pct']                  : 0;
+        $mec_pct= isset($ind_safe['mec_pct'])  ? $ind_safe['mec_pct']                 : (isset($ind_safe['paradas']['mecanica'],$ind_safe['min_cal']) && $ind_safe['min_cal']>0 ? ($ind_safe['paradas']['mecanica']/$ind_safe['min_cal'])*100 : 0);
+        $ele_pct= isset($ind_safe['ele_pct'])  ? $ind_safe['ele_pct']                 : (isset($ind_safe['paradas']['eletrica'],$ind_safe['min_cal']) && $ind_safe['min_cal']>0 ? ($ind_safe['paradas']['eletrica']/$ind_safe['min_cal'])*100 : 0);
+        $ut_meta= $ut_pct >= 80;
+        ?>
+        <div class="ind-col">
+            <div class="card-label">Horas Calendário</div>
+            <div class="stat-md"><?= $hcal ?>h</div>
+            <div style="font-size:.6rem;color:var(--mist);margin-top:4px;">Período analisado</div>
+        </div>
+        <div class="ind-col <?= $df_pct>=90?'meta-ok':($df_pct>=75?'meta-warn':'meta-bad') ?>">
+            <div class="card-label">Disp. Física (DF)</div>
+            <div class="stat-md" style="color:<?= $df_pct>=90?'var(--success)':($df_pct>=75?'var(--warn)':'var(--danger)') ?>"><?= number_format($df_pct,1) ?>%</div>
+            <div class="pbar"><div class="pbar-fill <?= $df_pct>=90?'fill-success':($df_pct>=75?'fill-warning':'fill-danger') ?>" style="width:<?= min(100,$df_pct) ?>%"></div></div>
+            <div style="font-size:.6rem;color:var(--mist);margin-top:4px;">HM Impacto</div>
+        </div>
+        <div class="ind-col">
+            <div class="card-label">HM — Manutenção</div>
+            <div class="stat-md" style="color:var(--danger)"><?= number_format($hm_pct,1) ?>%</div>
+            <div style="font-size:.62rem;color:var(--mist);margin-top:5px;">
+                Mec: <?= number_format($mec_pct,1) ?>% &nbsp;·&nbsp; Ele: <?= number_format($ele_pct,1) ?>%
+            </div>
+        </div>
+        <div class="ind-col">
+            <div class="card-label">Pi — Operação</div>
+            <div class="stat-md" style="color:var(--info)"><?= number_format($p1_pct,1) ?>%</div>
+            <div class="pbar"><div class="pbar-fill fill-info" style="width:<?= min(100,$p1_pct) ?>%"></div></div>
+        </div>
+        <div class="ind-col">
+            <div class="card-label">Pe — Itaminas</div>
+            <div class="stat-md" style="color:var(--warn)"><?= number_format($p2_pct,1) ?>%</div>
+            <div class="pbar"><div class="pbar-fill fill-warning" style="width:<?= min(100,$p2_pct) ?>%"></div></div>
+        </div>
+        <div class="ind-col <?= $ut_meta?'meta-ok':'meta-warn' ?>">
+            <div class="card-label" style="display:flex;justify-content:space-between;align-items:center;">
+                Utilização Efetiva
+                <span style="font-size:.52rem;background:<?=$ut_meta?'var(--success)':'var(--warn)'?>;color:var(--ink);padding:1px 6px;border-radius:20px;font-weight:700;">META 80%</span>
+            </div>
+            <div class="stat-lg" style="color:<?= $ut_meta?'var(--success)':'var(--warn)' ?>">
+                <?= number_format($ut_pct,1,',','.') ?>%
+            </div>
+            <div class="pbar">
+                <div class="pbar-fill <?= $ut_meta?'fill-success':'fill-warning' ?>" style="width:<?= min(100,$ut_pct) ?>%"></div>
+            </div>
+            <small style="font-size:.6rem;color:var(--mist);"><?= $ut_meta?'Dentro da meta':'Abaixo da meta' ?></small>
+        </div>
+    </div>
+
+    <!-- HM Aproveitado -->
+    <?php $par = isset($per_res) ? $per_res : []; ?>
+    <div class="aprov-strip mb-4 no-print">
+        <div style="font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--warn);margin-bottom:8px;">
+            <i class="bi bi-wrench me-1"></i> HM Aproveitado em Janela Pe (Manutenção Oportunista)
+        </div>
+        <div style="display:flex;gap:2.5rem;flex-wrap:wrap;font-size:.8rem;">
+            <div><span style="color:var(--mist);">Mecânica:</span> <strong style="color:var(--cloud);"><?= isset($par['mecanica_aprov']) ? round($par['mecanica_aprov']/60,1) : '—' ?>h</strong></div>
+            <div><span style="color:var(--mist);">Elétrica:</span>  <strong style="color:var(--cloud);"><?= isset($par['eletrica_aprov']) ? round($par['eletrica_aprov']/60,1) : '—' ?>h</strong></div>
+            <div><span style="color:var(--mist);">Processo:</span>  <strong style="color:var(--cloud);"><?= isset($par['processo_aprov']) ? round($par['processo_aprov']/60,1) : '—' ?>h</strong></div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════
+         BLOCO 3 — GRÁFICOS DO PERÍODO
+    ══════════════════════════════════════════════════════ -->
+    <div class="section-label">
+        Análise Gráfica do Período
+        <span class="badge-section">Tendências · Distribuição</span>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-7">
+            <div class="card-dark">
+                <div class="card-label">Horas Reais por Categoria</div>
+                <div style="height:160px;position:relative;"><canvas id="graficoBarrasHoras"></canvas></div>
+            </div>
+        </div>
+        <div class="col-md-5">
+            <div class="card-dark">
+                <div class="card-label">Evolução Diária — Volume (m³)</div>
+                <div style="height:160px;position:relative;"><canvas id="graficoEvolucaoVolume"></canvas></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════
+         BLOCO 4 — DETALHAMENTO DE PRODUÇÃO
+    ══════════════════════════════════════════════════════ -->
+    <div class="section-label">
+        Detalhamento de Produção
+        <span class="badge-section"><?= isset($data_inicio,$data_fim) ? "$data_inicio a $data_fim" : '' ?></span>
+    </div>
+
+    <div class="card-dark p-0 mb-4" style="overflow:hidden;">
+        <table class="ore-table">
+            <thead>
+                <tr>
+                    <th>Data / Turno</th>
+                    <th>Paradas</th>
+                    <th style="color:#4CAF50;">High (m³)</th>
+                    <th style="color:#E0A84F;">STD (m³)</th>
+                    <th style="color:#D94F4F;">Low (m³)</th>
+                    <th>Total Real</th>
+                    <th>DF %</th>
+                    <th>Operador</th>
+                    <th class="no-print" style="text-align:center;">Eng.</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php
+                $rows_safe = isset($rows) ? $rows : [];
+                $modais_eng = '';
+                if(empty($rows_safe)):
+                ?>
+                <tr>
+                    <td colspan="9" style="text-align:center;padding:2.5rem;color:var(--mist);">
+                        <i class="bi bi-inbox" style="font-size:2rem;display:block;margin-bottom:0.5rem;opacity:0.3;"></i>
+                        Nenhum dado encontrado para o período selecionado.
+                    </td>
+                </tr>
+                <?php else: foreach($rows_safe as $idx => $r):
+                    // Normaliza campos com fallback seguro
+                    $r_data    = $r['data_registro'] ?? $r['data_rdo'] ?? '';
+                    $r_turno   = $r['turno'] ?? '—';
+                    $r_paradas = $r['min_paradas'] ?? 0;
+                    $r_high    = $r['v_high'] ?? 0;
+                    $r_std     = $r['v_std']  ?? 0;
+                    $r_low     = $r['v_low']  ?? 0;
+                    $r_total   = $r['total_m3'] ?? $r['volume_m3'] ?? ($r_high+$r_std+$r_low);
+                    $r_df      = $r['df'] ?? 0;
+                    $r_oper    = $r['operador'] ?? '—';
+                    $df_cor    = $r_df>=90?'var(--success)':($r_df>=75?'var(--warn)':'var(--danger)');
+                ?>
+                <tr>
+                    <td>
+                        <strong><?= $r_data ? date('d/m/Y', strtotime($r_data)) : '—' ?></strong>
+                        <span class="tag-turno" style="margin-left:6px;"><?= htmlspecialchars($r_turno) ?></span>
+                    </td>
+                    <td style="color:<?= $r_paradas>30?'var(--danger)':'var(--mist)' ?>;font-weight:600;">
+                        <?= round($r_paradas) ?> min
+                    </td>
+                    <td style="color:var(--success);font-weight:700;"><?= number_format($r_high,1) ?></td>
+                    <td style="color:var(--warn);font-weight:700;"><?= number_format($r_std,1) ?></td>
+                    <td style="color:var(--danger);font-weight:700;"><?= number_format($r_low,1) ?></td>
+                    <td style="font-weight:700;color:var(--white);"><?= number_format($r_total,1) ?></td>
+                    <td>
+                        <div style="display:flex;align-items:center;gap:7px;">
+                            <strong style="font-size:.78rem;color:<?=$df_cor?>"><?= (int)$r_df ?>%</strong>
+                            <div class="pbar" style="width:44px;margin:0;">
+                                <div class="pbar-fill <?= $r_df>=90?'fill-success':($r_df>=75?'fill-warning':'fill-danger') ?>" style="width:<?= min(100,$r_df) ?>%"></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td style="color:var(--mist);font-size:.78rem;"><?= htmlspecialchars($r_oper) ?></td>
+                    <td class="no-print" style="text-align:center;">
+                        <button class="btn-icon" data-bs-toggle="modal" data-bs-target="#m-<?=$idx?>">
+                            <i class="bi bi-search"></i>
+                        </button>
+                    </td>
+                </tr>
+
+                <?php
+                // Monta HTML do modal em buffer para evitar divs soltas dentro de <tbody>
+                ob_start();
+                ?>
+                <div class="modal fade" id="m-<?=$idx?>" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-lg">
+                        <div class="modal-content border-0">
+                            <div class="modal-header-dark d-flex justify-content-between align-items-center">
+                                <span style="color:var(--ore);font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:.95rem;letter-spacing:.05em;text-transform:uppercase;">
+                                    <i class="bi bi-speedometer2 me-2"></i>
+                                    Parâmetros de Engenharia — <?= $r_data ? date('d/m', strtotime($r_data)) : '—' ?> / Turno <?= htmlspecialchars($r_turno) ?>
+                                </span>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body-custom">
+
+                                <?php
+                                if(function_exists('calcularParametrosEngenharia')) {
+                                    calcularParametrosEngenharia($r);
+                                } else {
+                                    $D = ['ba'=>0.400,'bp1'=>0.350,'bp2'=>0.380,'bp3'=>0.350,'corr'=>0.500,'vib'=>0.220];
+                                    $ms = function($rpm,$d) { return $rpm>0 ? (pi()*$d*$rpm)/60 : 0; };
+                                    $r['ms_ba']  = $ms($r['ba_01_rpm']??0,  $D['ba']);
+                                    $r['ms_bp1'] = $ms($r['bp_01_rpm']??0,  $D['bp1']);
+                                    $r['ms_bp2'] = $ms($r['bp_02_rpm']??0,  $D['bp2']);
+                                    $r['ms_bp3'] = $ms($r['bp_03_rpm']??0,  $D['bp3']);
+                                    $r['ms_corr']= $ms($r['correia_rpm']??0,$D['corr']);
+                                    $r['ms_vib'] = $ms($r['vibratorio_rpm']??0,$D['vib']);
+                                }
+                                $lim_crit = defined('LIMITE_CRITICO_MS') ? LIMITE_CRITICO_MS : 25.0;
+                                $msColor = function($ms) use($lim_crit) {
+                                    return $ms>=$lim_crit ? 'var(--danger)' : ($ms>20 ? 'var(--warn)' : 'var(--success)');
+                                };
+                                ?>
+
+                                <!-- Bombas -->
+                                <div style="font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--mist);margin-bottom:10px;">
+                                    <i class="bi bi-water me-1"></i> Sistema de Bombeamento
+                                </div>
+                                <div class="row g-2 mb-4">
+                                    <?php
+                                    $bombas = [
+                                        'BA 01' => ['rpm'=>$r['ba_01_rpm']??0,  'ms'=>$r['ms_ba']],
+                                        'BP 01' => ['rpm'=>$r['bp_01_rpm']??0,  'ms'=>$r['ms_bp1']],
+                                        'BP 02' => ['rpm'=>$r['bp_02_rpm']??0,  'ms'=>$r['ms_bp2']],
+                                        'BP 03' => ['rpm'=>$r['bp_03_rpm']??0,  'ms'=>$r['ms_bp3']],
+                                    ];
+                                    foreach($bombas as $nb=>$b):
+                                        $cor = $msColor($b['ms']);
+                                    ?>
+                                    <div class="col-md-3 col-6">
+                                        <div class="param-card">
+                                            <div class="p-label"><?= $nb ?></div>
+                                            <div class="p-val"><?= (int)$b['rpm'] ?></div>
+                                            <div class="p-unit">RPM</div>
+                                            <div class="p-ms" style="color:<?=$cor?>;background:<?=$cor?>1a;">
+                                                <?= number_format($b['ms'],2) ?> m/s
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <?php endforeach; ?>
+                                </div>
+
+                                <!-- Mecânica & Vibração -->
+                                <div style="font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--mist);margin-bottom:10px;">
+                                    <i class="bi bi-gear me-1"></i> Mecânica &amp; Vibração
+                                </div>
+                                <div class="row g-2 mb-4">
+                                    <?php
+                                    $mec_params = [
+                                        'Correia'    => ['val'=>$r['correia_rpm']??0,     'ms'=>$r['ms_corr'], 'unit'=>'RPM',  'cor'=>'#d97706'],
+                                        'Vibratório' => ['val'=>$r['vibratorio_rpm']??0,  'ms'=>$r['ms_vib'],  'unit'=>'RPM',  'cor'=>'#0891b2'],
+                                        'Amplitude'  => ['val'=>$r['amplitude_vibratorio']??0, 'ms'=>null,     'unit'=>'mm',   'cor'=>'#6366f1'],
+                                    ];
+                                    foreach($mec_params as $nm=>$mp):
+                                    ?>
+                                    <div class="col-md-4">
+                                        <div class="param-card" style="border-left:3px solid <?=$mp['cor']?>;">
+                                            <div class="p-label"><?=$nm?></div>
+                                            <div class="p-val" style="color:<?=$mp['cor']?>"><?= number_format($mp['val'],2) ?></div>
+                                            <div class="p-unit"><?=$mp['unit']?></div>
+                                            <?php if($mp['ms']!==null): ?>
+                                            <div class="p-ms" style="color:<?=$mp['cor']?>;background:<?=$mp['cor']?>1a;">
+                                                <?= number_format($mp['ms'],2) ?> m/s
+                                            </div>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <?php endforeach; ?>
+                                </div>
+
+                                <!-- Rodapé do modal -->
+                                <div style="display:flex;justify-content:space-between;align-items:center;background:var(--steel);border-radius:4px;padding:10px 14px;border:1px solid var(--line);">
+                                    <div>
+                                        <div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;">Operador</div>
+                                        <div style="font-weight:700;color:var(--white);"><?= htmlspecialchars($r_oper) ?></div>
+                                    </div>
+                                    <div style="text-align:right;">
+                                        <div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;">DF do Turno</div>
+                                        <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.5rem;font-weight:700;color:<?=$df_cor?>;">
+                                            <?= number_format($r_df,1) ?>%
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                        </td>
-                        <td class="no-print">
-                            <button class="btn btn-sm btn-outline-secondary border-0" data-bs-toggle="modal" data-bs-target="#m-<?= $idx ?>">
-                                <i class="bi bi-search"></i>
-                            </button>
-                        </td>
-                    </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
-
-    <div class="row g-4 mb-4">
-        <div class="col-md-4">
-            <div class="card card-report p-4 h-100 bg-dark text-white">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h6 class="fw-bold mb-0 text-uppercase tracking-wider">Meta</h6>
-                    <i class="bi bi-target text-warning fs-5"></i>
-                </div>
-                <div class="text-center my-3">
-                    <h1 class="display-5 fw-bold mb-0 text-warning"><?= number_format($percentual_atingimento, 1) ?>%</h1>
-                    <span class="text-white-50 small">Progresso do período</span>
-                </div>
-                <div class="mt-4">
-                    <div class="d-flex justify-content-between small mb-1"><span>Produção Real</span><span><?= number_format(array_sum($total_geral), 1) ?> m³</span></div>
-                    <div class="progress" style="height:6px; background: rgba(255,255,255,0.1);">
-                        <div class="progress-bar bg-warning" style="width:<?= min(100, $percentual_atingimento) ?>%"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-md-4">
-            <div class="card card-report p-4 h-100">
-                <h6 class="fw-bold mb-3 text-muted text-uppercase">Distribuição por Categoria</h6>
-                <div style="height: 200px;"><canvas id="chartTurnos"></canvas></div>
-            </div>
-        </div>
-        
-        <div class="col-md-4">
-            <div class="card card-report p-4 h-100 border-start border-4 border-success">
-                <div class="d-flex justify-content-between mb-2">
-                    <h6 class="fw-bold text-muted text-uppercase">Receita Estimada</h6>
-                    <span class="badge bg-success-subtle text-success">Previsão</span>
-                </div>
-                <h2 class="fw-bold text-dark mb-3">R$ <?= number_format($ganho_total, 2, ',', '.') ?></h2>
-                <div style="height: 150px;"><canvas id="chartFinanceiro"></canvas></div>
-            </div>
-        </div>
-    </div>
-    <div class="d-flex justify-content-end mb-3">
-    <div class="btn-group shadow-sm">
-        <a href="?periodo=7" class="btn btn-sm btn-outline-secondary <?= $per_dias_sel == 7 ? 'active' : '' ?>">7 Dias</a>
-        <a href="?periodo=15" class="btn btn-sm btn-outline-secondary <?= $per_dias_sel == 15 ? 'active' : '' ?>">15 Dias</a>
-        <a href="?periodo=30" class="btn btn-sm btn-outline-secondary <?= $per_dias_sel == 30 ? 'active' : '' ?>">30 Dias</a>
-    </div>
-</div>
-
-<div class="card border-0 shadow-sm p-3 mb-4">
-    <div class="row text-center align-items-center">
-        <div class="col border-end">
-            <small class="text-muted fw-bold small text-uppercase" style="font-size: 0.6rem;">Horas Calendário</small>
-            <h4 class="fw-bold mb-0"><?= round($per_min_cal / 60, 1) ?>h</h4>
-        </div>
-
-        <div class="col border-end">
-            <h6 class="text-muted fw-bold small text-uppercase" style="font-size: 0.6rem;">Disp. Física (DF)</h6>
-            <h4 class="fw-bold mb-0 text-success"><?= number_format($per_df_pct, 1) ?>%</h4>
-            <small class="text-muted" style="font-size: 0.55rem;">Impacto HM</small>
-        </div>
-
-        <div class="col border-end">
-            <h6 class="text-muted fw-bold small text-uppercase" style="font-size: 0.6rem;">HM - Manutenção</h6>
-            <h5 class="fw-bold mb-0 text-danger"><?= number_format($per_hm_pct, 1) ?>%</h5>
-            <div class="d-flex justify-content-center gap-2" style="font-size: 0.55rem;">
-                <span class="text-muted">M: <?= number_format(($per_res['mecanica']/$per_min_cal)*100, 1) ?>%</span>
-                <span class="text-muted">E: <?= number_format(($per_res['eletrica']/$per_min_cal)*100, 1) ?>%</span>
-            </div>
-        </div>
-
-        <div class="col border-end">
-            <div class="row g-0">
-                <div class="col border-end">
-                    <h6 class="text-muted fw-bold small text-uppercase" style="font-size: 0.6rem;">P i - Operação</h6>
-                    <h5 class="fw-bold mb-0 text-primary"><?= number_format($per_p1_pct, 1) ?>%</h5>
-                </div>
-                <div class="col">
-                    <h6 class="text-muted fw-bold small text-uppercase" style="font-size: 0.6rem;">P e - Itaminas</h6>
-                    <h5 class="fw-bold mb-0 text-warning"><?= number_format($per_p2_pct, 1) ?>%</h5>
-                </div>
-            </div>
-        </div>
-
-        <div class="col bg-light rounded py-2 border-top border-4 border-<?= $per_cor_meta ?>">
-            <h6 class="text-dark fw-bold small text-uppercase" style="font-size: 0.65rem;">
-                Utilização Efetiva 
-                <span class="badge bg-<?= $per_cor_meta ?> float-end" style="font-size: 0.5rem;">META 80%</span>
-            </h6>
-            <h3 class="fw-bold mb-0 text-<?= $per_cor_meta ?>">
-                <?= number_format($per_ut_pct, 1, ',', '.') ?>%
-            </h3>
-            <div class="progress mt-2 mx-auto" style="height: 6px; width: 80%;">
-                <div class="progress-bar bg-<?= $per_cor_meta ?>" style="width: <?= min(100, $per_ut_pct) ?>%"></div>
-            </div>
-            <div class="d-flex justify-content-between align-items-center mt-1">
-                <small class="text-muted" style="font-size: 0.6rem;">Período Selecionado</small>
-                <small class="fw-bold text-<?= $per_cor_meta ?>" style="font-size: 0.6rem;"><?= $per_status_txt ?></small>
-            </div>
-        </div>
-    </div>
-
-    <div class="row mt-3 border-top pt-2 g-2">
-        <div class="col-12">
-            <small class="text-muted fw-bold text-uppercase d-block mb-1" style="font-size: 0.55rem;">
-                <i class="fas fa-tools me-1"></i> HM Aproveitado em Janela P e (Manutenção Preventiva Oportunista)
-            </small>
-            <div class="d-flex gap-4 justify-content-center">
-                <div class="small">
-                    <span class="text-secondary" style="font-size: 0.6rem;">Mecânica:</span> 
-                    <b class="text-dark"><?= round($per_res['mecanica_aprov'] / 60, 1) ?>h</b>
-                </div>
-                <div class="small border-start ps-3">
-                    <span class="text-secondary" style="font-size: 0.6rem;">Elétrica:</span> 
-                    <b class="text-dark"><?= round($per_res['eletrica_aprov'] / 60, 1) ?>h</b>
-                </div>
-                <div class="small border-start ps-3">
-                    <span class="text-secondary" style="font-size: 0.6rem;">Processo:</span> 
-                    <b class="text-dark"><?= round($per_res['processo_aprov'] / 60, 1) ?>h</b>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-
-<div class="row">
-    <div class="col-xl-4 col-lg-5">
-        <div class="card shadow mb-4 border-0">
-            <div class="card-header py-3 bg-white">
-                <h6 class="m-0 font-weight-bold text-primary">Distribuição do Tempo (%)</h6>
-            </div>
-            <div class="card-body">
-                <div class="chart-pie pt-4 pb-2">
-                    <canvas id="graficoPizzaTempo"></canvas>
-                </div>
-                <div class="mt-4 text-center small">
-                    <span class="mr-2"><i class="fas fa-circle text-success"></i> Produção</span>
-                    <span class="mr-2"><i class="fas fa-circle text-primary"></i> P1</span>
-                    <span class="mr-2"><i class="fas fa-circle text-warning"></i> P2</span>
-                    <span class="mr-2"><i class="fas fa-circle text-danger"></i> HM</span>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-xl-8 col-lg-7">
-        <div class="card shadow mb-4 border-0">
-            <div class="card-header py-3 bg-white">
-                <h6 class="m-0 font-weight-bold text-primary">Horas Reais por Categoria (h)</h6>
-            </div>
-            <div class="card-body">
-                <div class="chart-bar">
-                    <canvas id="graficoBarrasHoras"></canvas>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-
-<div class="card shadow-sm border-0 mb-3">
-    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h6 class="m-0 font-weight-bold text-primary">
-            <i class="fas fa-chart-line mr-2"></i>Indicadores: Último RDO 
-            <small class="text-muted ml-2">(ID: #<?= $ult_id ?> | Data: <?= date('d/m/Y', strtotime($ult_data)) ?>)</small>
-        </h6>
-        <?php $ult_cor = ($ult_ut_pct >= 80) ? 'success' : 'warning'; ?>
-        <span class="badge badge-<?= $ult_cor ?> px-3 py-2">
-            <?= ($ult_ut_pct >= 80) ? 'Dentro da Meta' : 'Abaixo da Meta' ?>
-        </span>
-    </div>
-    
-    <div class="card-body">
-        <div class="row text-center">
-            <div class="col-md-4 mb-3 border-right">
-                <div class="text-xs font-weight-bold text-secondary text-uppercase mb-1">Disp. Física (DF)</div>
-                <div class="h4 mb-0 font-weight-bold text-dark"><?= number_format($ult_df_pct, 1) ?>%</div>
-                <div class="progress progress-sm mt-2">
-                    <div class="progress-bar bg-success" style="width: <?= $ult_df_pct ?>%"></div>
-                </div>
-                <small class="text-muted" style="font-size: 0.6rem;">Impacto apenas de Manutenção (HM)</small>
-            </div>
-
-            <div class="col-md-4 mb-3 border-right">
-                <div class="text-xs font-weight-bold text-secondary text-uppercase mb-1">Utilização (UT)</div>
-                <div class="h4 mb-0 font-weight-bold text-<?= $ult_cor ?>"><?= number_format($ult_ut_pct, 1) ?>%</div>
-                <div class="progress progress-sm mt-2">
-                    <div class="progress-bar bg-<?= $ult_cor ?>" style="width: <?= $ult_ut_pct ?>%"></div>
-                </div>
-                <small class="text-muted" style="font-size: 0.6rem;">Meta: 80.0% (Descontado P i, P e e HM)</small>
-            </div>
-
-            <div class="col-md-4 mb-3">
-                <div class="text-xs font-weight-bold text-secondary text-uppercase mb-1">Tempo Calendário</div>
-                <div class="h4 mb-0 font-weight-bold text-dark"><?= round($ult_min_cal / 60, 1) ?>h</div>
-                <p class="text-muted small mt-2 mb-0">Base: 08:00 às 20:00</p>
-                <small class="badge badge-light border text-dark font-weight-normal">
-                    <?= ($ult_data == date('Y-m-d')) ? 'Turno em andamento' : 'Turno Encerrado' ?>
-                </small>
-            </div>
-        </div>
-
-        <hr>
-
-        <div class="row mt-3">
-            <div class="col-6">
-                <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">Paradas P i (Operação)</div>
-                <div class="d-flex align-items-center justify-content-between">
-                    <span class="h5 mb-0 font-weight-bold text-gray-800"><?= round($ult_res['p1'] / 60, 1) ?>h</span>
-                    <span class="badge badge-primary-soft text-primary" style="background-color: #e0e7ff;"><?= number_format($ult_p1_pct, 1) ?>%</span>
-                </div>
-                <div class="progress progress-sm mt-2" style="height: 4px;">
-                    <div class="progress-bar bg-primary" style="width: <?= $ult_p1_pct ?>%"></div>
-                </div>
-            </div>
-
-            <div class="col-6 border-left">
-                <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">Paradas P e (Itaminas)</div>
-                <div class="d-flex align-items-center justify-content-between">
-                    <span class="h5 mb-0 font-weight-bold text-gray-800"><?= round($ult_res['p2'] / 60, 1) ?>h</span>
-                    <span class="badge badge-warning-soft text-warning" style="background-color: #fef3c7;"><?= number_format($ult_p2_pct, 1) ?>%</span>
-                </div>
-                <div class="progress progress-sm mt-2" style="height: 4px;">
-                    <div class="progress-bar bg-warning" style="width: <?= $ult_p2_pct ?>%"></div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-
-
-<div class="row mb-4">
-    <div class="col-md-6 mb-3">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-body p-3">
-                <h6 class="text-muted fw-bold small text-uppercase mb-3" style="font-size: 0.65rem;">
-                    <i class="fas fa-tools me-2 text-primary"></i>Manutenção Realizada (Total RDO)
-                </h6>
-                <div class="row text-center">
-                    <div class="col border-end">
-                        <small class="text-muted d-block mb-1" style="font-size: 0.55rem;">MECÂNICA</small>
-                        <h5 class="fw-bold mb-0 text-dark"><?= round($ult_res['mecanica'] / 60, 1) ?>h</h5>
-                    </div>
-                    <div class="col border-end">
-                        <small class="text-muted d-block mb-1" style="font-size: 0.55rem;">ELÉTRICA</small>
-                        <h5 class="fw-bold mb-0 text-dark"><?= round($ult_res['eletrica'] / 60, 1) ?>h</h5>
-                    </div>
-                    <div class="col">
-                        <small class="text-muted d-block mb-1" style="font-size: 0.55rem;">PROCESSO</small>
-                        <h5 class="fw-bold mb-0 text-dark"><?= round($ult_res['processo'] / 60, 1) ?>h</h5>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-md-6 mb-3">
-        <div class="card border-0 shadow-sm bg-light h-100 border-start border-warning" style="border-width: 4px !important;">
-            <div class="card-body p-3">
-                <h6 class="text-warning fw-bold small text-uppercase mb-3" style="font-size: 0.65rem;">
-                    <i class="fas fa-clock me-2"></i>Aproveitado em Janela Itaminas (Pe)
-                </h6>
-                <div class="row text-center">
-                    <?php 
-                    $manuts = [
-                        'MEC (P2)' => ['total' => $ult_res['mecanica'], 'aprov' => $ult_res['mecanica_aprov']],
-                        'ELE (P2)' => ['total' => $ult_res['eletrica'], 'aprov' => $ult_res['eletrica_aprov']],
-                        'PROC (P2)' => ['total' => $ult_res['processo'], 'aprov' => $ult_res['processo_aprov']]
-                    ];
-                    
-                    foreach($manuts as $label => $dados): 
-                        // O cálculo assume que 'total' está em minutos e 'aprov' em horas decimais (conforme função revisada)
-                        // Se 'aprov' já for retornado em horas, não dividimos por 60.
-                        $total_horas = $dados['total'] / 60;
-                        $pct_aprov = ($total_horas > 0) ? ($dados['aprov'] / $total_horas) * 100 : 0;
-                    ?>
-                    <div class="col">
-                        <small class="text-muted d-block mb-1" style="font-size: 0.55rem;"><?= $label ?></small>
-                        <h5 class="fw-bold mb-0 text-warning"><?= round($dados['aprov'], 1) ?>h</h5>
-                        <div class="progress mt-1" style="height: 3px; width: 50%; margin: 0 auto;">
-                            <div class="progress-bar bg-warning" style="width: <?= min(100, $pct_aprov) ?>%"></div>
                         </div>
                     </div>
-                    <?php endforeach; ?>
+                </div>
+                <?php $modais_eng .= ob_get_clean(); endforeach; endif; ?>
+            </tbody>
+        </table>
+    </div>
+    <?= $modais_eng  // Modais renderizados fora do card-dark/table para evitar invalidação de layout ?>
+
+    <!-- ══════════════════════════════════════════════════════
+         BLOCO 5 — ÚLTIMO RDO
+    ══════════════════════════════════════════════════════ -->
+    <?php if(isset($ult) && $ult): ?>
+    <div class="section-label">
+        Último RDO
+        <span class="badge-section">ID #<?= $ult['id'] ?> — <?= isset($ult['data']) ? date('d/m/Y', strtotime($ult['data'])) : '—' ?></span>
+    </div>
+
+    <div class="ind-row mb-3">
+        <div class="ind-col">
+            <div class="card-label">Horas Calendário</div>
+            <div class="stat-md"><?= round(($ult['min_cal']??0)/60,1) ?>h</div>
+            <small style="font-size:.6rem;color:var(--mist);">
+                <?= ($ult['em_andamento']??false) ? 'Turno em andamento' : 'Turno encerrado' ?>
+            </small>
+        </div>
+        <div class="ind-col <?= ($ult['df_pct']??0)>=90?'meta-ok':'meta-warn' ?>">
+            <div class="card-label">Disp. Física (DF)</div>
+            <div class="stat-md" style="color:var(--success)"><?= number_format($ult['df_pct']??0,1) ?>%</div>
+            <div class="pbar"><div class="pbar-fill fill-success" style="width:<?= min(100,$ult['df_pct']??0) ?>%"></div></div>
+        </div>
+        <div class="ind-col">
+            <div class="card-label">Pi — Operação</div>
+            <div class="stat-md" style="color:var(--info)"><?= round(($ult['res']['p1']??0)/60,1) ?>h</div>
+            <div style="font-size:.65rem;color:var(--mist);"><?= number_format($ult['p1_pct']??0,1) ?>% do calendário</div>
+        </div>
+        <div class="ind-col">
+            <div class="card-label">Pe — Itaminas</div>
+            <div class="stat-md" style="color:var(--warn)"><?= round(($ult['res']['p2']??0)/60,1) ?>h</div>
+            <div style="font-size:.65rem;color:var(--mist);"><?= number_format($ult['p2_pct']??0,1) ?>% do calendário</div>
+        </div>
+        <div class="ind-col <?= ($ult['ut_pct']??0)>=80?'meta-ok':'meta-warn' ?>">
+            <div class="card-label" style="display:flex;justify-content:space-between;align-items:center;">
+                Utilização (UT)
+                <span style="font-size:.52rem;background:<?=($ult['ut_pct']??0)>=80?'var(--success)':'var(--warn)'?>;color:var(--ink);padding:1px 6px;border-radius:20px;font-weight:700;">META 80%</span>
+            </div>
+            <div class="stat-lg" style="color:<?= ($ult['ut_pct']??0)>=80?'var(--success)':'var(--warn)' ?>">
+                <?= number_format($ult['ut_pct']??0,1,',','.') ?>%
+            </div>
+            <div class="pbar">
+                <div class="pbar-fill <?= ($ult['ut_pct']??0)>=80?'fill-success':'fill-warning' ?>" style="width:<?= min(100,$ult['ut_pct']??0) ?>%"></div>
+            </div>
+            <small style="font-size:.6rem;color:var(--mist);"><?= $ult['status_txt']??'' ?></small>
+        </div>
+    </div>
+
+    <!-- Paradas do Último RDO -->
+    <div class="card-dark p-0 mb-4" style="overflow:hidden;">
+        <div style="padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:0.6rem;">
+            <i class="bi bi-clock-history" style="color:var(--ore);"></i>
+            <span style="font-family:'Barlow Condensed',sans-serif;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--mist);">
+                Paradas do Último RDO
+            </span>
+        </div>
+        <table class="ore-table">
+            <thead>
+                <tr>
+                    <th style="text-align:left;">Área / Tipo</th>
+                    <th>Início</th>
+                    <th>Término</th>
+                    <th>Duração</th>
+                    <th>Motivo</th>
+                    <th style="text-align:center;">Aprov. Pe</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if(!empty($ult['paradas'])): foreach($ult['paradas'] as $p):
+                    $area_lc = mb_strtolower($p['area']??'','UTF-8');
+                    if(strpos($area_lc,'itaminas')!==false)       $tag_style='background:rgba(224,168,79,0.15);color:var(--warn)';
+                    elseif(strpos($area_lc,'mecanica')!==false||strpos($area_lc,'eletrica')!==false) $tag_style='background:rgba(217,79,79,0.15);color:var(--danger)';
+                    else $tag_style='background:rgba(91,155,213,0.15);color:var(--info)';
+                    $h_fim = (!empty($p['horario_retomada'])&&$p['horario_retomada']!=='00:00:00')
+                             ? date('H:i',strtotime($p['horario_retomada']))
+                             : date('H:i',strtotime($p['hora_termino']??'00:00'));
+                ?>
+                <tr>
+                    <td>
+                        <span style="<?=$tag_style?>;font-size:.65rem;font-weight:700;padding:2px 9px;border-radius:20px;display:inline-block;">
+                            <?= htmlspecialchars($p['area']??'') ?>
+                        </span>
+                    </td>
+                    <td><?= isset($p['hora_inicio']) ? date('H:i',strtotime($p['hora_inicio'])) : '—' ?></td>
+                    <td><?= $h_fim ?></td>
+                    <td style="font-weight:700;color:var(--cloud);"><?= round(($p['real_min']??0)/60,1) ?>h</td>
+                    <td style="color:var(--mist);font-size:.78rem;"><?= htmlspecialchars($p['motivo']??'') ?></td>
+                    <td style="text-align:center;">
+                        <?php if(!empty($p['aproveitado_p2'])&&$p['aproveitado_p2']==='Sim'): ?>
+                            <i class="bi bi-check-circle-fill" style="color:var(--success)"></i>
+                        <?php else: ?>
+                            <span style="color:rgba(136,153,170,0.3);">—</span>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                <?php endforeach; else: ?>
+                <tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--mist);">Nenhum registro de parada.</td></tr>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
+
+    <!-- ══════════════════════════════════════════════════════
+         BLOCO 6 — RESUMO FINANCEIRO
+    ══════════════════════════════════════════════════════ -->
+    <div class="section-label">
+        Resumo Financeiro
+        <span class="badge-section">Faturamento · Custo · Margem</span>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <?php
+        $fin_s = isset($fin) ? $fin : [];
+        $kpis_fin = [
+            ['label'=>'Faturamento Est.',  'val'=>'R$ '.number_format($fin_s['faturamento_est']??0,0,',','.'), 'cor'=>'var(--success)', 'icon'=>'bi-graph-up-arrow'],
+            ['label'=>'Custo Est.',         'val'=>'R$ '.number_format($fin_s['custo_est']??0,0,',','.'),       'cor'=>'var(--danger)',  'icon'=>'bi-arrow-down-circle'],
+            ['label'=>'Margem Est.',        'val'=>'R$ '.number_format($fin_s['lucro_est']??0,0,',','.'),       'cor'=>'var(--ore)',     'icon'=>'bi-cash-stack'],
+            ['label'=>'Atingimento Meta',   'val'=>number_format($fin_s['pct_atingimento']??0,1).'%',          'cor'=>'var(--info)',    'icon'=>'bi-bullseye'],
+        ];
+        foreach($kpis_fin as $k):
+        ?>
+        <div class="col-md-3 col-6">
+            <div class="card-dark" style="display:flex;align-items:center;gap:1rem;">
+                <i class="bi <?=$k['icon']?>" style="font-size:1.8rem;color:<?=$k['cor']?>;opacity:0.7;"></i>
+                <div>
+                    <div class="card-label"><?=$k['label']?></div>
+                    <div class="stat-md" style="color:<?=$k['cor']?>"><?=$k['val']?></div>
                 </div>
             </div>
         </div>
+        <?php endforeach; ?>
     </div>
-</div>
 
-<div class="card mt-3 shadow-sm border-0">
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-sm table-hover mb-0" style="font-size: 0.75rem;">
-                <thead class="bg-light text-muted text-uppercase">
-                    <tr>
-                        <th class="ps-3 py-2">Área / Tipo</th>
-                        <th class="py-2">Início</th>
-                        <th class="py-2">Término</th>
-                        <th class="py-2">Duração</th>
-                        <th class="py-2">Motivo</th>
-                        <th class="pe-3 py-2 text-end">Aprov. Pe</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php 
-                    // Supondo que você use a variável $query_paradas para a listagem
-                    if ($query_paradas && $query_paradas->num_rows > 0):
-                        $query_paradas->data_seek(0);
-                        while($p = $query_paradas->fetch_assoc()): 
-                            $cor_badge = (strpos(mb_strtolower($p['area']), 'itaminas') !== false) ? 'bg-warning text-dark' : 'bg-primary';
-                            if(strpos(mb_strtolower($p['area']), 'mecanica') !== false || strpos(mb_strtolower($p['area']), 'eletrica') !== false) $cor_badge = 'bg-danger';
-                    ?>
-                    <tr class="align-middle">
-                        <td class="ps-3">
-                            <span class="badge <?= $cor_badge ?> rounded-pill" style="font-size: 0.6rem;">
-                                <?= htmlspecialchars($p['area']) ?>
-                            </span>
-                        </td>
-                        <td><?= date('H:i', strtotime($p['hora_inicio'])) ?></td>
-                        <td><?= (!empty($p['horario_retomada']) && $p['horario_retomada'] != '00:00:00') ? date('H:i', strtotime($p['horario_retomada'])) : date('H:i', strtotime($p['hora_termino'])) ?></td>
-                        <td class="fw-bold"><?= round($p['real_min'] / 60, 1) ?>h</td>
-                        <td class="text-muted"><?= htmlspecialchars($p['motivo']) ?></td>
-                        <td class="pe-3 text-end">
-                            <?php if(isset($p['aproveitado_p2']) && $p['aproveitado_p2'] == 'Sim'): ?>
-                                <i class="fas fa-check-circle text-success" title="Aproveitado"></i>
-                            <?php else: ?>
-                                <span class="text-light">-</span>
-                            <?php endif; ?>
-                        </td>
-                    </tr>
-                    <?php endwhile; else: ?>
-                    <tr><td colspan="6" class="text-center py-3 text-muted">Nenhum registro encontrado.</td></tr>
-                    <?php endif; ?>
-                </tbody>
-            </table>
+    <!-- ══════════════════════════════════════════════════════
+         BLOCO 7 — SLOTS DE EXPANSÃO
+         Adicione novos blocos aqui sem quebrar o layout.
+    ══════════════════════════════════════════════════════ -->
+    <div class="section-label">
+        Expansão de Dados
+        <span class="badge-section">Pronto para implementação</span>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <!-- SLOT A: Qualidade do Produto -->
+        <div class="col-md-4">
+            <div class="expansion-slot" style="min-height:140px;">
+                <i class="bi bi-bar-chart-steps"></i>
+                <span>Qualidade do Produto</span>
+                <div style="font-size:.68rem;color:var(--mist);margin-top:.4rem;">Granulometria · Umidade · Rejeito</div>
+            </div>
+        </div>
+        <!-- SLOT B: Indicadores de Segurança -->
+        <div class="col-md-4">
+            <div class="expansion-slot" style="min-height:140px;">
+                <i class="bi bi-shield-exclamation"></i>
+                <span>Indicadores de Segurança</span>
+                <div style="font-size:.68rem;color:var(--mist);margin-top:.4rem;">Quase-acidentes · Inspeções · SESMT</div>
+            </div>
+        </div>
+        <!-- SLOT C: Consumo de Insumos -->
+        <div class="col-md-4">
+            <div class="expansion-slot" style="min-height:140px;">
+                <i class="bi bi-fuel-pump"></i>
+                <span>Consumo de Insumos</span>
+                <div style="font-size:.68rem;color:var(--mist);margin-top:.4rem;">Energia · Combustível · Água</div>
+            </div>
+        </div>
+        <!-- SLOT D: Manutenção Preventiva -->
+        <div class="col-md-6">
+            <div class="expansion-slot" style="min-height:120px;">
+                <i class="bi bi-tools"></i>
+                <span>Manutenção Preventiva — Cronograma</span>
+                <div style="font-size:.68rem;color:var(--mist);margin-top:.4rem;">Calendário de PM · Horas equipamento · Histórico de ordens</div>
+            </div>
+        </div>
+        <!-- SLOT E: RH / Escala de Turnos -->
+        <div class="col-md-6">
+            <div class="expansion-slot" style="min-height:120px;">
+                <i class="bi bi-people"></i>
+                <span>RH / Escala de Turnos</span>
+                <div style="font-size:.68rem;color:var(--mist);margin-top:.4rem;">Presença · Horas extras · Absenteísmo</div>
+            </div>
         </div>
     </div>
-</div>
 
+    <!-- PRINT FOOTER -->
+    <div class="d-none d-print-block text-center" style="margin-top:40px;padding-top:14px;border-top:1px solid #ccc;font-size:.72rem;color:#888">
+        Relatório gerado em <?= date('d/m/Y H:i') ?> · SIGM Master v3.2 · Plus Mineral
+    </div>
 
+</main><!-- /main -->
 
-    
-
-<div class="d-none d-print-block text-center mt-5">
-    <hr>
-    <p class="text-muted small">Relatório gerado em <?= date('d/m/Y H:i') ?> | SIGM MASTER - Plus Mineral</p>
-</div>
-
+<!-- Bootstrap Bundle (modals) -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
 <script>
+/* ── CHART.JS DEFAULTS ────────────────────────────── */
+Chart.defaults.font.family = "'Barlow', system-ui";
+Chart.defaults.color        = '#8899AA';
+// Previne loop infinito de resize: delay de 300ms + redimensionamento suave
+Chart.defaults.responsive = true;
+Chart.defaults.maintainAspectRatio = false;
+Chart.defaults.resizeDelay = 300;
 
-// Configurações Globais
-Chart.defaults.font.family = 'Nunito', '-apple-system,system-ui,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
-Chart.defaults.color = '#858796';
-
-// --- 1. GRÁFICO DE PIZZA ---
-var ctxPizza = document.getElementById("graficoPizzaTempo");
-var graficoPizza = new Chart(ctxPizza, {
-  type: 'doughnut',
-  data: {
-    labels: ["Produção", "P1 (Op)", "P2 (Ita)", "HM (Manut)"],
-    datasets: [{
-      data: [
-        <?= number_format($per_ut_pct, 1) ?>, 
-        <?= number_format($per_p1_pct, 1) ?>, 
-        <?= number_format($per_p2_pct, 1) ?>, 
-        <?= number_format($per_hm_pct, 1) ?>
-      ],
-      backgroundColor: ['#1cc88a', '#4e73df', '#f6c23e', '#e74a3b'],
-      hoverBackgroundColor: ['#17a673', '#2e59d9', '#dda20a', '#be2617'],
-      hoverBorderColor: "rgba(234, 236, 244, 1)",
-    }],
-  },
-  options: {
-    maintainAspectRatio: false,
-    plugins: {
-        tooltip: {
-            callbacks: {
-                label: function(context) { return context.label + ': ' + context.raw + '%'; }
-            }
-        },
-        legend: { display: false }
-    },
-    cutout: '70%',
-  },
+const gridColor  = 'rgba(200,169,110,0.08)';
+const tickColor  = '#8899AA';
+const scaleOpts  = (axis) => ({
+    grid:   { color: axis==='y' ? gridColor : 'transparent' },
+    ticks:  { color: tickColor, font: { size: 10 } },
+    border: { display: false }
 });
 
-// --- 2. GRÁFICO DE BARRAS ---
-var ctxBar = document.getElementById("graficoBarrasHoras");
-var graficoBar = new Chart(ctxBar, {
-  type: 'bar',
-  data: {
-    labels: ["P1 (Op)", "P2 (Ita)", "Mecânica", "Elétrica", "Processo"],
-    datasets: [{
-      label: "Horas",
-      backgroundColor: "#4e73df",
-      hoverBackgroundColor: "#2e59d9",
-      borderColor: "#4e73df",
-      data: [
-        <?= round($per_res['p1'] / 60, 1) ?>, 
-        <?= round($per_res['p2'] / 60, 1) ?>, 
-        <?= round($per_res['mecanica'] / 60, 1) ?>, 
-        <?= round($per_res['eletrica'] / 60, 1) ?>, 
-        <?= round($per_res['processo'] / 60, 1) ?>
-      ],
-    }],
-  },
-  options: {
-    maintainAspectRatio: false,
-    scales: {
-      y: {
-        beginAtZero: true,
-        title: { display: true, text: 'Horas (h)' }
-      }
-    },
-    plugins: {
-        legend: { display: false }
+/* ── DATA FROM PHP ─────────────────────────────────── */
+const finData = {
+    ganho_high: <?= isset($fin['ganho_high']) ? (float)$fin['ganho_high'] : 0 ?>,
+    ganho_std:  <?= isset($fin['ganho_std'])  ? (float)$fin['ganho_std']  : 0 ?>,
+    ganho_low:  <?= isset($fin['ganho_low'])  ? (float)$fin['ganho_low']  : 0 ?>,
+};
+
+const turnosData = {
+    A: { high: <?= isset($stats_turno['A']['high']) ? (float)$stats_turno['A']['high'] : 0 ?>, std: <?= isset($stats_turno['A']['std']) ? (float)$stats_turno['A']['std'] : 0 ?>, low: <?= isset($stats_turno['A']['low']) ? (float)$stats_turno['A']['low'] : 0 ?> },
+    B: { high: <?= isset($stats_turno['B']['high']) ? (float)$stats_turno['B']['high'] : 0 ?>, std: <?= isset($stats_turno['B']['std']) ? (float)$stats_turno['B']['std'] : 0 ?>, low: <?= isset($stats_turno['B']['low']) ? (float)$stats_turno['B']['low'] : 0 ?> },
+    C: { high: <?= isset($stats_turno['C']['high']) ? (float)$stats_turno['C']['high'] : 0 ?>, std: <?= isset($stats_turno['C']['std']) ? (float)$stats_turno['C']['std'] : 0 ?>, low: <?= isset($stats_turno['C']['low']) ? (float)$stats_turno['C']['low'] : 0 ?> },
+    D: { high: <?= isset($stats_turno['D']['high']) ? (float)$stats_turno['D']['high'] : 0 ?>, std: <?= isset($stats_turno['D']['std']) ? (float)$stats_turno['D']['std'] : 0 ?>, low: <?= isset($stats_turno['D']['low']) ? (float)$stats_turno['D']['low'] : 0 ?> },
+};
+
+const periodData = {
+    p1:        <?= isset($per_res['p1'])       ? round($per_res['p1']/60,1)        : 0 ?>,
+    p2:        <?= isset($per_res['p2'])       ? round($per_res['p2']/60,1)        : 0 ?>,
+    mecanica:  <?= isset($per_res['mecanica']) ? round($per_res['mecanica']/60,1)  : 0 ?>,
+    eletrica:  <?= isset($per_res['eletrica']) ? round($per_res['eletrica']/60,1)  : 0 ?>,
+    processo:  <?= isset($per_res['processo']) ? round($per_res['processo']/60,1)  : 0 ?>,
+};
+
+const indData = {
+    ut:  <?= isset($ind['ut_pct'])  ? round($ind['ut_pct'],1)  : 0 ?>,
+    p1:  <?= isset($ind['p1_pct'])  ? round($ind['p1_pct'],1)  : 0 ?>,
+    p2:  <?= isset($ind['p2_pct'])  ? round($ind['p2_pct'],1)  : 0 ?>,
+    hm:  <?= isset($ind['hm_pct'])  ? round($ind['hm_pct'],1)  : 0 ?>,
+};
+
+// Evolução diária de volume (array de rows)
+const rowsVol = <?php
+    $dates = []; $vols = [];
+    foreach($rows_safe as $r2) {
+        $d = $r2['data_registro']??$r2['data_rdo']??'';
+        $v = $r2['total_m3']??$r2['volume_m3']??0;
+        if($d) { $dates[] = date('d/m',strtotime($d)); $vols[] = round($v,1); }
     }
-  }
+    echo json_encode(['labels'=>$dates,'data'=>$vols]);
+?>;
+
+/* ── CHART: FINANCEIRO (mini bar) ─── */
+new Chart(document.getElementById('chartFinanceiro'), {
+    type: 'bar',
+    data: {
+        labels: ['High','STD','Low'],
+        datasets: [{
+            data: [finData.ganho_high, finData.ganho_std, finData.ganho_low],
+            backgroundColor: ['rgba(76,175,80,0.7)','rgba(224,168,79,0.7)','rgba(217,79,79,0.7)'],
+            borderRadius: 5, barThickness: 28
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+            y: { ...scaleOpts('y'), beginAtZero: true, ticks: { callback: v => 'R$' + v.toLocaleString('pt-BR'), font: {size:9} } },
+            x: scaleOpts('x')
+        }
+    }
 });
-// --- SCRIPT DE GRÁFICOS ATUALIZADO ---
 
-// 1. Gráfico Financeiro (Barras Simples)
-const ctxFinanceiro = document.getElementById('chartFinanceiro');
-if(ctxFinanceiro) {
-    new Chart(ctxFinanceiro, {
-        type: 'bar',
-        data: {
-            labels: ['High', 'Std', 'Low'],
-            datasets: [{
-                label: 'Receita (R$)',
-                data: [<?= (float)$ganho_high ?>, <?= (float)$ganho_std ?>, <?= (float)$ganho_low ?>],
-                backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
-                borderRadius: 8,
-                barThickness: 35
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { 
-                y: { 
-                    beginAtZero: true,
-                    ticks: { callback: (v) => 'R$ ' + v.toLocaleString('pt-BR') }
-                } 
-            }
+/* ── CHART: TURNOS (grouped bar) ─── */
+new Chart(document.getElementById('chartTurnos'), {
+    type: 'bar',
+    data: {
+        labels: ['T-A','T-B','T-C','T-D'],
+        datasets: [
+            { label:'High', data:[turnosData.A.high,turnosData.B.high,turnosData.C.high,turnosData.D.high], backgroundColor:'rgba(76,175,80,0.75)',  borderRadius:4 },
+            { label:'STD',  data:[turnosData.A.std, turnosData.B.std, turnosData.C.std, turnosData.D.std],  backgroundColor:'rgba(224,168,79,0.75)', borderRadius:4 },
+            { label:'Low',  data:[turnosData.A.low, turnosData.B.low, turnosData.C.low, turnosData.D.low],  backgroundColor:'rgba(217,79,79,0.75)',  borderRadius:4 },
+        ]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { position:'bottom', labels: { usePointStyle:true, font:{size:9}, color:'#8899AA', padding:10 } } },
+        scales: { x: scaleOpts('x'), y: { ...scaleOpts('y'), beginAtZero:true } }
+    }
+});
+
+/* ── CHART: PIZZA TEMPO ─── */
+new Chart(document.getElementById('graficoPizzaTempo'), {
+    type: 'doughnut',
+    data: {
+        labels: ['Produção (UT)','Pi Op.','Pe Ita.','HM Manut.'],
+        datasets: [{
+            data: [indData.ut, indData.p1, indData.p2, indData.hm],
+            backgroundColor: ['rgba(76,175,80,0.8)','rgba(91,155,213,0.8)','rgba(224,168,79,0.8)','rgba(217,79,79,0.8)'],
+            borderWidth: 0, hoverOffset: 6
+        }]
+    },
+    options: {
+        cutout: '68%', maintainAspectRatio: false,
+        plugins: {
+            legend: { position:'bottom', labels: { usePointStyle:true, font:{size:9}, color:'#8899AA', padding:8 } }
         }
-    });
-}
+    }
+});
 
-const ctxTur = document.getElementById('chartTurnos');
-if(ctxTur) {
-    new Chart(ctxTur, {
-        type: 'bar',
-        data: {
-            labels: ['Turno A', 'Turno B', 'Turno C', 'Turno D'],
-            datasets: [
-                { 
-                    label: 'High Grade', 
-                    data: [
-                        <?= $stats_turno['A']['high'] ?>, 
-                        <?= $stats_turno['B']['high'] ?>, 
-                        <?= $stats_turno['C']['high'] ?>, 
-                        <?= $stats_turno['D']['high'] ?>
-                    ], 
-                    backgroundColor: '#10b981',
-                    borderRadius: 4
-                },
-                { 
-                    label: 'Standard', 
-                    data: [
-                        <?= $stats_turno['A']['std'] ?>, 
-                        <?= $stats_turno['B']['std'] ?>, 
-                        <?= $stats_turno['C']['std'] ?>, 
-                        <?= $stats_turno['D']['std'] ?>
-                    ], 
-                    backgroundColor: '#f59e0b',
-                    borderRadius: 4
-                },
-                { 
-                    label: 'Low Grade', 
-                    data: [
-                        <?= $stats_turno['A']['low'] ?>, 
-                        <?= $stats_turno['B']['low'] ?>, 
-                        <?= $stats_turno['C']['low'] ?>, 
-                        <?= $stats_turno['D']['low'] ?>
-                    ], 
-                    backgroundColor: '#ef4444',
-                    borderRadius: 4
-                }
-            ]
-        },
-        options: { 
-            responsive: true, 
-            maintainAspectRatio: false, 
-            plugins: { 
-                legend: { 
-                    position: 'top',
-                    labels: { usePointStyle: true, font: { size: 11 } }
-                },
-                tooltip: { mode: 'index', intersect: false }
-            },
-            scales: { 
-                x: { 
-                    stacked: false, // Desativado para mostrar lado a lado
-                    grid: { display: false }
-                }, 
-                y: { 
-                    stacked: false, // Desativado para mostrar lado a lado
-                    beginAtZero: true,
-                    title: { display: true, text: 'Volume (m³)', font: { weight: 'bold' } }
-                } 
-            },
-            // Ajuste de espaçamento entre as barras do mesmo grupo
-            categoryPercentage: 0.8,
-            barPercentage: 0.9
+/* ── CHART: BARRAS HORAS ─── */
+new Chart(document.getElementById('graficoBarrasHoras'), {
+    type: 'bar',
+    data: {
+        labels: ['Pi (Op)','Pe (Ita)','Mecânica','Elétrica','Processo'],
+        datasets: [{
+            label: 'Horas (h)',
+            data: [periodData.p1, periodData.p2, periodData.mecanica, periodData.eletrica, periodData.processo],
+            backgroundColor: [
+                'rgba(91,155,213,0.75)','rgba(224,168,79,0.75)',
+                'rgba(217,79,79,0.75)','rgba(244,113,116,0.75)','rgba(136,153,170,0.55)'
+            ],
+            borderRadius: 5
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+            y: { ...scaleOpts('y'), beginAtZero:true, title:{display:true,text:'Horas (h)',color:'#8899AA',font:{size:10}} },
+            x: scaleOpts('x')
         }
-    });
+    }
+});
 
-}
-
+/* ── CHART: EVOLUÇÃO VOLUME ─── */
+new Chart(document.getElementById('graficoEvolucaoVolume'), {
+    type: 'line',
+    data: {
+        labels: rowsVol.labels.length > 0 ? rowsVol.labels : ['—'],
+        datasets: [{
+            label: 'Volume (m³)',
+            data: rowsVol.data.length > 0 ? rowsVol.data : [0],
+            borderColor: '#C8A96E',
+            backgroundColor: 'rgba(200,169,110,0.08)',
+            borderWidth: 2, pointRadius: 4,
+            pointBackgroundColor: '#C8A96E',
+            fill: true, tension: 0.35
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+            x: scaleOpts('x'),
+            y: { ...scaleOpts('y'), beginAtZero:true, title:{display:true,text:'m³',color:'#8899AA',font:{size:10}} }
+        }
+    }
+});
 </script>
 </body>
 </html>

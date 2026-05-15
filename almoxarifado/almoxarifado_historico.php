@@ -2,42 +2,9 @@
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
-// --- LÓGICA DE EXCLUSÃO ---
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_excluir'])) {
-    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
-        exit('Token inválido');
-    }
-
-    $id_mov = (int)$_POST['id_movimentacao'];
-
-    // EXCLUSÃO PURA: Removemos apenas o registro da movimentação.
-    // O estoque permanece inalterado, pois a correção deve ser via Devolução.
-    $stmt = $conn->prepare("DELETE FROM almoxarifado_movimentacao WHERE id = ?");
-    $stmt->bind_param("i", $id_mov);
-
-    if ($stmt->execute()) {
-        header("Location: almoxarifado_historico.php?sucesso=excluido");
-    } else {
-        header("Location: almoxarifado_historico.php?erro=falha_exclusao");
-    }
-    exit;
-}
-
-// --- LÓGICA DE EDIÇÃO ---
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_editar'])) {
-    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) { http_response_code(400); exit('Requisição inválida.'); }
-    $id_mov = (int)($_POST['id_movimentacao'] ?? 0); $nova_qtd = (int)($_POST['quantidade'] ?? 0); $nova_obs = sanitizeInput($_POST['observacao'] ?? '');
-    $stmt_antigo = $conn->prepare("SELECT m.*, (SELECT id FROM almoxarifado_estoque WHERE produto_id = m.produto_id AND tamanho = m.tamanho AND codigo_ca = m.codigo_ca LIMIT 1) as estoque_id FROM almoxarifado_movimentacao m WHERE m.id = ?");
-    $stmt_antigo->bind_param('i', $id_mov); $stmt_antigo->execute(); $dados_antigos = $stmt_antigo->get_result()->fetch_assoc();
-    if ($dados_antigos) {
-        $qtd_antiga = (int)$dados_antigos['quantidade']; $tipo = $dados_antigos['tipo']; $estoque_id = (int)$dados_antigos['estoque_id']; $diferenca = $nova_qtd - $qtd_antiga;
-        $stmt_up = $conn->prepare("UPDATE almoxarifado_movimentacao SET quantidade = ?, observacao = ? WHERE id = ?"); $stmt_up->bind_param('isi', $nova_qtd, $nova_obs, $id_mov);
-        if ($stmt_up->execute()) {
-            $stmt_stock = $conn->prepare($tipo === 'Saida' ? "UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ?" : "UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
-            $stmt_stock->bind_param('ii', $diferenca, $estoque_id); $stmt_stock->execute(); $sucesso_edit = true;
-        }
-    }
-}
+// Toda a lógica POST foi movida para:
+//   - excluir_historico.php       (exclusão)
+//   - salvar_editar_historico.php (edição e devolução)
 
 // --- FILTROS E BUSCA ---
 function parseFiltroData($valor, $padrao) {
@@ -541,9 +508,10 @@ $res = $conn->query($sql);
             <div class="modal-title"><i class="bi bi-pencil-square" style="color:var(--ore);"></i> Detalhes da Movimentação</div>
             <button class="btn-close-modal" onclick="fecharModal('modalEditar')"><i class="bi bi-x-lg"></i></button>
         </div>
-        <form method="POST">
+        <form method="POST" id="formEditar" action="salvar_editar_historico.php">
             <input type="hidden" name="id_movimentacao" id="edit_id">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="acao" id="edit_acao" value="">
             <div class="modal-body">
                 <div class="mfield">
                     <label>Produto</label>
@@ -552,7 +520,7 @@ $res = $conn->query($sql);
                 <div class="mgrid">
                     <div class="mfield">
                         <label>Quantidade</label>
-                        <input type="number" name="quantidade" id="edit_qtd" required>
+                        <input type="number" name="quantidade" id="edit_qtd" required min="1">
                     </div>
                     <div class="mfield">
                         <label>Matrícula</label>
@@ -569,13 +537,17 @@ $res = $conn->query($sql);
                         <i class="bi bi-arrow-return-left"></i> Devolver este Item
                     </button>
                 </div>
+                <!-- Aviso de política de exclusão -->
+                <div class="delete-note" style="background:rgba(217,79,79,0.07);border:1px solid rgba(217,79,79,0.2);border-radius:var(--radius);padding:9px 12px;margin-top:.75rem;font-size:0.73rem;color:#F4A0A0;display:flex;align-items:flex-start;gap:7px;line-height:1.55;">
+                    <i class="bi bi-exclamation-triangle-fill" style="flex-shrink:0;margin-top:1px;"></i>
+                    <span>Ao excluir, o registro é removido do histórico, mas o <strong>saldo em estoque não será alterado</strong>. Use Devolução ou Entrada para corrigir o saldo.</span>
+                </div>
             </div>
             <div class="modal-footer-bar">
-                <button type="submit" name="acao_excluir" class="btn-danger"
-                    onclick="return confirm('Excluir esta movimentação? O estoque será ajustado automaticamente.')">
+                <button type="button" class="btn-danger" onclick="submeterExcluir()">
                     <i class="bi bi-trash"></i> Excluir
                 </button>
-                <button type="submit" name="acao_editar" class="btn-primary" style="margin-left:auto;">
+                <button type="button" class="btn-primary" style="margin-left:auto;" onclick="submeterEditar()">
                     Salvar Alterações
                 </button>
             </div>
@@ -590,12 +562,11 @@ $res = $conn->query($sql);
             <div class="modal-title warn"><i class="bi bi-arrow-return-left"></i> Registrar Devolução</div>
             <button class="btn-close-modal" onclick="fecharModal('modalDevolucao')"><i class="bi bi-x-lg"></i></button>
         </div>
-        <form action="almoxarifado_movimentar.php" method="POST">
+        <form action="salvar_editar_historico.php" method="POST" id="formDevolucao">
+            <input type="hidden" name="acao" value="devolver">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-            <input type="hidden" name="redirect_url" value="<?= htmlspecialchars($_SERVER['PHP_SELF'] . '?' . $_SERVER['QUERY_STRING'], ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="produto_id"  id="dev_prod_id">
             <input type="hidden" name="id_origem"   id="dev_id_origem">
-            <input type="hidden" name="tipo" value="Devolucao">
             <input type="hidden" name="matricula"   id="dev_hidden_mat">
             <div class="modal-body">
                 <div class="info-strip">
@@ -663,14 +634,29 @@ let dadosAtuaisModal = null;
 function abrirModalEditar(dados) {
     dadosAtuaisModal = dados;
     document.getElementById('edit_id').value = dados.id;
+    document.getElementById('edit_acao').value = ''; // limpa ação anterior
     document.getElementById('edit_prod_nome').value = dados.produto_nome;
     document.getElementById('edit_qtd').value = dados.quantidade;
-    document.getElementById('edit_mat').value = dados.usuario_matricula;
+    document.getElementById('edit_mat').value = dados.usuario_matricula || '';
     document.getElementById('edit_obs').value = dados.observacao || '';
 
     const btnDev = document.getElementById('btn_container_devolucao');
     btnDev.style.display = dados.tipo === 'Saida' ? 'block' : 'none';
     abrirModal('modalEditar');
+}
+
+/* Exclusão: envia o formulário para excluir_historico.php */
+function submeterExcluir() {
+    if (!confirm('Excluir este registro?\n\nO saldo em estoque NÃO será ajustado automaticamente.\nUse Devolução ou Entrada para corrigir o saldo, se necessário.')) return;
+    const form = document.getElementById('formEditar');
+    form.action = 'excluir_historico.php';
+    form.submit();
+}
+
+/* Edição: define ação e submete */
+function submeterEditar() {
+    document.getElementById('edit_acao').value = 'editar';
+    document.getElementById('formEditar').submit();
 }
 
 function iniciarDevolucao() {

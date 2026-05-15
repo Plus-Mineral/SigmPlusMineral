@@ -13,6 +13,7 @@ $os             = null;
 $res_equipe_os  = null;
 $res_mat        = null;
 $atividades     = [];
+$passagens_turno = [];
 
 if ($id_selecionado > 0) {
     $res_os = $conn->query("SELECT os.*, s.numero_controle, s.prioridade
@@ -34,6 +35,9 @@ if ($id_selecionado > 0) {
 
         $raw = $os['servico_executar'] ?? $os['descricao_servico'] ?? '';
         $atividades = array_filter(array_map('trim', explode("\n", $raw)));
+
+        $res_pass = $conn->query("SELECT * FROM manutencao_os_passagem_turno WHERE os_id = $id_selecionado ORDER BY data_hora_criacao DESC");
+        if ($res_pass) $passagens_turno = $res_pass->fetch_all(MYSQLI_ASSOC);
     }
 }
 ?>
@@ -170,6 +174,7 @@ if ($id_selecionado > 0) {
             border-bottom: 1px solid var(--border-soft);
             border-left: 3px solid transparent;
             transition: background .15s, border-color .15s;
+            touch-action: manipulation;
         }
         .os-item:hover { background: rgba(255,255,255,.03); }
         .os-item.active { border-left-color: var(--ore); background: var(--ore-lt); }
@@ -193,6 +198,14 @@ if ($id_selecionado > 0) {
 
         .st-aberta    { background: rgba(99,140,230,.1); border: 1px solid rgba(99,140,230,.3); color: #8eb0f0; }
         .st-execucao  { background: var(--ore-lt);       border: 1px solid var(--border);        color: var(--ore); }
+
+        /* ─── SCROLLBAR ──────────────────────────────────── */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--steel); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--mist); }
+        .main-panel::-webkit-scrollbar-thumb { background: var(--steel-lt); }
+        .main-panel::-webkit-scrollbar-thumb:hover { background: var(--mist); }
 
         /* ─── MAIN ───────────────────────────────────────── */
         .main-panel { overflow-y: auto; padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem; }
@@ -388,37 +401,183 @@ if ($id_selecionado > 0) {
 
         .action-bar-label { font-size: .72rem; color: var(--mist); flex-shrink: 0; }
 
-        /* ─── MOBILE ─────────────────────────────────────── */
-        .sidebar-overlay {
-            display: none; position: fixed; inset: 0;
-            background: rgba(0,0,0,.5); z-index: 300;
+        /* ─── MODAL ──────────────────────────────────────── */
+        .modal-overlay {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,.7); z-index: 9999;
+            overflow-y: auto; padding: 2rem 1rem;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
         }
-        .sidebar-overlay.active { display: block; }
-        .fab-toggle {
-            display: none; position: fixed; bottom: 1.5rem; right: 1.5rem;
-            z-index: 400; width: 52px; height: 52px; border-radius: 50%;
-            background: var(--ore); border: none; color: var(--ink);
-            font-size: 1.2rem; cursor: pointer; align-items: center; justify-content: center;
-            box-shadow: 0 4px 16px rgba(0,0,0,.4);
+        .modal-overlay.show { 
+            display: flex !important; 
+        }
+        .modal-box {
+            background: var(--slate);
+            border: 1px solid var(--border);
+            border-radius: 6px; max-width: 860px; margin: 0 auto; overflow: hidden;
+            margin-top: 2rem;
+            z-index: 10000;
+        }
+        .modal-head {
+            background: var(--steel); border-bottom: 1px solid var(--border-soft);
+            padding: 1rem 1.25rem;
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .modal-title {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 1rem; font-weight: 700; letter-spacing: .1em;
+            text-transform: uppercase; color: var(--white);
+        }
+        .modal-close {
+            background: transparent; border: none; color: var(--mist);
+            cursor: pointer; font-size: 1.1rem; transition: color .15s;
+        }
+        .modal-close:hover { color: var(--white); }
+        .modal-body { padding: 1.5rem; }
+
+        .field { display: flex; flex-direction: column; gap: .35rem; }
+        .field label {
+            font-size: .68rem; font-weight: 600; letter-spacing: .12em;
+            text-transform: uppercase; color: var(--mist);
+        }
+        .input-wrap {
+            display: flex; align-items: center;
+            background: var(--steel); border: 1px solid var(--border);
+            border-radius: 4px; overflow: hidden; transition: border-color .2s;
+        }
+        .input-wrap:focus-within { border-color: var(--ore); }
+        .input-icon { padding: 0 .7rem; color: var(--mist); font-size: .9rem; flex-shrink: 0; }
+        .input-wrap input, .input-wrap select, .input-wrap textarea {
+            flex: 1; background: transparent; border: none; outline: none;
+            padding: .6rem .75rem .6rem 0;
+            font-family: 'Barlow', sans-serif; font-size: .88rem; color: var(--white);
+            -webkit-appearance: none;
+        }
+        .input-wrap textarea { resize: vertical; min-height: 70px; padding-top: .6rem; line-height: 1.5; }
+        .input-wrap input::placeholder, .input-wrap textarea::placeholder { color: rgba(136,153,170,.45); }
+        .input-wrap select option { background: var(--slate); }
+        .input-wrap input[readonly] { color: var(--mist); }
+
+        .submit-row { display: flex; gap: .75rem; margin-top: 1.25rem; }
+        .btn-submit {
+            flex: 1; padding: .75rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: .95rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+            background: var(--ore); color: var(--ink); border: none; border-radius: 4px;
+            cursor: pointer; transition: background .2s;
+        }
+        .btn-submit:hover { background: var(--ore-dk); }
+        .btn-cancel {
+            padding: .75rem 1.25rem;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: .85rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+            background: transparent; color: var(--mist);
+            border: 1px solid var(--border-soft); border-radius: 4px;
+            cursor: pointer; transition: all .2s;
+        }
+        .btn-cancel:hover { background: rgba(255,255,255,.03); color: var(--white); border-color: var(--border); }
+
+        /* ─── MOBILE & RESPONSIVIDADE ─────────────────────────────────────── */
+    
+    /* Overlay e Botão Flutuante (FAB) */
+    .sidebar-overlay {
+        display: none; 
+        position: fixed; 
+        inset: 0;
+        background: rgba(0,0,0,.5); 
+        z-index: 300;
+    }
+    .sidebar-overlay.active { display: block; }
+
+    .fab-toggle {
+        display: none; 
+        position: fixed; 
+        bottom: 1.5rem; 
+        right: 1.5rem;
+        z-index: 400; 
+        width: 52px; 
+        height: 52px; 
+        border-radius: 50%;
+        background: var(--ore); 
+        border: none; 
+        color: var(--ink);
+        font-size: 1.2rem; 
+        cursor: pointer; 
+        align-items: center; 
+        justify-content: center;
+        box-shadow: 0 4px 16px rgba(0,0,0,.4);
+    }
+
+    .d-none { display: none !important; }
+
+    /* Media Query Unificada para Tablets e Celulares (992px) */
+    @media (max-width: 992px) {
+        .page-wrap { 
+            grid-template-columns: 1fr; 
         }
 
-        @media (max-width: 900px) {
-            .page-wrap { grid-template-columns: 1fr; }
+        /* LÓGICA DE EXIBIÇÃO CONDICIONAL (PHP + CSS) */
+        <?php if ($id_selecionado > 0): ?>
+            /* CASO 1: OS SELECIONADA - Foco Total na Execução */
             .sidebar {
-                position: fixed; left: -300px; top: 60px; bottom: 0; width: 300px;
-                z-index: 350; transition: left .3s;
+                display: none !important; /* Esconde a lista lateral completamente */
             }
-            .sidebar.active { left: 0; }
-            .fab-toggle { display: flex; }
-            .info-grid { grid-template-columns: 1fr; }
-            .checklist-grid { grid-template-columns: 1fr; }
-            .os-meta-grid { grid-template-columns: 1fr 1fr; }
+            .main-panel, .main-content {
+                margin-left: 0 !important;
+                width: 100% !important;
+                display: block !important;
+                padding: 1rem;
+            }
+            .fab-toggle { display: none; } /* Não precisa de toggle se já está executando */
+        <?php else: ?>
+            /* CASO 2: NENHUMA OS SELECIONADA - Foco Total na Lista */
+            .main-panel, .main-content {
+                display: none !important; /* Esconde o painel de mensagens/vazio */
+            }
+            .sidebar {
+                width: 100% !important;
+                position: relative !important;
+                left: 0 !important;
+                display: block !important;
+                box-shadow: none;
+            }
+        <?php endif; ?>
+
+        /* Ajustes de Grid Internos para Mobile */
+        .info-grid, .checklist-grid, .os-header-band { 
+            grid-template-columns: 1fr; 
+            flex-direction: column;
         }
-        @media (max-width: 560px) {
-            .os-meta-grid { grid-template-columns: 1fr; }
-            .os-header-band { flex-direction: column; }
-            .os-header-meta { align-items: flex-start; }
+        
+        .os-meta-grid { 
+            grid-template-columns: 1fr 1fr; 
         }
+        
+        .os-header-meta { 
+            align-items: flex-start; 
+        }
+    }
+
+    /* Ajuste para Telas Muito Pequenas (Celulares Antigos) */
+    @media (max-width: 560px) {
+        .os-meta-grid { 
+            grid-template-columns: 1fr; 
+        }
+        .main-panel { 
+            padding: .75rem; 
+            gap: 1rem; 
+        }
+        .logo { font-size: 1.1rem; }
+    }
+
+    /* Melhoria de Scroll para Lista de OS no Touch */
+    .sidebar-list {
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
     </style>
 </head>
 <body>
@@ -465,7 +624,7 @@ if ($id_selecionado > 0) {
                 };
                 $st_cls = ($item['status'] === 'Em Execução') ? 'st-execucao' : 'st-aberta';
             ?>
-            <a href="?id=<?= $item['id'] ?>" class="os-item <?= ($id_selecionado == $item['id']) ? 'active' : '' ?>">
+            <a href="./executar_os.php?id=<?= $item['id'] ?>" class="os-item <?= ($id_selecionado == $item['id']) ? 'active' : '' ?>" onclick="event.preventDefault(); fecharSidebarMobile(); window.location.href=this.href; return false;">
                 <div class="os-item-top">
                     <span class="os-item-num">#<?= $item['id'] ?></span>
                     <span class="pill <?= $pill_cls ?>"><?= htmlspecialchars($item['prioridade_real']) ?></span>
@@ -645,21 +804,75 @@ if ($id_selecionado > 0) {
         </div><!-- /checklist-grid -->
 
         <!-- ACTION BAR -->
-        <div class="action-bar">
+        <div class="action-bar" style="flex-wrap:wrap;">
             <?php if ($os['status'] === 'Aberta'): ?>
             <span class="action-bar-label"><i class="bi bi-lightning" style="color:var(--ore)"></i></span>
             <button id="btn-acao" class="btn-action btn-iniciar" onclick="atualizarStatus('Em Execução')">
                 <i class="bi bi-play-circle-fill"></i> Iniciar Manutenção
+            </button>
+            <div style="flex:1;min-width:60px;"></div>
+            <button class="btn-action" style="flex:0;background:rgba(217,79,79,.1);color:var(--danger);font-size:.85rem;padding:.6rem 1rem;" onclick="atualizarStatus('Cancelada')">
+                <i class="bi bi-x-circle"></i> Cancelar OS
             </button>
             <?php elseif ($os['status'] === 'Em Execução'): ?>
             <span class="action-bar-label"><i class="bi bi-check-all" style="color:#7ecf9a"></i></span>
             <button id="btn-acao" class="btn-action btn-finalizar" onclick="atualizarStatus('Finalizada')">
                 <i class="bi bi-check-circle-fill"></i> Finalizar e Enviar Evidências
             </button>
+            <button class="btn-action" style="flex:0 1 auto;background:rgba(200,169,110,.12);color:var(--ore);font-size:.85rem;padding:.6rem 1rem;" onclick="atualizarStatus('Aguardando Peça')">
+                <i class="bi bi-pause-circle"></i> Aguardando Peça
+            </button>
+            <?php elseif ($os['status'] === 'Aguardando Peça'): ?>
+            <span class="action-bar-label"><i class="bi bi-arrow-clockwise" style="color:var(--ore)"></i></span>
+            <button id="btn-acao" class="btn-action btn-iniciar" onclick="atualizarStatus('Em Execução')">
+                <i class="bi bi-play-circle-fill"></i> Retomar Execução
+            </button>
             <?php else: ?>
             <span style="font-size:.82rem;color:var(--mist)">Status atual: <strong><?= htmlspecialchars($os['status']) ?></strong></span>
             <?php endif; ?>
         </div>
+
+        <!-- PASSAGEM DE TURNO -->
+        <?php if ($os && $os['status'] !== 'Finalizada' && $os['status'] !== 'Cancelada'): ?>
+        <div class="panel">
+            <div class="panel-header" style="cursor:pointer;" onclick="document.getElementById('passagemTurnoBody').classList.toggle('d-none')">
+                <i class="bi bi-arrow-left-right"></i> Passagem de Turno
+                <span style="margin-left:auto;font-size:.65rem;color:var(--mist);font-weight:400;letter-spacing:0">
+                    <i class="bi bi-chevron-down"></i> <?= count($passagens_turno) ?> registro(s)
+                </span>
+            </div>
+            <div id="passagemTurnoBody">
+                <?php if (!empty($passagens_turno)): ?>
+                <div style="padding:.75rem 1.1rem;border-bottom:1px solid var(--border-soft);font-size:.72rem;color:var(--mist);display:flex;flex-direction:column;gap:.5rem;">
+                    <?php foreach ($passagens_turno as $pt): ?>
+                    <div style="background:var(--steel);border-radius:4px;padding:.6rem .8rem;border-left:3px solid var(--ore);">
+                        <div style="display:flex;justify-content:space-between;font-size:.78rem;">
+                            <strong style="color:var(--white);"><?= htmlspecialchars($pt['tecnico_saida']) ?></strong>
+                            <span style="color:var(--ore);font-family:'Barlow Condensed',sans-serif;font-size:.72rem;">
+                                → <?= date('d/m H:i', strtotime($pt['data_hora_criacao'])) ?>
+                            </span>
+                        </div>
+                        <?php if ($pt['observacoes']): ?>
+                        <div style="font-size:.78rem;color:var(--mist);margin-top:.25rem;"><?= htmlspecialchars($pt['observacoes']) ?></div>
+                        <?php endif; ?>
+                        <?php if ($pt['data_hora_recebimento']): ?>
+                        <div style="font-size:.68rem;color:var(--success);margin-top:.25rem;">
+                            <i class="bi bi-check2"></i> Recebido em <?= date('d/m H:i', strtotime($pt['data_hora_recebimento'])) ?>
+                            <?php if ($pt['tecnico_entrada']): ?>por <?= htmlspecialchars($pt['tecnico_entrada']) ?><?php endif; ?>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php endif; ?>
+                <div style="padding:1rem 1.1rem;">
+                    <button class="btn-action" style="flex:0 1 auto;background:var(--steel);color:var(--cloud);font-size:.85rem;padding:.6rem 1rem;border:1px solid var(--border);" onclick="abrirPassagemTurno()">
+                        <i class="bi bi-plus-circle"></i> Registrar Passagem de Turno
+                    </button>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <?php else: /* ── Empty state ── */ ?>
         <div class="empty-state">
@@ -672,11 +885,50 @@ if ($id_selecionado > 0) {
     </div><!-- /main-panel -->
 </div><!-- /page-wrap -->
 
+<!-- ===== MODAL: PASSAGEM DE TURNO ===== -->
+<div class="modal-overlay" id="modalPassagemTurno" onclick="if(event.target===this) fecharPassagemTurno()">
+    <div class="modal-box" style="max-width:500px;">
+        <div class="modal-head">
+            <span class="modal-title">Passagem de Turno — OS #<?= $id_selecionado ?></span>
+            <button class="modal-close" type="button" onclick="fecharPassagemTurno()"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="modal-body">
+            <form id="formPassagemTurno" onsubmit="return salvarPassagemTurno(event)">
+                <input type="hidden" name="os_id" value="<?= $id_selecionado ?>">
+                <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
+                <div class="field" style="margin-bottom:1rem;">
+                    <label>Técnico Saindo (Responsável)</label>
+                    <div class="input-wrap"><span class="input-icon"><i class="bi bi-person"></i></span>
+                        <input type="text" name="tecnico_saida" value="<?= htmlspecialchars($nome_tecnico_logado ?? '') ?>" required placeholder="Nome do técnico que está saindo">
+                    </div>
+                </div>
+                <div class="field" style="margin-bottom:1rem;">
+                    <label>Observações da Passagem</label>
+                    <div class="input-wrap" style="align-items:flex-start">
+                        <span class="input-icon" style="padding-top:.6rem"><i class="bi bi-chat-left-text"></i></span>
+                        <textarea name="observacoes" required style="min-height:100px;" placeholder="Descreva o andamento do serviço, o que falta fazer, materiais necessários, alertas…"></textarea>
+                    </div>
+                </div>
+                <div class="submit-row">
+                    <button type="submit" class="btn-submit"><i class="bi bi-check-lg"></i> Registrar Passagem</button>
+                    <button type="button" class="btn-cancel" onclick="fecharPassagemTurno()">Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script>
 /* ── Mobile sidebar toggle ── */
 function toggleSidebar() {
     document.getElementById('sidebarOS').classList.toggle('active');
     document.getElementById('sidebarOverlay').classList.toggle('active');
+}
+function fecharSidebarMobile() {
+    if (window.innerWidth <= 900) {
+        document.getElementById('sidebarOS').classList.remove('active');
+        document.getElementById('sidebarOverlay').classList.remove('active');
+    }
 }
 
 /* ── Progress bar ── */
@@ -774,6 +1026,45 @@ function previewImages() {
         };
         reader.readAsDataURL(file);
     });
+}
+
+/* ── Passagem de Turno ── */
+function abrirPassagemTurno() {
+    const modal = document.getElementById('modalPassagemTurno');
+    if (modal) {
+        modal.classList.remove('d-none');
+        modal.classList.add('show');
+        document.body.style.overflow = 'hidden';
+        modal.style.display = 'flex';
+    }
+}
+function fecharPassagemTurno() {
+    const modal = document.getElementById('modalPassagemTurno');
+    if (modal) {
+        modal.classList.remove('show');
+        modal.classList.add('d-none');
+        document.body.style.overflow = 'auto';
+        modal.style.display = 'none';
+    }
+}
+async function salvarPassagemTurno(event) {
+    event.preventDefault();
+    const form = document.getElementById('formPassagemTurno');
+    const formData = new FormData(form);
+    formData.append('action', 'salvar_passagem');
+
+    try {
+        const resp = await fetch('salvar_passagem_turno.php', { method: 'POST', body: formData });
+        const result = await resp.json();
+        if (result.status === 'success') {
+            window.location.reload();
+        } else {
+            alert('Erro: ' + (result.message || 'desconhecido'));
+        }
+    } catch (err) {
+        alert('Erro de conexão: ' + err.message);
+    }
+    return false;
 }
 
 /* init */

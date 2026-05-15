@@ -41,8 +41,9 @@ if (isset($_GET['seed_auth_cargos'])) {
 
 // Processar exclusão se necessário
 if (isset($_GET['delete'])) {
-    $id = intval($_GET['delete']);
-    $conn->query("DELETE FROM rh_cargos_competencias WHERE id = $id");
+    $stmt_del = $conn->prepare("DELETE FROM rh_cargos_competencias WHERE id = ?");
+    $stmt_del->bind_param("i", $_GET['delete']);
+    $stmt_del->execute();
     header("Location: rh_gestao_cargos.php");
     exit();
 }

@@ -1,0 +1,123 @@
+<?php
+require_once(__DIR__ . '/../auth.php');
+require_once(__DIR__ . '/../cfg/config.php');
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header("Location: almoxarifado_historico.php");
+    exit;
+}
+
+if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+    http_response_code(400);
+    exit('Token inválido');
+}
+
+$acao = $_POST['acao'] ?? '';
+
+// ═══════════════════════════════════════════════════════
+// EDIÇÃO: atualiza quantidade e observação
+// Ajusta o estoque pela diferença
+// ═══════════════════════════════════════════════════════
+if ($acao === 'editar') {
+    $id_mov   = (int)($_POST['id_movimentacao'] ?? 0);
+    $nova_qtd = (int)($_POST['quantidade'] ?? 0);
+    $nova_obs = sanitizeInput($_POST['observacao'] ?? '');
+
+    if ($id_mov <= 0 || $nova_qtd <= 0) {
+        header("Location: almoxarifado_historico.php?erro=dados_invalidos");
+        exit;
+    }
+
+    $stmt = $conn->prepare("
+        SELECT m.*,
+               (SELECT e.id
+                FROM almoxarifado_estoque e
+                WHERE e.produto_id = m.produto_id
+                  AND e.tamanho    = m.tamanho
+                  AND e.codigo_ca  = m.codigo_ca
+                LIMIT 1) AS estoque_id
+        FROM almoxarifado_movimentacao m
+        WHERE m.id = ?
+    ");
+    $stmt->bind_param('i', $id_mov);
+    $stmt->execute();
+    $dados = $stmt->get_result()->fetch_assoc();
+
+    if (!$dados) {
+        header("Location: almoxarifado_historico.php?erro=nao_encontrado");
+        exit;
+    }
+
+    $qtd_antiga = (int)$dados['quantidade'];
+    $tipo       = $dados['tipo'];
+    $estoque_id = (int)$dados['estoque_id'];
+    $diferenca  = $nova_qtd - $qtd_antiga;
+
+    $stmt_up = $conn->prepare("UPDATE almoxarifado_movimentacao SET quantidade = ?, observacao = ? WHERE id = ?");
+    $stmt_up->bind_param('isi', $nova_qtd, $nova_obs, $id_mov);
+    $stmt_up->execute();
+    registrarLog($conn, 'EDITAR_MOVIMENTACAO', 'almoxarifado_movimentacao', "Movimentação #{$id_mov}: qtd {$qtd_antiga}→{$nova_qtd}");
+
+    // Ajusta estoque apenas se houver diferença real
+    if ($estoque_id > 0 && $diferenca !== 0) {
+        // Saída: aumentar qtd = retirar mais do estoque
+        // Entrada/Devolução: aumentar qtd = adicionar mais ao estoque
+        $sql_stock = $tipo === 'Saida'
+            ? "UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ?"
+            : "UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?";
+        $stmt_stock = $conn->prepare($sql_stock);
+        $stmt_stock->bind_param('ii', $diferenca, $estoque_id);
+        $stmt_stock->execute();
+    }
+
+    header("Location: almoxarifado_historico.php?sucesso=editado");
+    exit;
+}
+
+// ═══════════════════════════════════════════════════════
+// DEVOLUÇÃO: cria um novo registro de devolução
+// O estoque é ajustado pelo almoxarifado_movimentar.php
+// ═══════════════════════════════════════════════════════
+if ($acao === 'devolver') {
+    $produto_id  = (int)($_POST['produto_id'] ?? 0);
+    $matricula   = sanitizeInput($_POST['matricula'] ?? '');
+    $quantidade  = (int)($_POST['quantidade'] ?? 0);
+    $tamanho     = sanitizeInput($_POST['tamanho'] ?? '');
+    $codigo_ca   = sanitizeInput($_POST['codigo_ca'] ?? '');
+    $observacao  = sanitizeInput($_POST['observacao'] ?? '');
+    $destino     = sanitizeInput($_POST['destino'] ?? 'estoque');
+
+    if ($produto_id <= 0 || $quantidade <= 0) {
+        header("Location: almoxarifado_historico.php?erro=dados_invalidos");
+        exit;
+    }
+
+    $stmt_ins = $conn->prepare("INSERT INTO almoxarifado_movimentacao
+        (produto_id, tipo, usuario_matricula, quantidade, observacao, tamanho, codigo_ca, data_movimento)
+        VALUES (?, 'Devolucao', ?, ?, ?, ?, ?, NOW())");
+    $tipos_param = "i" . "s" . "i" . "s" . "s" . "s";
+    $stmt_ins->bind_param($tipos_param, $produto_id, $matricula, $quantidade, $observacao, $tamanho, $codigo_ca);
+    $stmt_ins->execute();
+    $novo_id = $conn->insert_id;
+    registrarLog($conn, 'DEVOLUCAO', 'almoxarifado_movimentacao', "Devolução #{$novo_id} criada para produto #{$produto_id}, destino: {$destino}");
+
+    // Só retorna ao estoque se o destino for "estoque"
+    if ($destino === 'estoque') {
+        $stmt_estoque = $conn->prepare("SELECT id, quantidade FROM almoxarifado_estoque WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ? LIMIT 1");
+        $stmt_estoque->bind_param("iss", $produto_id, $tamanho, $codigo_ca);
+        $stmt_estoque->execute();
+        $estoque = $stmt_estoque->get_result()->fetch_assoc();
+        if ($estoque) {
+            $stmt_up = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
+            $stmt_up->bind_param("ii", $quantidade, $estoque['id']);
+            $stmt_up->execute();
+        }
+    }
+
+    header("Location: almoxarifado_historico.php?sucesso=devolvido");
+    exit;
+}
+
+// Se chegou aqui, ação inválida
+header("Location: almoxarifado_historico.php?erro=acao_invalida");
+exit;

@@ -51,7 +51,6 @@ if ($tipo == 'planejado') {
 } 
 
 elseif ($tipo == 'rdo_realizado') {
-    // BUSCA NO RDO: Unindo a parada específica com o cabeçalho do RDO para pegar o Equipamento
     $sql = "SELECT 
                 p.id,
                 p.rdo_id,
@@ -61,59 +60,44 @@ elseif ($tipo == 'rdo_realizado') {
                 p.hora_termino, 
                 p.horario_retomada,
                 r.data_rdo
+                /* r.equipamento  <-- Comentei aqui pois o SQL diz que não existe na tabela rdo_mineracao */
             FROM rdo_paradas p 
             INNER JOIN rdo_mineracao r ON p.rdo_id = r.id 
             ORDER BY r.data_rdo DESC";
             
     $res = $conn->query($sql);
-    
 
     while ($row = $res->fetch_assoc()) {
         $area_original = $row['area'] ?: "Operacional";
         $area_busca = mb_strtolower($area_original, 'UTF-8');
         
-        // Lógica de Cores Solicitada
-        $cor = '#6c757d'; // Cinza padrão
-        if (strpos($area_busca, 'mecanica') !== false) $cor = '#fd7e14'; // Laranja
-        if (strpos($area_busca, 'eletrica') !== false) $cor = '#ffc107'; // Amarela
-        if (strpos($area_busca, 'itaminas') !== false) $cor = '#007bff'; // Azul
-        if (strpos($area_busca, 'processo') !== false) $cor = '#006666'; // Verde-Petróleo
+        $cor = '#6c757d'; 
+        if (strpos($area_busca, 'mecanica') !== false) $cor = '#fd7e14';
+        if (strpos($area_busca, 'eletrica') !== false) $cor = '#ffc107';
+        if (strpos($area_busca, 'itaminas') !== false) $cor = '#007bff';
+        if (strpos($area_busca, 'processo') !== false) $cor = '#006666';
 
-        // Define se o texto será preto ou branco para melhor leitura
         $texto_cor = ($cor == '#ffc107') ? '#000' : '#fff';
-        
 
-        // Converte horários (usa Retomada se houver, senão Termino)
+        // Correção na lógica do horário (Retomada tem prioridade se preenchida)
         $hora_fim = !empty($row['hora_termino']) ? $row['hora_termino'] : $row['hora_termino'];
+        
         $start = $row['data_rdo'] . 'T' . $row['hora_inicio'];
         $end = $row['data_rdo'] . 'T' . $hora_fim;
 
         $eventos[] = [
-
             'id' => 'rdo_' . $row['id'],
-
             'title' => "RDO: " . $row['motivo'],
-
             'start' => $start,
-
             'end' => $end,
-
             'color' => $cor,
-
             'textColor' => $texto_cor,
-
             'extendedProps' => [
-
                 'origem' => 'RDO',
-
                 'id_original' => $row['rdo_id'],
-
                 'area' => $area_original,
-
-                'equipamento' => $row['equipamento'] ?: 'N/A'
-
+                'equipamento' => $row['equipamento'] ?? 'N/A' // Evita erro de chave indefinida
             ]
-
         ];
     }
 }

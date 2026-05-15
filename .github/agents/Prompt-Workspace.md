@@ -44,9 +44,6 @@ Para qualquer tarefa, considere a seguinte árvore de ficheiros:
     - `gerenciar_os.php`, `executar_os.php`, `solicitar_servico.php`.
     - `/perfil`: `Usuario.php`, `processar_assinatura.php`.
 
-- **`/qualidade`**: Controlo de amostras.
-    - `cadastrar_qualidade.php`, `listar_amostras.php`.
-
 - **`/rdo` (Relatório Diário de Obra)**:
     - `lancar_rdo.php`, `processar_rdo.php`.
 
@@ -61,6 +58,11 @@ Para qualquer tarefa, considere a seguinte árvore de ficheiros:
 
 - **`/uploads`**: Diretórios de ficheiros (checklists, currículos_ia, rdo, ssfotos).
 
+- **`perfil`**: Configurações de perfil de usuário.
+    - `perfil.php`, `processar_assinatura.php`,`processar_assinatura.php`.
+
+- **`qualidade`**: Gestão de amostras e controle de qualidade.
+    - `cadastrar_qualidade.php`, `listar_amostras.php`,`dashboard_qualidade.php`, `editar_amostra.php`,`excluir_amostra.php`.
 ## 3. Instruções de Leitura para a IA
 
 Ao realizar qualquer alteração ou análise, siga estas diretrizes:

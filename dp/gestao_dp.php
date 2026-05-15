@@ -28,27 +28,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['cadastrar_colaborador'
 // 2. Lógica para ATUALIZAR colaborador existente
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_colaborador'])) {
     $user_id   = (int)$_POST['user_id'];
-    $matricula = $conn->real_escape_string($_POST['matricula']);
-    $funcao    = $conn->real_escape_string($_POST['funcao']);
-    $setor     = $conn->real_escape_string($_POST['setor']); // NOVO
-    $turno     = $conn->real_escape_string($_POST['turno']);
-    $status    = $conn->real_escape_string($_POST['status_conta']);
-    $data_con  = $conn->real_escape_string($_POST['data_contratacao']);
-    $data_des  = !empty($_POST['data_desligamento']) ? "'".$_POST['data_desligamento']."'" : "NULL";
-    $telefone = $conn->real_escape_string($_POST['telefone']); // NOVO
+    $matricula = sanitizeInput($_POST['matricula'] ?? '');
+    $funcao    = sanitizeInput($_POST['funcao'] ?? '');
+    $setor     = sanitizeInput($_POST['setor'] ?? '');
+    $turno     = sanitizeInput($_POST['turno'] ?? '');
+    $status    = sanitizeInput($_POST['status_conta'] ?? '');
+    $data_con  = sanitizeInput($_POST['data_contratacao'] ?? '');
+    $data_des  = !empty($_POST['data_desligamento']) ? sanitizeInput($_POST['data_desligamento']) : null;
+    $telefone  = sanitizeInput($_POST['telefone'] ?? '');
 
-    $sql = "UPDATE usuarios SET 
-                matricula = '$matricula', 
-                funcao = '$funcao', 
-                setor = '$setor', 
-                turno = '$turno', 
-                telefone = '$telefone', -- NOVO
-                status_conta = '$status',
-                data_contratacao = '$data_con',
-                data_desligamento = $data_des
-            WHERE id = $user_id";
+    $stmt = $conn->prepare("UPDATE usuarios SET matricula = ?, funcao = ?, setor = ?, turno = ?, telefone = ?, status_conta = ?, data_contratacao = ?, data_desligamento = ? WHERE id = ?");
+    $stmt->bind_param("ssssssssi", $matricula, $funcao, $setor, $turno, $telefone, $status, $data_con, $data_des, $user_id);
     
-    if($conn->query($sql)) {
+    if($stmt->execute()) {
         header("Location: gestao_dp.php?sucesso=update");
         exit;
     }

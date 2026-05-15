@@ -86,6 +86,7 @@ $stmt_os->bind_param("issssssssssss",
     }
     
     $os_id = $conn->insert_id;
+    registrarLog($conn, 'CRIAR_OS', 'manutencao_ordens_servico', "OS #{$os_id} criada a partir da solicitação #{$id_ss}, equipamento: {$tag_equipamento}");
 
     // 4. ATUALIZA SOLICITAÇÃO
     $stmt_ss = $conn->prepare("UPDATE manutencao_solicitacoes SET status = 'OS Aberta' WHERE id = ?");
@@ -103,10 +104,10 @@ $stmt_os->bind_param("issssssssssss",
 
     // 6. SALVA MATERIAIS
     if (!empty($produtos_ids)) {
-        $stmt_mat = $conn->prepare("INSERT INTO manutencao_os_materiais (os_id, produto_id, quantidade, status_requisicao) VALUES (?, ?, ?, 'Pendente')");
+        $stmt_mat = $conn->prepare("INSERT INTO manutencao_os_materiais (os_id, produto_id, quantidade) VALUES (?, ?, ?)");
         foreach ($produtos_ids as $index => $prod_id) {
             $qtd = $quantidades[$index];
-            $stmt_mat->bind_param("iids", $os_id, $prod_id, $qtd, $status_item); 
+            $stmt_mat->bind_param("iid", $os_id, $prod_id, $qtd);
             $stmt_mat->execute();
         }
     }

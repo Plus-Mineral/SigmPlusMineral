@@ -22,11 +22,49 @@ $res_ss = $conn->query($sql_ss);
 $counts = $conn->query("SELECT status, COUNT(*) as total FROM manutencao_ordens_servico GROUP BY status")->fetch_all(MYSQLI_ASSOC);
 $status_map = array_column($counts, 'total', 'status');
 
+$page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT, ['options' => ['default' => 1, 'min_range' => 1]]);
+$perPage = 20;
+$totalOs = $conn->query("SELECT COUNT(*) AS total FROM manutencao_ordens_servico")->fetch_assoc()['total'] ?? 0;
+$totalPages = max(1, (int) ceil($totalOs / $perPage));
+$offset = ($page - 1) * $perPage;
+
 $sql_monitor = "SELECT os.*, s.prioridade, s.numero_controle 
                 FROM manutencao_ordens_servico os
                 JOIN manutencao_solicitacoes s ON os.solicitacao_id = s.id
-                ORDER BY os.data_inicio DESC";
+                ORDER BY os.data_inicio DESC
+                LIMIT $offset, $perPage";
 $res_monitor = $conn->query($sql_monitor);
+$monitor_rows = $res_monitor ? $res_monitor->fetch_all(MYSQLI_ASSOC) : [];
+$equipe_por_os = [];
+$fotos_por_os = [];
+if (!empty($monitor_rows)) {
+    $os_ids = array_column($monitor_rows, 'id');
+    $os_ids = array_map('intval', $os_ids);
+    $os_ids_list = implode(',', $os_ids);
+    $res_eq_all = $conn->query("SELECT e.os_id, u.nome_completo FROM manutencao_os_equipe e JOIN usuarios u ON e.usuario_id = u.id WHERE e.os_id IN ($os_ids_list)");
+    if ($res_eq_all) {
+        while ($e = $res_eq_all->fetch_assoc()) {
+            $equipe_por_os[$e['os_id']][] = $e['nome_completo'];
+        }
+    }
+    $res_fotos_all = $conn->query("SELECT os_id, caminho_foto FROM manutencao_os_fotos WHERE os_id IN ($os_ids_list)");
+    if ($res_fotos_all) {
+        while ($f = $res_fotos_all->fetch_assoc()) {
+            $fotos_por_os[$f['os_id']][] = $f['caminho_foto'];
+        }
+    }
+}
+
+// Dados completos da OS para edição
+$os_edit_data = null;
+$os_edit_id = filter_input(INPUT_GET, 'edit_os', FILTER_VALIDATE_INT);
+if ($os_edit_id) {
+    $res_edit = $conn->query("SELECT os.*, s.numero_controle, s.descricao_defeito FROM manutencao_ordens_servico os LEFT JOIN manutencao_solicitacoes s ON os.solicitacao_id = s.id WHERE os.id = $os_edit_id");
+    $os_edit_data = $res_edit ? $res_edit->fetch_assoc() : null;
+    $res_edit_eq = $conn->query("SELECT usuario_id FROM manutencao_os_equipe WHERE os_id = $os_edit_id");
+    $os_edit_equipe = [];
+    if ($res_edit_eq) while ($eq = $res_edit_eq->fetch_assoc()) $os_edit_equipe[] = $eq['usuario_id'];
+}
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -275,7 +313,7 @@ $res_monitor = $conn->query($sql_monitor);
                 </div>
                 <div class="ss-control" style="margin-top:.4rem"><?= htmlspecialchars($ss['numero_controle']) ?></div>
                 <div class="ss-desc"><?= mb_strimwidth(htmlspecialchars($ss['descricao_defeito']), 0, 90, '…') ?></div>
-                <button class="btn-open-os" onclick="abrirModal('<?= htmlspecialchars($ss['numero_controle']) ?>', '<?= $ss['id'] ?>', '<?= addslashes($ss['equipamento']) ?>')">
+                <button class="btn-open-os" onclick="abrirPreviewOS('<?= $ss['id'] ?>', '<?= htmlspecialchars($ss['numero_controle']) ?>')">
                     <i class="bi bi-folder-plus" style="margin-right:.35rem"></i>Abrir Ordem de Serviço
                 </button>
             </div>
@@ -329,13 +367,15 @@ $res_monitor = $conn->query($sql_monitor);
                         </tr>
                     </thead>
                     <tbody>
-                    <?php while ($row = $res_monitor->fetch_assoc()):
+                    <?php foreach ($monitor_rows as $row):
                         $os_id = $row['id'];
                         $st    = $row['status'];
-                        $sql_eq = "SELECT u.nome_completo FROM manutencao_os_equipe e JOIN usuarios u ON e.usuario_id=u.id WHERE e.os_id=$os_id";
-                        $res_eq = $conn->query($sql_eq);
-                        $nomes  = [];
-                        if ($res_eq) while ($e = $res_eq->fetch_assoc()) $nomes[] = explode(' ', $e['nome_completo'])[0];
+                        $nomes = [];
+                        if (!empty($equipe_por_os[$os_id])) {
+                            foreach ($equipe_por_os[$os_id] as $nome_completo) {
+                                $nomes[] = explode(' ', $nome_completo)[0];
+                            }
+                        }
                         $equipe_str = $nomes ? implode(', ', $nomes) : '—';
                         $badge_cls = match($st) {
                             'Aberta'         => 'st-aberta',
@@ -359,15 +399,43 @@ $res_monitor = $conn->query($sql_monitor);
                         <td><span class="status-pill <?= $badge_cls ?>"><?= htmlspecialchars($st) ?></span></td>
                         <td style="text-align:right;padding-right:1.25rem">
                             <div style="display:flex;justify-content:flex-end;gap:.35rem" onclick="event.stopPropagation()">
-                                <button class="action-btn" onclick="abrirTrocaStatus(<?= $os_id ?>)" title="Alterar status"><i class="bi bi-pencil-square"></i></button>
+                                <button class="action-btn" onclick="abrirTrocaStatus(<?= $os_id ?>)" title="Alterar status"><i class="bi bi-arrow-repeat"></i></button>
+                                <button class="action-btn" onclick="abrirEditarOS(<?= $os_id ?>)" title="Editar OS"><i class="bi bi-pencil-square"></i></button>
                                 <button class="action-btn" onclick="visualizarOS(<?= $os_id ?>)" title="Ver detalhes"><i class="bi bi-eye"></i></button>
                             </div>
+                            <?php if (!empty($fotos_por_os[$os_id])): ?>
+                            <div style="margin-top:.35rem;display:flex;gap:.25rem;justify-content:flex-end;">
+                                <?php foreach (array_slice($fotos_por_os[$os_id], 0, 4) as $foto): ?>
+                                <img src="<?= htmlspecialchars($foto) ?>" style="width:28px;height:28px;object-fit:cover;border-radius:3px;border:1px solid var(--border);">
+                                <?php endforeach; ?>
+                                <?php if (count($fotos_por_os[$os_id]) > 4): ?>
+                                <span style="font-size:.6rem;color:var(--mist);display:flex;align-items:center;">+<?= count($fotos_por_os[$os_id]) - 4 ?></span>
+                                <?php endif; ?>
+                            </div>
+                            <?php endif; ?>
                         </td>
                     </tr>
-                    <?php endwhile; ?>
+                    <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
+            <?php if ($totalPages > 1): ?>
+            <nav aria-label="Navegação de páginas" style="margin-top:1rem;display:flex;justify-content:center">
+                <ul class="pagination" style="display:flex;gap:.25rem;flex-wrap:wrap;">
+                    <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+                        <a class="action-btn" href="?page=<?= max(1, $page - 1) ?>">Anterior</a>
+                    </li>
+                    <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+                        <li class="page-item <?= $p === $page ? 'active' : '' ?>">
+                            <a class="action-btn" href="?page=<?= $p ?>"><?= $p ?></a>
+                        </li>
+                    <?php endfor; ?>
+                    <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+                        <a class="action-btn" href="?page=<?= min($totalPages, $page + 1) ?>">Próxima</a>
+                    </li>
+                </ul>
+            </nav>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -557,6 +625,189 @@ $res_monitor = $conn->query($sql_monitor);
     </div>
 </div>
 
+<!-- ===== MODAL: PREVIEW SS (antes de abrir OS) ===== -->
+<div class="modal-overlay" id="modalPreviewOS">
+    <div class="modal-box" style="max-width:700px;">
+        <div class="modal-head">
+            <span class="modal-title" id="previewTitulo">Visualizar Solicitação</span>
+            <button class="modal-close" onclick="fecharPreviewOS()"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="modal-body">
+            <div id="previewContent">
+                <div style="text-align:center;padding:2rem;color:var(--mist);">
+                    <i class="bi bi-hourglass-split" style="font-size:2rem;display:block;margin-bottom:.5rem;opacity:.4;"></i>
+                    Carregando...
+                </div>
+            </div>
+            <div id="previewActions" style="display:none;">
+                <div class="form-section-title">Decisão</div>
+                <div class="submit-row">
+                    <button type="button" class="btn-submit" onclick="confirmarAbrirOS()"><i class="bi bi-folder-plus"></i> Confirmar e Abrir OS</button>
+                    <button type="button" class="btn-cancel" onclick="abrirModalCancelarSS()" style="color:var(--danger);border-color:rgba(217,79,79,0.3);">Cancelar Solicitação</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL: CANCELAR SS ===== -->
+<div class="modal-overlay" id="modalCancelarSS">
+    <div class="modal-box" style="max-width:450px;">
+        <div class="modal-head" style="background:rgba(217,79,79,0.1);border-bottom-color:rgba(217,79,79,0.2);">
+            <span class="modal-title" style="color:#F4A0A0;"><i class="bi bi-x-circle"></i> Cancelar Solicitação</span>
+            <button class="modal-close" onclick="fecharModalCancelarSS()"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="modal-body">
+            <form id="formCancelarSS" action="cancelar_ss.php" method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
+                <input type="hidden" name="ss_id" id="cancel_ss_id">
+                <div class="field" style="margin-bottom:1rem;">
+                    <label>Motivo do Cancelamento</label>
+                    <div class="input-wrap" style="align-items:flex-start">
+                        <span class="input-icon" style="padding-top:.6rem"><i class="bi bi-chat-left-text"></i></span>
+                        <textarea name="motivo" required style="min-height:100px;" placeholder="Ex: Já existe uma OS aberta para este equipamento (OS #123). Motivo: duplicidade de solicitação."></textarea>
+                    </div>
+                </div>
+                <div class="submit-row">
+                    <button type="submit" class="btn-danger" style="flex:1;padding:.75rem;font-family:'Barlow Condensed',sans-serif;font-size:.95rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;background:rgba(217,79,79,0.1);border:1px solid rgba(217,79,79,0.3);color:#F4A0A0;border-radius:4px;cursor:pointer;">
+                        <i class="bi bi-x-circle"></i> Confirmar Cancelamento
+                    </button>
+                    <button type="button" class="btn-cancel" onclick="fecharModalCancelarSS()">Voltar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL: EDITAR OS COMPLETO ===== -->
+<div class="modal-overlay" id="modalEditarOS">
+    <div class="modal-box" style="max-width:900px;">
+        <div class="modal-head">
+            <span class="modal-title" id="editarTituloOS">Editar OS</span>
+            <button class="modal-close" onclick="fecharEditarOS()"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="modal-body">
+            <form action="atualizar_os_completa.php" method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
+                <input type="hidden" name="os_id" id="edit_os_id">
+
+                <div class="form-section-title">Identificação</div>
+                <div class="form-grid-3" style="margin-bottom:1rem">
+                    <div class="field">
+                        <label>TAG Equipamento</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-tools"></i></span>
+                            <input type="text" name="tag_equipamento" id="edit_tag" required>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Data/Hora Início</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-calendar-event"></i></span>
+                            <input type="datetime-local" name="data_inicio" id="edit_data_inicio" required>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Previsão Término</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-clock"></i></span>
+                            <input type="datetime-local" name="data_previsao_termino" id="edit_data_previsao">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-section-title">Detalhes Técnicos</div>
+                <div class="form-grid-3" style="margin-bottom:1rem">
+                    <div class="field">
+                        <label>Status</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-arrow-repeat"></i></span>
+                            <select name="status" id="edit_status">
+                                <option>Aberta</option>
+                                <option>Em Execução</option>
+                                <option>Aguardando Peça</option>
+                                <option>Finalizada</option>
+                                <option>Cancelada</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Prioridade Real</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-flag"></i></span>
+                            <select name="prioridade_real" id="edit_prioridade">
+                                <option>Baixa</option><option>Média</option><option>Alta</option><option>Urgente</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Turno</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-person-badge"></i></span>
+                            <select name="turno" id="edit_turno"><option>A</option><option>B</option><option>C</option><option>D</option></select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-grid-3" style="margin-bottom:1rem">
+                    <div class="field">
+                        <label>Tipo Manutenção</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-gear"></i></span>
+                            <select name="tipo_manutencao" id="edit_tipo">
+                                <option>Corretiva</option><option>Preventiva</option><option>Preditiva</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Área</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-diagram-3"></i></span>
+                            <select name="area_manutencao" id="edit_area">
+                                <option>Mecânica</option><option>Elétrica</option><option>Processo</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Equip. Apoio</label>
+                        <div class="input-wrap"><span class="input-icon"><i class="bi bi-truck"></i></span>
+                            <input type="text" name="maquinas_pesadas" id="edit_maquinas" placeholder="Ex: Munck, PTA…">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-section-title">Descrição e Observações</div>
+                <div class="form-grid-2" style="margin-bottom:1rem">
+                    <div class="field">
+                        <label>Descrição do Serviço</label>
+                        <div class="input-wrap" style="align-items:flex-start">
+                            <span class="input-icon" style="padding-top:.6rem"><i class="bi bi-chat-left-text"></i></span>
+                            <textarea name="descricao_servico" id="edit_descricao" style="min-height:80px;"></textarea>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Observações</label>
+                        <div class="input-wrap" style="align-items:flex-start">
+                            <span class="input-icon" style="padding-top:.6rem"><i class="bi bi-file-text"></i></span>
+                            <textarea name="observacoes_os" id="edit_observacoes" style="min-height:80px;"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="submit-row">
+                    <button type="submit" class="btn-submit"><i class="bi bi-check-lg"></i> Salvar Alterações</button>
+                    <button type="button" class="btn-cancel" onclick="fecharEditarOS()">Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ===== MODAL: FOTOS DA OS ===== -->
+<div class="modal-overlay" id="modalFotosOS">
+    <div class="modal-box" style="max-width:700px;">
+        <div class="modal-head">
+            <span class="modal-title">Fotos da OS</span>
+            <button class="modal-close" onclick="fecharModalFotos()"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="modal-body">
+            <div id="fotosContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.75rem;"></div>
+        </div>
+    </div>
+</div>
+
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script>
@@ -564,7 +815,133 @@ $(document).ready(function() {
     $('#select_colaborador').select2({ dropdownParent: $('#modalOS'), width: '100%' });
 });
 
-/* ---- Modais ---- */
+/* ---- Variáveis de estado ---- */
+var previewSSId = 0;
+var previewSSNumero = '';
+
+/* ---- Preview SS (antes de abrir OS) ---- */
+function abrirPreviewOS(id, numero) {
+    previewSSId = id;
+    previewSSNumero = numero;
+    document.getElementById('previewTitulo').innerText = 'Visualizar: ' + numero;
+    document.getElementById('previewContent').innerHTML = '<div style="text-align:center;padding:2rem;color:var(--mist);"><i class="bi bi-hourglass-split" style="font-size:2rem;display:block;margin-bottom:.5rem;opacity:.4;"></i>Carregando...</div>';
+    document.getElementById('previewActions').style.display = 'none';
+    document.getElementById('modalPreviewOS').style.display = 'block';
+
+    fetch('get_ss_preview.php?id=' + id)
+        .then(function(r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        })
+        .then(function(data) {
+            if (data.error) { document.getElementById('previewContent').innerHTML = '<div style="padding:2rem;color:#F4A0A0;">' + escHtml(data.error) + '</div>'; return; }
+            renderPreviewSS(data);
+        })
+        .catch(function(err) {
+            console.error('Preview SS error:', err);
+            document.getElementById('previewContent').innerHTML = '<div style="padding:2rem;color:#F4A0A0;"><i class="bi bi-exclamation-triangle" style="font-size:1.5rem;display:block;margin-bottom:.5rem;"></i>Erro ao carregar: ' + escHtml(err.message) + '<br><small style="color:var(--mist);">Verifique o console e o log do servidor.</small></div>';
+        });
+}
+
+function renderPreviewSS(data) {
+    var ss = data.ss;
+    var html = '';
+
+    // Informações básicas
+    html += '<div class="form-section-title">Dados da Solicitação</div>';
+    html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:1rem;">';
+    html += '<div><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;">Equipamento</div><div style="font-size:.9rem;color:var(--white);font-weight:600;">' + escHtml(ss.equipamento) + '</div></div>';
+    html += '<div><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;">Prioridade</div><div style="font-size:.9rem;"><span class="priority-pill p-' + ss.prioridade.toLowerCase() + '">' + escHtml(ss.prioridade) + '</span></div></div>';
+    html += '<div><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;">Solicitante</div><div style="font-size:.85rem;color:var(--cloud);">' + escHtml(ss.solicitante_nome || '—') + '</div></div>';
+    html += '<div><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;">Data</div><div style="font-size:.85rem;color:var(--cloud);">' + (ss.data_solicitacao ? new Date(ss.data_solicitacao).toLocaleString('pt-BR') : '—') + '</div></div>';
+    html += '</div>';
+
+    // Descrição
+    html += '<div style="margin-bottom:1rem;"><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;margin-bottom:.3rem;">Descrição do Defeito</div>';
+    html += '<div style="background:var(--steel);border-radius:4px;padding:.8rem;font-size:.85rem;color:var(--cloud);line-height:1.5;">' + escHtml(ss.descricao_defeito || '—') + '</div></div>';
+
+    // Observações
+    if (ss.observacoes) {
+        html += '<div style="margin-bottom:1rem;"><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;margin-bottom:.3rem;">Observações</div>';
+        html += '<div style="background:var(--steel);border-radius:4px;padding:.8rem;font-size:.82rem;color:var(--mist);line-height:1.5;">' + escHtml(ss.observacoes) + '</div></div>';
+    }
+
+    // Anexo
+    if (data.anexo_path) {
+        html += '<div style="margin-bottom:1rem;"><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;margin-bottom:.3rem;">Anexo</div>';
+        var ext = data.anexo_path.split('.').pop().toLowerCase();
+        if (['jpg','jpeg','png','gif','webp'].indexOf(ext) !== -1) {
+            html += '<img src="' + escHtml(data.anexo_path) + '" style="max-width:100%;max-height:200px;border-radius:4px;border:1px solid var(--border);">';
+        } else {
+            html += '<a href="' + escHtml(data.anexo_path) + '" target="_blank" class="btn-nav btn-nav-ghost" style="display:inline-flex;"><i class="bi bi-paperclip"></i> Abrir anexo</a>';
+        }
+        html += '</div>';
+    }
+
+    // OS existentes para o mesmo equipamento (alerta)
+    if (data.os_existentes && data.os_existentes.length > 0) {
+        html += '<div style="background:rgba(232,168,56,0.08);border:1px solid rgba(232,168,56,0.25);border-radius:4px;padding:.8rem;margin-bottom:1rem;">';
+        html += '<div style="display:flex;align-items:flex-start;gap:.5rem;">';
+        html += '<i class="bi bi-exclamation-triangle" style="color:#F0C874;font-size:1.1rem;"></i>';
+        html += '<div><strong style="color:#F0C874;font-size:.82rem;">OS já existente(s) para este equipamento</strong>';
+        html += '<div style="font-size:.78rem;color:var(--mist);margin-top:.3rem;line-height:1.6;">';
+        data.os_existentes.forEach(function(os) {
+            html += '<span style="display:block;">• <a href="visualizar_os.php?id=' + os.id + '" target="_blank" style="color:var(--ore);text-decoration:none;">OS #' + os.id + '</a> — ' + escHtml(os.status) + ' (' + new Date(os.data_inicio).toLocaleDateString('pt-BR') + ')</span>';
+        });
+        html += '</div></div></div></div>';
+    }
+
+    // Fotos de OS anteriores
+    if (data.fotos && data.fotos.length > 0) {
+        html += '<div style="margin-bottom:1rem;"><div style="font-size:.6rem;color:var(--mist);text-transform:uppercase;letter-spacing:.1em;margin-bottom:.3rem;">Fotos de OS Anteriores</div>';
+        html += '<div style="display:flex;flex-wrap:wrap;gap:.4rem;">';
+        data.fotos.forEach(function(f) {
+            html += '<img src="' + escHtml(f.caminho_foto) + '" style="width:72px;height:72px;object-fit:cover;border-radius:4px;border:1px solid var(--border);cursor:pointer;" onclick="window.open(\'' + escHtml(f.caminho_foto) + '\',\'_blank\')">';
+        });
+        html += '</div></div>';
+    }
+
+    document.getElementById('previewContent').innerHTML = html;
+    document.getElementById('previewActions').style.display = 'block';
+}
+
+function confirmarAbrirOS() {
+    fecharPreviewOS();
+    document.getElementById('modalOS').style.display = 'block';
+    document.getElementById('tituloOS').innerText = 'Gerar OS: ' + previewSSNumero;
+    document.getElementById('id_ss_input').value = previewSSId;
+    // Buscar dados da SS para preencher o equipamento
+    fetch('get_ss_preview.php?id=' + previewSSId)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.ss) {
+                document.getElementById('tag_input').value = data.ss.equipamento || '';
+            }
+        })
+        .catch(function(err) { console.error('Erro ao buscar dados da SS:', err); });
+}
+
+function fecharPreviewOS() {
+    document.getElementById('modalPreviewOS').style.display = 'none';
+}
+
+/* ---- Cancelar SS ---- */
+function abrirModalCancelarSS() {
+    fecharPreviewOS();
+    document.getElementById('cancel_ss_id').value = previewSSId;
+    document.getElementById('modalCancelarSS').style.display = 'block';
+}
+function fecharModalCancelarSS() {
+    document.getElementById('modalCancelarSS').style.display = 'none';
+}
+
+/* ---- Helper HTML escape ---- */
+function escHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ---- Modais originais ---- */
 function abrirModal(numero, id, equipamento) {
     document.getElementById('modalOS').style.display = 'block';
     document.getElementById('tituloOS').innerText = 'Gerar OS: ' + numero;
@@ -581,6 +958,54 @@ function abrirTrocaStatus(id) {
 function fecharModalStatus() { document.getElementById('modalTrocaStatus').style.display = 'none'; }
 
 function visualizarOS(id) { window.location.href = 'visualizar_os.php?id=' + id; }
+
+/* ---- Editar OS (modal completo) ---- */
+function abrirEditarOS(id) {
+    document.getElementById('modalEditarOS').style.display = 'block';
+    document.getElementById('edit_os_id').value = id;
+    document.getElementById('editarTituloOS').innerText = 'Editar OS #' + id;
+
+    fetch('get_os_data.php?id=' + id)
+        .then(r => r.json())
+        .then(d => {
+            if (!d || d.error) { alert('Erro ao carregar dados: ' + (d?.error || 'desconhecido')); return; }
+            document.getElementById('edit_tag').value            = d.tag_equipamento || '';
+            document.getElementById('edit_data_inicio').value   = d.data_inicio ? d.data_inicio.replace(' ', 'T') : '';
+            document.getElementById('edit_data_previsao').value = d.data_previsao_termino ? d.data_previsao_termino.replace(' ', 'T') : '';
+            document.getElementById('edit_status').value        = d.status || '';
+            document.getElementById('edit_prioridade').value    = d.prioridade_real || '';
+            document.getElementById('edit_turno').value         = d.turno || '';
+            document.getElementById('edit_tipo').value          = d.tipo_manutencao || '';
+            document.getElementById('edit_area').value          = d.area_manutencao || '';
+            document.getElementById('edit_maquinas').value      = d.maquinas_pesadas || '';
+            document.getElementById('edit_descricao').value     = d.descricao_servico || '';
+            document.getElementById('edit_observacoes').value   = d.observacoes_os || '';
+        })
+        .catch(() => alert('Erro de conexão ao carregar dados.'));
+}
+function fecharEditarOS() { document.getElementById('modalEditarOS').style.display = 'none'; }
+
+/* ---- Fotos OS ---- */
+function abrirFotosOS(id) {
+    fetch('get_os_fotos.php?id=' + id)
+        .then(r => r.json())
+        .then(fotos => {
+            const c = document.getElementById('fotosContainer');
+            c.innerHTML = '';
+            if (!fotos || fotos.length === 0) {
+                c.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:2rem;color:var(--mist);font-size:.85rem;">Nenhuma foto registrada.</div>';
+            } else {
+                fotos.forEach(f => {
+                    const d = document.createElement('div');
+                    d.style.cssText = 'position:relative;border-radius:4px;overflow:hidden;border:1px solid var(--border);aspect-ratio:1;';
+                    d.innerHTML = `<img src="${f.caminho}" style="width:100%;height:100%;object-fit:cover;cursor:pointer;" onclick="window.open('${f.caminho}','_blank')">`;
+                    c.appendChild(d);
+                });
+            }
+            document.getElementById('modalFotosOS').style.display = 'block';
+        });
+}
+function fecharModalFotos() { document.getElementById('modalFotosOS').style.display = 'none'; }
 
 /* ---- Equipe ---- */
 function adicionarMembroEquipe() {

@@ -25,7 +25,10 @@ $config_turno = $turno_info[$funcionario['turno']] ?? $turno_info['Administrativ
 
 // BUSCA ESCALA DO MÊS
 $escalas = [];
-$res_e = $conn->query("SELECT data_escala, status FROM escala_trabalho WHERE usuario_id = $user_id AND DATE_FORMAT(data_escala, '%Y-%m') = '$mes_ref'");
+$stmt_e = $conn->prepare("SELECT data_escala, status FROM escala_trabalho WHERE usuario_id = ? AND DATE_FORMAT(data_escala, '%Y-%m') = ?");
+$stmt_e->bind_param("is", $user_id, $mes_ref);
+$stmt_e->execute();
+$res_e = $stmt_e->get_result();
 while($r = $res_e->fetch_assoc()) {
     $escalas[$r['data_escala']] = $r['status'];
 }

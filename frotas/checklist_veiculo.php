@@ -428,6 +428,7 @@ async function handleFoto(input, key) {
             xhr.open('POST', 'upload_foto.php');
             xhr.onload = () => {
                 input.disabled = false; spin.style.display = 'none';
+                console.log('Status:', xhr.status, 'Resposta:', xhr.responseText);
                 try {
                     const res = JSON.parse(xhr.responseText);
                     if(res.success) {
@@ -435,8 +436,17 @@ async function handleFoto(input, key) {
                         if(!hidden) { hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = input.name + '_path'; document.getElementById('full-checklist').appendChild(hidden); }
                         hidden.value = res.path;
                         area.classList.add('uploaded');
-                    } else { alert('Erro no upload: ' + res.message); }
-                } catch(e) { console.error('Erro no retorno do servidor'); }
+                    } else {
+                        alert('Erro no upload: ' + (res.error || res.message || JSON.stringify(res)));
+                    }
+                } catch(e) {
+                    console.error('Resposta inválida do servidor:', xhr.responseText);
+                    alert('Erro ao processar resposta. Resposta: ' + xhr.responseText.substring(0, 200));
+                }
+            };
+            xhr.onerror = () => {
+                input.disabled = false; spin.style.display = 'none';
+                alert('Erro de rede ao enviar foto.');
             };
             xhr.send(fd);
         } catch(err) { input.disabled = false; spin.style.display = 'none'; alert('Erro ao processar imagem.'); }

@@ -51,7 +51,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC");
+$page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT, ['options' => ['default' => 1, 'min_range' => 1]]);
+$perPage = 50;
+$totalUsers = $conn->query("SELECT COUNT(*) as total FROM usuarios")->fetch_assoc()['total'] ?? 0;
+$totalPages = max(1, (int) ceil($totalUsers / $perPage));
+$offset = ($page - 1) * $perPage;
+$usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMIT $offset, $perPage");
 ?>
 
 <!DOCTYPE html>
@@ -124,6 +129,23 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC");
                     </tbody>
                 </table>
             </div>
+            <?php if ($totalPages > 1): ?>
+            <nav aria-label="Navegação de páginas" class="mt-3">
+                <ul class="pagination pagination-sm">
+                    <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+                        <a class="page-link" href="?page=<?= max(1, $page - 1) ?>">Anterior</a>
+                    </li>
+                    <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+                        <li class="page-item <?= $p === $page ? 'active' : '' ?>">
+                            <a class="page-link" href="?page=<?= $p ?>"><?= $p ?></a>
+                        </li>
+                    <?php endfor; ?>
+                    <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+                        <a class="page-link" href="?page=<?= min($totalPages, $page + 1) ?>">Próxima</a>
+                    </li>
+                </ul>
+            </nav>
+            <?php endif; ?>
         </div>
     </div>
 </div>

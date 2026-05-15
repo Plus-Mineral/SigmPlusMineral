@@ -1,5 +1,5 @@
 <?php
-require_once('../auth.php');
+require_once(__DIR__ . '/../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
 // Valida se o usuário tem perfil administrativo ou gerencial

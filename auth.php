@@ -1,7 +1,7 @@
 <?php
 /**
  * SISTEMA PLUS MINERAL - NÚCLEO DE SEGURANÇA E ACL
- * Reorganizado para máxima proteção sem alterar as chaves das arrays.
+ * Proteção com redirecionamento seguro para evitar páginas quebradas
  */
 
 if (session_status() === PHP_SESSION_NONE) {
@@ -10,11 +10,39 @@ if (session_status() === PHP_SESSION_NONE) {
 
 require_once(__DIR__ . '/cfg/config.php');
 
+/**
+ * Redireciona com fallback seguro — se headers já foram enviados,
+ * usa JavaScript para evitar página quebrada.
+ */
+function redirecionarSeguro(string $url): void {
+    if (!headers_sent()) {
+        header("Location: $url");
+    } else {
+        echo '<!DOCTYPE html><html><head><meta charset="UTF-8"><script>window.location.href=' . json_encode($url) . ';</script><noscript><meta http-equiv="refresh" content="0;url=' . htmlspecialchars($url) . '"></noscript></head><body></body></html>';
+    }
+    exit;
+}
+
+// 1. TIMEOUT DE SESSÃO — verificado ANTES de qualquer validação CSRF
+//    para evitar que POSTs com token expirado retornem erro 400
+$session_timeout = SESSION_TIMEOUT; // definido em config.php
+if (isset($_SESSION['usuario_id']) && isset($_SESSION['last_activity']) && (time() - $_SESSION['last_activity']) > $session_timeout) {
+    error_log("Session expired for user ID: " . $_SESSION['usuario_id'] . " from IP: " . getUserIP());
+    session_unset();
+    session_destroy();
+    session_start();
+    $_SESSION['timeout_redirect'] = true;
+    redirecionarSeguro("index.php?erro=sessao_expirada");
+}
+$_SESSION['last_activity'] = time();
+
+// 2. CSRF — validado APENAS se sessão estiver ativa (após timeout check)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && array_key_exists('csrf_token', $_POST)) {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
         error_log('CSRF validation failed for ' . ($_SERVER['REQUEST_URI'] ?? 'unknown'));
         http_response_code(400);
-        exit('Requisição inválida. Por favor, recarregue a página e tente novamente.');
+        echo '<!DOCTYPE html><html lang="pt-br"><head><meta charset="UTF-8"><title>Requisição Inválida</title><meta http-equiv="refresh" content="3;url=index.php"><style>body{background:#0D1117;color:#CDD5E0;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:2rem;}</style></head><body><div><h1 style="color:#C8A96E;">Sessão expirada</h1><p>Sua sessão expirou. Você será redirecionado para o login em 3 segundos.</p><a href="index.php" style="color:#C8A96E;">Ir para o login agora</a></div></body></html>';
+        exit('Requisição inválida. Atualize a página.');
     }
 }
 
@@ -22,41 +50,26 @@ if (!isset($_SESSION['user_ip'])) {
     $_SESSION['user_ip'] = getUserIP();
 }
 
-// 1. VERIFICAÇÃO DE LOGIN E INTEGRIDADE
+// 3. VERIFICAÇÃO DE LOGIN E INTEGRIDADE
 if (!isset($_SESSION['usuario_id']) || empty($_SESSION['usuario_id'])) {
     session_unset();
     session_destroy();
-    header("Location: index.php?erro=sessao_invalida");
-    exit();
+    redirecionarSeguro("index.php?erro=sessao_invalida");
 }
 
-// 2. PROTEÇÃO CONTRA SEQUESTRO DE SESSÃO (FINGERPRINTING ROBUSTO)
-// Usa combinação de IP, User-Agent e timestamp para detectar mudanças suspeitas
+// 4. PROTEÇÃO CONTRA SEQUESTRO DE SESSÃO (FINGERPRINTING ROBUSTO)
 $current_fingerprint = hash('sha256', $_SESSION['user_ip'] . $_SERVER['HTTP_USER_AGENT'] . session_id());
 $stored_fingerprint = $_SESSION['session_fingerprint'] ?? null;
 
 if ($stored_fingerprint === null) {
-    // Primeira visita - armazena fingerprint
     $_SESSION['session_fingerprint'] = $current_fingerprint;
     $_SESSION['session_start'] = time();
 } elseif ($current_fingerprint !== $stored_fingerprint) {
-    // Fingerprint mudou - possível sequestro
     error_log("Session hijacking detected for user ID: " . $_SESSION['usuario_id'] . " from IP: " . getUserIP());
     session_unset();
     session_destroy();
-    header("Location: index.php?erro=seguranca_violada");
-    exit();
+    redirecionarSeguro("index.php?erro=seguranca_violada");
 }
-
-// 3. TIMEOUT DE SESSÃO (1 hora)
-$session_timeout = SESSION_TIMEOUT; // definido em config.php
-if (isset($_SESSION['last_activity']) && (time() - $_SESSION['last_activity']) > $session_timeout) {
-    session_unset();
-    session_destroy();
-    header("Location: index.php?erro=sessao_expirada");
-    exit();
-}
-$_SESSION['last_activity'] = time();
 
 // 4. DEFINIÇÃO DAS REGRAS DE ACESSO (MANTIDAS CONFORME SOLICITADO)
 $acesso_master         = ['Developer', 'Analista de Sistemas'];

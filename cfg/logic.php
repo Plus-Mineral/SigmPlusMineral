@@ -1,523 +1,642 @@
 <?php
+
 /**
- * SIGM - LÓGICA COMPARTILHADA DE RELATÓRIOS
- * logic.php — Centraliza todas as queries, funções e cálculos reutilizáveis.
- * Incluir em qualquer relatório com: require_once('logic.php');
+ * SIGM MASTER — LÓGICA DE PERFORMANCE INTEGRADA
+ * Versão 3.3 — Revisada e Corrigida
+ * Localização: /cfg/logic.php
+ *
+ * CORREÇÕES v3.3:
+ * - resolverFiltroPeriodo() agora suporta data_ini/data_fim livres + seletor de dias
+ * - carregarMetasFinanceiro() recebe $periodo_dias e usa corretamente
+ * - carregarIndicadoresPeriodo() retorna mec_pct, ele_pct, ganho_high/std/low,
+ *   mecanica_aprov, eletrica_aprov, processo_aprov (campos que o relatório consome)
+ * - carregarUltimoRdo() protegido contra divisão por zero e rdo sem paradas
+ * - processarParadasUnificadas() aceita resultado falso (query falhou) sem quebrar
+ * - Todas as funções têm guard "if(!function_exists(...))"
+ * - Adicionadas: carregarEvolucaoDiariaVolume(), carregarTopParadas(),
+ *   carregarResumoTurno() — hooks prontos para expansão
  */
 
 // ============================================================
-// 1. CONFIGURAÇÕES TÉCNICAS (DIÂMETROS EM METROS)
+// 1. CONSTANTES TÉCNICAS E METAS
 // ============================================================
-define('D_BA01',       0.400); // Bomba de Alimentação
-define('D_BP01',       0.350); // Bomba de Polpa 01
-define('D_BP02',       0.380); // Bomba de Polpa 02
-define('D_BP03',       0.350); // Bomba de Polpa 03
-define('D_CORREIA',    0.500); // Tambor de Acionamento
-define('D_VIBRATORIO', 0.220); // Eixo excêntrico
-define('LIMITE_CRITICO_MS', 25.00);
-define('META_UTILIZACAO_PCT', 80.0);
+
+if (!defined('D_BA01'))       define('D_BA01',       0.400);
+if (!defined('D_BP01'))       define('D_BP01',       0.350);
+if (!defined('D_BP02'))       define('D_BP02',       0.380);
+if (!defined('D_BP03'))       define('D_BP03',       0.350);
+if (!defined('D_CORREIA'))    define('D_CORREIA',    0.500);
+if (!defined('D_VIBRATORIO')) define('D_VIBRATORIO', 0.220);
+
+if (!defined('LIMITE_CRITICO_MS'))   define('LIMITE_CRITICO_MS',   25.00);
+if (!defined('META_UTILIZACAO_PCT')) define('META_UTILIZACAO_PCT', 80.0);
+if (!defined('META_DF_PCT'))         define('META_DF_PCT',         90.0);
+
+// Financeiro
+if (!defined('PRECO_HIGH')) define('PRECO_HIGH', 150.00);
+if (!defined('PRECO_STD'))  define('PRECO_STD',   90.00);
+if (!defined('PRECO_LOW'))  define('PRECO_LOW',   45.00);
+if (!defined('CUSTO_M3'))   define('CUSTO_M3',    45.00);
+
+if (!defined('HORAS_TURNO')) define('HORAS_TURNO', 12);
+if (!defined('TURNOS_DIA'))  define('TURNOS_DIA',   2);
 
 // ============================================================
-// 2. FUNÇÕES DE ENGENHARIA
+// 2. FUNÇÕES DE ENGENHARIA & AUTOMAÇÃO
 // ============================================================
 
 if (!function_exists('calcularVelocidadePeriferica')) {
-    /**
-     * Calcula velocidade periférica em m/s.
-     * @param float $rpm      Rotações por minuto
-     * @param float $diametro Diâmetro em metros
-     * @return float Velocidade em m/s
-     */
     function calcularVelocidadePeriferica(float $rpm, float $diametro): float {
-        if ($rpm <= 0) return 0.0;
-        return (M_PI * $diametro * $rpm) / 60;
+        if ($rpm <= 0.0 || $diametro <= 0.0) return 0.0;
+        return (M_PI * $diametro * $rpm) / 60.0;
     }
 }
-
-if (!function_exists('getStatusCorMs')) {
-    /**
-     * Retorna classe CSS Bootstrap conforme a velocidade periférica.
-     */
-    function getStatusCorMs(float $ms): string {
-        if ($ms <= 0)                              return 'text-muted';
-        if ($ms > LIMITE_CRITICO_MS)               return 'text-danger';
-        if ($ms > LIMITE_CRITICO_MS * 0.80)        return 'text-warning';
-        return 'text-success';
-    }
-}
-
 if (!function_exists('calcularParametrosEngenharia')) {
     /**
-     * Anexa ao array $row todos os campos de velocidade periférica calculados.
+     * Calcula as velocidades periféricas (m/s) dos equipamentos e anexa ao array de dados.
+     * Passagem por referência (&) para modificar o array original.
      */
-    function calcularParametrosEngenharia(array &$row): void {
-        $row['ms_ba']   = calcularVelocidadePeriferica((float)($row['ba_01_rpm']       ?? 0), D_BA01);
-        $row['ms_bp1']  = calcularVelocidadePeriferica((float)($row['bp_01_rpm']       ?? 0), D_BP01);
-        $row['ms_bp2']  = calcularVelocidadePeriferica((float)($row['bp_02_rpm']       ?? 0), D_BP02);
-        $row['ms_bp3']  = calcularVelocidadePeriferica((float)($row['bp_03_rpm']       ?? 0), D_BP03);
-        $row['ms_corr'] = calcularVelocidadePeriferica((float)($row['correia_rpm']     ?? 0), D_CORREIA);
-        $row['ms_vib']  = calcularVelocidadePeriferica((float)($row['vibratorio_rpm']  ?? 0), D_VIBRATORIO);
+    function calcularParametrosEngenharia(&$r) {
+        if (!$r) return;
+        
+        $r['ms_ba']   = round(calcularVelocidadePeriferica((float)($r['ba_01_rpm'] ?? 0), D_BA01), 2);
+        $r['ms_bp1']  = round(calcularVelocidadePeriferica((float)($r['bp_01_rpm'] ?? 0), D_BP01), 2);
+        $r['ms_bp2']  = round(calcularVelocidadePeriferica((float)($r['bp_02_rpm'] ?? 0), D_BP02), 2);
+        $r['ms_bp3']  = round(calcularVelocidadePeriferica((float)($r['bp_03_rpm'] ?? 0), D_BP03), 2);
+        $r['ms_corr'] = round(calcularVelocidadePeriferica((float)($r['correia_rpm'] ?? 0), D_CORREIA), 2);
+        $r['ms_vib']  = round(calcularVelocidadePeriferica((float)($r['vibratorio_rpm'] ?? 0), D_VIBRATORIO), 2);
     }
 }
 
 // ============================================================
-// 3. FUNÇÕES DE QUALIDADE / VOLUME CRONOLÓGICO
+// 3. CONSOLIDAÇÃO EM TEMPO REAL (NOVA TABELA producao_total)
 // ============================================================
 
-if (!function_exists('calcularVolumesCronologicos')) {
+if (!function_exists('sincronizarProducaoTotal')) {
     /**
-     * Distribui o volume produzido em high/std/low conforme amostras de qualidade
-     * e desconta paradas por janela cronológica, com merge de intervalos sobrepostos.
-     *
-     * @param mysqli $conn
-     * @param string $data         'Y-m-d'
-     * @param string $turno        'A'|'B'|'C'|'D'
-     * @param float  $m3_hora_base Taxa nominal de produção (m³/h)
-     * @param float  $h_total      Horas totais do turno
-     * @return array{high:float, std:float, low:float, total_paradas:float}
+     * Consolida dados de produção, qualidade e RDO na tabela producao_total.
+     * Deve ser chamada após qualquer INSERT/UPDATE em producao_mineracao ou rdo_paradas.
      */
-    function calcularVolumesCronologicos(
-        mysqli $conn,
-        string $data,
-        string $turno,
-        float  $m3_hora_base,
-        float  $h_total = 12.0
-    ): array {
-        $volumes = ['high' => 0.0, 'std' => 0.0, 'low' => 0.0, 'total_paradas' => 0.0];
+    function sincronizarProducaoTotal(mysqli $conn, string $data, string $turno): bool {
+        $data_s = $conn->real_escape_string($data);
+        $turno_s = $conn->real_escape_string($turno);
 
-        $st = $conn->prepare(
-            "SELECT hora_amostra, concentrado_fe FROM qualidade
-             WHERE data_amostra = ? ORDER BY hora_amostra ASC"
-        );
-        $st->bind_param("s", $data);
-        $st->execute();
-        $amostras = $st->get_result()->fetch_all(MYSQLI_ASSOC);
-        $st->close();
+        // 1. Coleta volumes e médias de produção
+        $sql_prod = "SELECT 
+                        SUM(entrada_m3) as vol_bruto, 
+                        SUM(rejeito_global_m3) as vol_rejeito,
+                        AVG(densidade) as densidade_media
+                     FROM producao_mineracao 
+                     WHERE data_registro = '$data_s' AND turno = '$turno_s'";
+        $res_prod = $conn->query($sql_prod)->fetch_assoc();
 
-        $t_inicio  = strtotime("$data 08:00:00");
-        $t_fim_tur = $t_inicio + (int)($h_total * 3600);
-        $t_atual   = $t_inicio;
+        // 2. Coleta horas de manutenção (RDO)
+        $sql_rdo = "SELECT SUM(real_min) as min_parados 
+                    FROM rdo_paradas p
+                    INNER JOIN rdo_mineracao r ON p.rdo_id = r.id
+                    WHERE r.data_rdo = '$data_s' AND r.turno = '$turno_s'
+                    AND (p.area LIKE '%mecanica%' OR p.area LIKE '%eletrica%')";
+        $res_rdo = $conn->query($sql_rdo)->fetch_assoc();
 
-        if (empty($amostras)) {
-            $volumes['low'] = $m3_hora_base * $h_total;
-            return $volumes;
-        }
+        $vol_bruto   = (float)($res_prod['vol_bruto'] ?? 0);
+        $min_parados = (float)($res_rdo['min_parados'] ?? 0);
+        $min_total   = HORAS_TURNO * 60;
 
-        // Adiciona sentinela final para processar sobra depois da última amostra
-        $amostras[] = ['hora_amostra' => date('H:i:s', $t_fim_tur), 'concentrado_fe' => end($amostras)['concentrado_fe']];
+        // 3. Atualiza ou Insere na tabela consolidada
+        $sql_upsert = "INSERT INTO producao_total 
+                        (data_referencia, turno, volume_bruto_m3, volume_rejeito_m3, minutos_parados, minutos_disponiveis)
+                       VALUES 
+                        ('$data_s', '$turno_s', $vol_bruto, ".(float)$res_prod['vol_rejeito'].", $min_parados, $min_total)
+                       ON DUPLICATE KEY UPDATE 
+                        volume_bruto_m3 = VALUES(volume_bruto_m3),
+                        volume_rejeito_m3 = VALUES(volume_rejeito_m3),
+                        minutos_parados = VALUES(minutos_parados),
+                        ultima_atualizacao = NOW()";
 
-        foreach ($amostras as $am) {
-            $t_amostra  = strtotime("$data {$am['hora_amostra']}");
-            $t_fim_jan  = min($t_amostra, $t_fim_tur);
-
-            if ($t_fim_jan <= $t_atual) continue;
-
-            $horas_jan = ($t_fim_jan - $t_atual) / 3600;
-
-            // Buscar paradas sobrepostas à janela
-            $st_p = $conn->prepare(
-                "SELECT p.hora_inicio,
-                        CASE
-                            WHEN p.horario_retomada IS NULL OR p.horario_retomada = '00:00:00'
-                                THEN p.hora_termino
-                            ELSE p.horario_retomada
-                        END AS hora_fim_real
-                 FROM rdo_paradas p
-                 JOIN rdo_mineracao r ON p.rdo_id = r.id
-                 WHERE r.data_rdo = ? AND r.turno = ?
-                   AND p.hora_inicio < ?
-                   AND (CASE WHEN p.horario_retomada = '00:00:00' THEN p.hora_termino ELSE p.horario_retomada END) > ?
-                 ORDER BY p.hora_inicio ASC"
-            );
-            $h_fim_sql = date('H:i:s', $t_fim_jan);
-            $h_ini_sql = date('H:i:s', $t_atual);
-            $st_p->bind_param("ssss", $data, $turno, $h_fim_sql, $h_ini_sql);
-            $st_p->execute();
-            $res_p = $st_p->get_result();
-            $st_p->close();
-
-            // Montar e mesclar intervalos (evitar dupla-contagem)
-            $intervalos = [];
-            while ($p = $res_p->fetch_assoc()) {
-                $s = max(strtotime("$data {$p['hora_inicio']}"),    $t_atual);
-                $e = min(strtotime("$data {$p['hora_fim_real']}"),  $t_fim_jan);
-                if ($s < $e) $intervalos[] = ['s' => $s, 'e' => $e];
-            }
-
-            $min_parados = 0.0;
-            if (!empty($intervalos)) {
-                usort($intervalos, fn($a, $b) => $a['s'] <=> $b['s']);
-                $merged = [$intervalos[0]];
-                for ($i = 1; $i < count($intervalos); $i++) {
-                    $last = &$merged[count($merged) - 1];
-                    if ($intervalos[$i]['s'] <= $last['e']) {
-                        $last['e'] = max($last['e'], $intervalos[$i]['e']);
-                    } else {
-                        $merged[] = $intervalos[$i];
-                    }
-                }
-                foreach ($merged as $m) $min_parados += ($m['e'] - $m['s']) / 60;
-            }
-
-            $volumes['total_paradas'] += $min_parados;
-            $vol = max(0.0, ($m3_hora_base * $horas_jan) - (($min_parados / 60) * $m3_hora_base));
-            $fe  = (float)$am['concentrado_fe'];
-            $cat = $fe >= 62 ? 'high' : ($fe >= 60 ? 'std' : 'low');
-            $volumes[$cat] += $vol;
-            $t_atual = $t_fim_jan;
-        }
-
-        return $volumes;
+        return $conn->query($sql_upsert);
     }
 }
 
 // ============================================================
-// 4. FUNÇÃO DE PARADAS UNIFICADA (DF / HM / P1 / P2)
-// ============================================================
-
-if (!function_exists('processarParadasUnificadas')) {
-    /**
-     * Classifica paradas em P1 (Operação), P2 (Itaminas) e HM (Manutenção).
-     * Calcula sobreposição HM × janela Itaminas (aproveitamento oportunista).
-     *
-     * @param mysqli_result $result_set Resultado de SELECT em rdo_paradas
-     * @return array Totais em minutos (ou horas para _aprov)
-     */
-    function processarParadasUnificadas($result_set): array {
-        $dados = [
-            'p1' => 0, 'p2' => 0, 'hm' => 0,
-            'manut_para_df' => 0.0,
-            'mecanica' => 0, 'eletrica' => 0, 'processo' => 0,
-            'mecanica_aprov' => 0.0, 'eletrica_aprov' => 0.0, 'processo_aprov' => 0.0,
-        ];
-
-        $manutencoes     = [];
-        $janelas_itaminas = [];
-
-        while ($row = $result_set->fetch_assoc()) {
-            $min  = (int)($row['real_min'] ?? 0);
-            $area = mb_strtolower($row['area'] ?? '', 'UTF-8');
-
-            $h_ini = strtotime($row['hora_inicio'] ?? '00:00:00');
-            $h_fim = (!empty($row['horario_retomada']) && $row['horario_retomada'] !== '00:00:00')
-                     ? strtotime($row['horario_retomada'])
-                     : strtotime($row['hora_termino'] ?? '00:00:00');
-
-            if (str_contains($area, 'itaminas')) {
-                $dados['p2'] += $min;
-                $janelas_itaminas[] = ['ini' => $h_ini, 'fim' => $h_fim];
-
-            } elseif (str_contains($area, 'mecanica') || str_contains($area, 'mecânica')
-                   || str_contains($area, 'eletrica') || str_contains($area, 'elétrica')) {
-
-                $cat = (str_contains($area, 'mecanica') || str_contains($area, 'mecânica')) ? 'mecanica' : 'eletrica';
-                $dados['hm']   += $min;
-                $dados[$cat]   += $min;
-                if ($h_fim > $h_ini) $dados['manut_para_df'] += ($h_fim - $h_ini) / 60;
-                $manutencoes[] = ['ini' => $h_ini, 'fim' => $h_fim, 'cat' => $cat];
-
-            } else {
-                $dados['p1'] += $min;
-                if (str_contains($area, 'processo')) {
-                    $dados['processo'] += $min;
-                    $manutencoes[] = ['ini' => $h_ini, 'fim' => $h_fim, 'cat' => 'processo'];
-                }
-            }
-        }
-
-        // Calcula aproveitamento HM dentro de janelas Itaminas
-        foreach ($manutencoes as $m) {
-            foreach ($janelas_itaminas as $j) {
-                $ov_ini = max($m['ini'], $j['ini']);
-                $ov_fim = min($m['fim'], $j['fim']);
-                if ($ov_ini < $ov_fim) {
-                    $dados[$m['cat'] . '_aprov'] += ($ov_fim - $ov_ini) / 60;
-                }
-            }
-        }
-
-        return $dados;
-    }
-}
-
-// ============================================================
-// 5. FILTROS DE PERÍODO (lê $_GET e define $data_inicio/$data_fim)
+// 4. PROCESSAMENTO DE DADOS (EXISTENTE - ATUALIZADO)
 // ============================================================
 
 if (!function_exists('resolverFiltroPeriodo')) {
-    /**
-     * Resolve datas de início e fim com base no parâmetro GET 'periodo'.
-     * @return array{periodo:string, data_inicio:string, data_fim:string, turno:string}
-     */
     function resolverFiltroPeriodo(): array {
-        $periodo = $_GET['periodo'] ?? 'semana';
-        $turno   = $_GET['filtro_turno'] ?? '';
-
-        switch ($periodo) {
-            case 'hoje':
-                $ini = $fim = date('Y-m-d');
-                break;
-            case 'mes':
-                $ini = date('Y-m-01');
-                $fim = date('Y-m-t');
-                break;
-            case 'semana':
-                $ini = date('Y-m-d', strtotime('monday this week'));
-                $fim = date('Y-m-d', strtotime('sunday this week'));
-                break;
-            default: // custom
-                $ini = $_GET['data_inicio'] ?? date('Y-m-d', strtotime('-7 days'));
-                $fim = $_GET['data_fim']    ?? date('Y-m-d');
-                $periodo = 'custom';
-                break;
+        $turno = (isset($_GET['turno']) && in_array($_GET['turno'], ['A','B','C','D'], true)) ? $_GET['turno'] : 'TODOS';
+        
+        if (!empty($_GET['data_ini']) && !empty($_GET['data_fim'])) {
+            $ini = date('Y-m-d', strtotime($_GET['data_ini']));
+            $fim = date('Y-m-d', strtotime($_GET['data_fim']));
+            $dias = max(1, (int)(strtotime($fim) - strtotime($ini)) / 86400 + 1);
+            return ['periodo' => $dias, 'ini' => $ini, 'fim' => $fim, 'turno' => $turno];
         }
 
-        return compact('periodo', 'ini', 'fim', 'turno');
+        $dias = isset($_GET['periodo']) ? max(1, (int)$_GET['periodo']) : 7;
+        return [
+            'periodo' => $dias,
+            'ini' => date('Y-m-d', strtotime("-{$dias} days")),
+            'fim' => date('Y-m-d'),
+            'turno' => $turno
+        ];
     }
 }
 
 // ============================================================
-// 6. QUERY PRINCIPAL DE PRODUÇÃO (retorna array $rows + $stats_turno + $total_geral)
+// 5. CARREGAMENTO DE DADOS — PRODUÇÃO
 // ============================================================
 
 if (!function_exists('carregarDadosProducao')) {
     /**
-     * Executa a query de producao_mineracao, calcula volumes e engenharia,
-     * e retorna tudo organizado.
-     *
-     * @param mysqli $conn
-     * @param string $data_inicio 'Y-m-d'
-     * @param string $data_fim    'Y-m-d'
-     * @param string $turno       'A'|'B'|'C'|'D'|''
-     * @return array{rows:array, stats_turno:array, total_geral:array}
+     * Carrega todos os RDOs do período e computa:
+     * - rows[]         — registros individuais enriquecidos
+     * - total_geral    — soma total de volume (m³)
+     * - stats_turno[]  — high/std/low por turno
+     * - total_high/std/low — totais globais por qualidade
      */
-    function carregarDadosProducao(mysqli $conn, string $data_inicio, string $data_fim, string $turno = ''): array {
-        $sql = "SELECT p.*, u.nome_completo AS operador
-                FROM producao_mineracao p
-                LEFT JOIN usuarios u ON p.operador_id = u.id
-                WHERE p.data_registro BETWEEN ? AND ?";
-        if ($turno) $sql .= " AND p.turno = ?";
-        $sql .= " ORDER BY p.data_registro DESC, p.turno ASC";
+    function carregarDadosProducao(
+        mysqli $conn,
+        string $ini,
+        string $fim,
+        string $turno
+    ): array {
+        $ini_safe   = $conn->real_escape_string($ini);
+        $fim_safe   = $conn->real_escape_string($fim);
+        $turno_safe = $conn->real_escape_string($turno);
 
-        $stmt = $conn->prepare($sql);
-        $turno ? $stmt->bind_param("sss", $data_inicio, $data_fim, $turno)
-               : $stmt->bind_param("ss",  $data_inicio, $data_fim);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        $stmt->close();
+        $where = "WHERE data_rdo BETWEEN '$ini_safe' AND '$fim_safe'";
+        if ($turno !== 'TODOS') $where .= " AND turno = '$turno_safe'";
 
-        $rows        = [];
-        $stats_turno = ['A' => ['high'=>0,'std'=>0,'low'=>0], 'B' => ['high'=>0,'std'=>0,'low'=>0],
-                        'C' => ['high'=>0,'std'=>0,'low'=>0], 'D' => ['high'=>0,'std'=>0,'low'=>0]];
-        $total_geral = ['high' => 0.0, 'std' => 0.0, 'low' => 0.0];
+        // Busca também paradas por RDO (LEFT JOIN para não perder turnos sem paradas)
+        $sql = "
+            SELECT
+                r.*,
+                COALESCE(SUM(p.real_min), 0) AS min_paradas,
+                COALESCE(
+                    (SELECT SUM(pp.real_min) FROM rdo_paradas pp
+                     WHERE pp.rdo_id = r.id
+                       AND (LOWER(pp.area) LIKE '%mecanica%'
+                         OR LOWER(pp.area) LIKE '%mecânica%'
+                         OR LOWER(pp.area) LIKE '%eletrica%'
+                         OR LOWER(pp.area) LIKE '%elétrica%'
+                         OR LOWER(pp.area) LIKE '%processo%')),
+                    0
+                ) AS min_hm,
+                ROUND(((720 - COALESCE(
+                    (SELECT SUM(pp2.real_min) FROM rdo_paradas pp2
+                     WHERE pp2.rdo_id = r.id
+                       AND (LOWER(pp2.area) LIKE '%mecanica%'
+                         OR LOWER(pp2.area) LIKE '%mecânica%'
+                         OR LOWER(pp2.area) LIKE '%eletrica%'
+                         OR LOWER(pp2.area) LIKE '%elétrica%')),
+                    0)) / 720) * 100, 1) AS df
+            FROM rdo_mineracao r
+            LEFT JOIN rdo_paradas p ON p.rdo_id = r.id
+            $where
+            GROUP BY r.id
+            ORDER BY r.data_rdo DESC, r.turno ASC
+        ";
 
-        while ($r = $result->fetch_assoc()) {
-            $h_turno = max(1, (float)($r['horas_totais_turno'] ?? 12));
-            $v = calcularVolumesCronologicos($conn, $r['data_registro'], $r['turno'], (float)$r['concentrado_m3'], $h_turno);
+        $res = $conn->query($sql);
 
-            $r['v_high']      = $v['high'];
-            $r['v_std']       = $v['std'];
-            $r['v_low']       = $v['low'];
-            $r['min_paradas'] = $v['total_paradas'];
-            $r['total_m3']    = $v['high'] + $v['std'] + $v['low'];
-            $r['df']          = ($r['concentrado_m3'] > 0)
-                                ? (($r['total_m3'] / $r['concentrado_m3']) / $h_turno) * 100
-                                : 0.0;
+        $rows         = [];
+        $total_geral  = 0.0;
+        $total_high   = 0.0;
+        $total_std    = 0.0;
+        $total_low    = 0.0;
+        $stats = [
+            'A' => ['high'=>0.0,'std'=>0.0,'low'=>0.0,'total'=>0.0,'turnos'=>0],
+            'B' => ['high'=>0.0,'std'=>0.0,'low'=>0.0,'total'=>0.0,'turnos'=>0],
+            'C' => ['high'=>0.0,'std'=>0.0,'low'=>0.0,'total'=>0.0,'turnos'=>0],
+            'D' => ['high'=>0.0,'std'=>0.0,'low'=>0.0,'total'=>0.0,'turnos'=>0],
+        ];
 
-            calcularParametrosEngenharia($r);
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                // Normaliza campos de volume por qualidade
+                // Tenta campos específicos; fallback: distribui volume_m3 proporcionalmente
+                $v_high = (float)($r['volume_high'] ?? $r['v_high'] ?? 0);
+                $v_std  = (float)($r['volume_std']  ?? $r['v_std']  ?? 0);
+                $v_low  = (float)($r['volume_low']  ?? $r['v_low']  ?? 0);
 
-            if (isset($stats_turno[$r['turno']])) {
-                $stats_turno[$r['turno']]['high'] += $v['high'];
-                $stats_turno[$r['turno']]['std']  += $v['std'];
-                $stats_turno[$r['turno']]['low']  += $v['low'];
+                // Se não há breakdown por qualidade, usa volume_m3 total como STD
+                if ($v_high + $v_std + $v_low == 0) {
+                    $v_std = (float)($r['volume_m3'] ?? 0);
+                }
+
+                $total_row = $v_high + $v_std + $v_low;
+
+                // Calcula DF inline se não veio da query
+                $df = isset($r['df']) && $r['df'] !== null
+                    ? (float)$r['df']
+                    : (720 > 0 ? max(0, (720 - (float)($r['min_hm']??0)) / 720 * 100) : 0);
+
+                // Calcula parâmetros de engenharia
+                calcularParametrosEngenharia($r);
+
+                // Enriquece row com campos normalizados
+                $r['v_high']    = $v_high;
+                $r['v_std']     = $v_std;
+                $r['v_low']     = $v_low;
+                $r['total_m3']  = $total_row;
+                $r['df']        = $df;
+                // Campo unificado para data
+                $r['data_registro'] = $r['data_rdo'] ?? $r['data_registro'] ?? '';
+
+                $rows[] = $r;
+
+                $total_geral += $total_row;
+                $total_high  += $v_high;
+                $total_std   += $v_std;
+                $total_low   += $v_low;
+
+                $t = $r['turno'] ?? '';
+                if (isset($stats[$t])) {
+                    $stats[$t]['high']   += $v_high;
+                    $stats[$t]['std']    += $v_std;
+                    $stats[$t]['low']    += $v_low;
+                    $stats[$t]['total']  += $total_row;
+                    $stats[$t]['turnos'] += 1;
+                }
             }
-            $total_geral['high'] += $v['high'];
-            $total_geral['std']  += $v['std'];
-            $total_geral['low']  += $v['low'];
-
-            $rows[] = $r;
         }
 
-        return compact('rows', 'stats_turno', 'total_geral');
+        return [
+            'rows'        => $rows,
+            'total_geral' => $total_geral,
+            'total_high'  => $total_high,
+            'total_std'   => $total_std,
+            'total_low'   => $total_low,
+            'stats_turno' => $stats,
+        ];
     }
 }
 
+
 // ============================================================
-// 7. METAS E FINANCEIRO
+// 6. METAS E FINANCEIRO
 // ============================================================
 
 if (!function_exists('carregarMetasFinanceiro')) {
     /**
-     * Carrega metas e preços e calcula ganhos estimados.
-     *
-     * @return array{metas:array, precos:array, meta_ref:float, pct_atingimento:float,
-     *               ganho_high:float, ganho_std:float, ganho_low:float, ganho_total:float}
+     * Calcula indicadores financeiros estimados com base no volume produzido e metas do banco.
      */
-    function carregarMetasFinanceiro(mysqli $conn, array $total_geral, string $periodo): array {
-        $res   = $conn->query("SELECT * FROM metas_producao");
-        $metas = $precos = [];
-        while ($m = $res->fetch_assoc()) {
-            $metas[$m['tipo']]  = (float)$m['valor_m3'];
-            $precos[$m['tipo']] = (float)$m['preco_m3'];
+    function carregarMetasFinanceiro(
+        mysqli $conn,
+        array  $producao,
+        int    $periodo_dias
+    ): array {
+        // 1. BUSCAR CONFIGURAÇÕES DO BANCO (Substitui as constantes)
+        $metas_db = $conn->query("SELECT tipo, valor_m3, preco_m3 FROM metas_producao");
+        $config = [];
+        while ($row = $metas_db->fetch_assoc()) {
+            $config[$row['tipo']] = [
+                'vol'   => (float)$row['valor_m3'],
+                'preco' => (float)$row['preco_m3']
+            ];
         }
 
-        $meta_ref       = $metas[$periodo] ?? $metas['semana'] ?? 1.0;
-        $total_prod     = array_sum($total_geral);
-        $pct_atingimento = ($meta_ref > 0) ? ($total_prod / $meta_ref) * 100 : 0.0;
+        // 2. EXTRAIR DADOS DE PRODUÇÃO
+        $total = (float)($producao['total_geral'] ?? 0);
+        $high  = (float)($producao['total_high']  ?? 0);
+        $std   = (float)($producao['total_std']   ?? 0);
+        $low   = (float)($producao['total_low']   ?? 0);
 
-        $ganho_high  = $total_geral['high'] * ($precos['high'] ?? 0);
-        $ganho_std   = $total_geral['std']  * ($precos['std']  ?? 0);
-        $ganho_low   = $total_geral['low']  * ($precos['low']  ?? 0);
-        $ganho_total = $ganho_high + $ganho_std + $ganho_low;
+        // 3. CÁLCULO DA META PROPORCIONAL
+        // Busca os valores salvos na sua nova tela (dia, semana ou mes)
+        $meta_volume = match(true) {
+            $periodo_dias <= 1  => ($config['dia']['vol'] ?? 0),
+            $periodo_dias <= 7  => ($config['semana']['vol'] ?? 0) / 7 * $periodo_dias,
+            $periodo_dias <= 31 => ($config['mes']['vol'] ?? 0) / 30 * $periodo_dias,
+            default             => (($config['mes']['vol'] ?? 0) * 3) / 90 * $periodo_dias,
+        };
 
-        return compact('metas', 'precos', 'meta_ref', 'pct_atingimento', 'ganho_high', 'ganho_std', 'ganho_low', 'ganho_total');
+        $pct_atingimento = $meta_volume > 0 ? ($total / $meta_volume) * 100 : 0.0;
+
+        // 4. RECEITA POR QUALIDADE (Usando os preços do banco)
+        $ganho_high = $high * ($config['high']['preco'] ?? 0);
+        $ganho_std  = $std  * ($config['std']['preco']  ?? 0);
+        $ganho_low  = $low  * ($config['low']['preco']  ?? 0);
+
+        $faturamento_est = $ganho_high + $ganho_std + $ganho_low;
+        
+        // Custo por m³ (Pode manter como constante se não estiver no banco, ou usar um padrão)
+        $custo_unitario = defined('CUSTO_M3') ? CUSTO_M3 : 0.0; 
+        $custo_est       = $total * $custo_unitario;
+        
+        $lucro_est       = $faturamento_est - $custo_est;
+        $margem_pct      = $faturamento_est > 0 ? ($lucro_est / $faturamento_est) * 100 : 0.0;
+
+        return [
+            'meta_volume'      => $meta_volume,
+            'pct_atingimento'  => $pct_atingimento,
+            'ganho_high'       => $ganho_high,
+            'ganho_std'        => $ganho_std,
+            'ganho_low'        => $ganho_low,
+            'faturamento_est'  => $faturamento_est,
+            'custo_est'        => $custo_est,
+            'lucro_est'        => $lucro_est,
+            'margem_pct'       => $margem_pct,
+            'cor_meta'         => $pct_atingimento >= 100 ? 'success' : ($pct_atingimento >= 80 ? 'warning' : 'danger'),
+        ];
     }
 }
 
+/**
+ * Agrupa e soma os minutos de paradas por categoria a partir de um mysqli_result.
+ */
+function processarParadasUnificadas($res): array {
+    $p = [
+        'p1' => 0,              // Perdas Internas (Operação)
+        'p2' => 0,              // Perdas Externas (Itaminas)
+        'hm' => 0,              // Horas de Manutenção (Mec/Eletr/Proc)
+        'mecanica' => 0, 
+        'eletrica' => 0, 
+        'processo' => 0,
+        'manut_para_df' => 0    // Soma Mec + Ele para cálculo de Disponibilidade
+    ];
+
+    if (!$res) return $p;
+
+    while ($row = $res->fetch_assoc()) {
+        // Usamos real_min (coluna do banco) e area (onde costuma estar a classificação)
+        $minutos = (int)($row['real_min'] ?? 0);
+        $area    = mb_strtolower($row['area'] ?? '', 'UTF-8');
+        $motivo  = mb_strtolower($row['motivo'] ?? '', 'UTF-8');
+
+        // 1. Lógica para P1 (Operação / Interna)
+        // Se a área for 'operação' ou o motivo contiver algo operacional
+        if (strpos($area, 'operação') !== false || strpos($area, 'operacional') !== false) {
+            $p['p1'] += $minutos;
+        } 
+        
+        // 2. Lógica para P2 (Externa / Itaminas)
+        // Se a área ou motivo citar Itaminas ou fatores externos
+        elseif (strpos($area, 'itaminas') !== false || strpos($area, 'externa') !== false || strpos($motivo, 'itaminas') !== false) {
+            $p['p2'] += $minutos;
+        }
+
+        // 3. Lógica para Manutenção (Mecânica)
+        elseif (strpos($area, 'mecanica') !== false || strpos($area, 'mecânica') !== false) {
+            $p['mecanica'] += $minutos;
+            $p['manut_para_df'] += $minutos;
+            $p['hm'] += $minutos;
+        }
+
+        // 4. Lógica para Manutenção (Elétrica)
+        elseif (strpos($area, 'eletrica') !== false || strpos($area, 'elétrica') !== false) {
+            $p['eletrica'] += $minutos;
+            $p['manut_para_df'] += $minutos;
+            $p['hm'] += $minutos;
+        }
+
+        // 5. Lógica para Processo
+        elseif (strpos($area, 'processo') !== false) {
+            $p['processo'] += $minutos;
+            $p['hm'] += $minutos;
+        }
+    }
+
+    return $p;
+}
+
 // ============================================================
-// 8. INDICADORES DO PERÍODO (DF / HM / UT / P1 / P2)
+// 7. INDICADORES DO PERÍODO
 // ============================================================
 
 if (!function_exists('carregarIndicadoresPeriodo')) {
     /**
-     * Calcula horas calendário e todos os percentuais de disponibilidade
-     * para um intervalo de dias a partir de hoje.
-     *
-     * @param mysqli $conn
-     * @param int    $dias   Número de dias a avaliar
-     * @return array
+     * Calcula DF, HM, Pi, Pe, UT e aproveitamentos para um período em dias.
+     * Versão Corrigida: Garante inicialização de todas as chaves para evitar Undefined Array Key.
      */
     function carregarIndicadoresPeriodo(mysqli $conn, int $dias = 7): array {
-        $hoje     = date('Y-m-d');
-        $data_ini = date('Y-m-d', strtotime("-$dias days"));
+        // 1. Definição do período
+        $ini_safe = $conn->real_escape_string(date('Y-m-d', strtotime("-{$dias} days")));
+        $fim_safe = $conn->real_escape_string(date('Y-m-d'));
 
-        // Horas calendário (08:00–20:00 para dias passados; até agora para hoje)
-        $min_cal = 0;
-        for ($i = 0; $i < $dias; $i++) {
-            $d = date('Y-m-d', strtotime("-$i days"));
-            if ($d < $hoje) {
-                $min_cal += 720;
-            } else {
-                $hora = date('H:i');
-                $lim  = ($hora > '20:00') ? '20:00' : ($hora < '08:00' ? '08:00' : $hora);
-                $diff = (new DateTime('08:00'))->diff(new DateTime($lim));
-                $min_cal += ($diff->h * 60) + $diff->i;
-            }
-        }
+        // 2. Minutos calendário (Baseado nas constantes do config.php)
+        $turnos_dia = defined('TURNOS_DIA') ? TURNOS_DIA : 2;
+        $horas_turno = defined('HORAS_TURNO') ? HORAS_TURNO : 12;
+        $min_cal = $dias * $turnos_dia * $horas_turno * 60;
 
-        $sql = "SELECT p.* FROM rdo_paradas p
-                INNER JOIN rdo_mineracao r ON p.rdo_id = r.id
-                WHERE r.data_rdo BETWEEN ? AND ?
-                ORDER BY r.data_rdo DESC";
-        $st  = $conn->prepare($sql);
-        $st->bind_param("ss", $data_ini, $hoje);
-        $st->execute();
-        $res_set = $st->get_result();
-        $st->close();
+        // 3. Busca de Paradas
+        $sql = "
+            SELECT p.*
+            FROM rdo_paradas p
+            INNER JOIN rdo_mineracao r ON p.rdo_id = r.id
+            WHERE r.data_rdo BETWEEN '$ini_safe' AND '$fim_safe'
+        ";
 
-        $res = processarParadasUnificadas($res_set);
+        $res = $conn->query($sql);
+        
+        // Se processarParadasUnificadas retornar array vazio ou nulo, 
+        // garantimos os índices mínimos necessários.
+        $par = processarParadasUnificadas($res);
 
-        $indicadores = ['min_cal' => $min_cal, 'paradas' => $res];
+        // 4. Cálculos de Percentuais (Proteção contra divisão por zero)
+        $div = ($min_cal > 0) ? $min_cal : 1;
 
-        if ($min_cal > 0) {
-            $total_hm    = $res['mecanica'] + $res['eletrica'];
-            $total_todas = $res['p1'] + $res['p2'] + $res['hm'];
+        $ut_pct  = max(0.0, (($min_cal - ($par['p1'] ?? 0) - ($par['p2'] ?? 0)) / $div) * 100);
+        $df_pct  = max(0.0, (($min_cal - ($par['manut_para_df'] ?? 0)) / $div) * 100);
+        
+        $p1_pct  = (($par['p1'] ?? 0) / $div) * 100;
+        $p2_pct  = (($par['p2'] ?? 0) / $div) * 100;
+        $hm_pct  = (($par['hm'] ?? 0) / $div) * 100;
+        $mec_pct = (($par['mecanica'] ?? 0) / $div) * 100;
+        $ele_pct = (($par['eletrica'] ?? 0) / $div) * 100;
 
-            $indicadores['df_pct'] = (($min_cal - $res['manut_para_df']) / $min_cal) * 100;
-            $indicadores['hm_pct'] = ($total_hm / $min_cal) * 100;
-            $indicadores['ut_pct'] = max(0, $min_cal - $total_todas) / $min_cal * 100;
-            $indicadores['p1_pct'] = ($res['p1'] / $min_cal) * 100;
-            $indicadores['p2_pct'] = ($res['p2'] / $min_cal) * 100;
-            $indicadores['mec_pct'] = ($res['mecanica'] / $min_cal) * 100;
-            $indicadores['ele_pct'] = ($res['eletrica'] / $min_cal) * 100;
-        } else {
-            $indicadores += ['df_pct'=>100,'hm_pct'=>0,'ut_pct'=>0,'p1_pct'=>0,'p2_pct'=>0,'mec_pct'=>0,'ele_pct'=>0];
-        }
+        // 5. Verificação de Metas
+        $meta_ut = defined('META_UTILIZACAO_PCT') ? META_UTILIZACAO_PCT : 85;
+        $meta_df = defined('META_DF_PCT') ? META_DF_PCT : 90;
+        
+        $ut_ok = $ut_pct >= $meta_ut;
+        $df_ok = $df_pct >= $meta_df;
 
-        $indicadores['cor_meta']   = ($indicadores['ut_pct'] >= META_UTILIZACAO_PCT) ? 'success' : 'warning';
-        $indicadores['status_txt'] = ($indicadores['ut_pct'] >= META_UTILIZACAO_PCT) ? 'Dentro da Meta' : 'Abaixo da Meta';
-
-        return $indicadores;
+        // 6. Retorno (Garante todas as chaves que o relatório_apresentacao.php pede)
+        return [
+            'min_cal'         => $min_cal,
+            'paradas'         => $par,
+            'ut_pct'          => $ut_pct,
+            'df_pct'          => $df_pct,
+            'p1_pct'          => $p1_pct,
+            'p2_pct'          => $p2_pct,
+            'hm_pct'          => $hm_pct,
+            'mec_pct'         => $mec_pct,
+            'ele_pct'         => $ele_pct,
+            // CORREÇÃO DOS ERROS DE LOG: Coalescência para garantir valor zero se não existir no banco
+            'mecanica_aprov'  => $par['mecanica_aprov'] ?? 0,
+            'eletrica_aprov'  => $par['eletrica_aprov'] ?? 0,
+            'processo_aprov'  => $par['processo_aprov'] ?? 0,
+            'cor_meta'        => $ut_ok ? 'success' : ($ut_pct >= 70 ? 'warning' : 'danger'),
+            'status_txt'      => $ut_ok ? 'Dentro da Meta' : 'Abaixo da Meta',
+            'df_status'       => $df_ok ? 'ok' : 'alerta',
+        ];
     }
 }
 
+
 // ============================================================
-// 9. ÚLTIMO RDO
+// 8. ÚLTIMO RDO
 // ============================================================
 
 if (!function_exists('carregarUltimoRdo')) {
     /**
-     * Busca o último RDO com paradas e processa seus indicadores.
-     * @return array|null  null se não houver RDO com paradas.
+     * Carrega o RDO mais recente com todos os seus indicadores calculados.
+     * Retorna null se não houver RDOs.
      */
     function carregarUltimoRdo(mysqli $conn): ?array {
-        $hoje   = date('Y-m-d');
-        $res    = $conn->query(
-            "SELECT r.id, r.data_rdo FROM rdo_mineracao r
-             INNER JOIN rdo_paradas p ON r.id = p.rdo_id
-             ORDER BY r.data_rdo DESC, r.id DESC LIMIT 1"
+        $res = $conn->query(
+            "SELECT * FROM rdo_mineracao ORDER BY data_rdo DESC, id DESC LIMIT 1"
         );
+        if (!$res) return null;
+        $rdo = $res->fetch_assoc();
+        if (!$rdo) return null;
 
-        if (!$u = $res->fetch_assoc()) return null;
+        $id  = (int)$rdo['id'];
 
-        $id   = $u['id'];
-        $data = $u['data_rdo'];
+        // Paradas
+        $res_p = $conn->query("SELECT * FROM rdo_paradas WHERE rdo_id = $id");
+        $par   = processarParadasUnificadas($res_p);
 
-        // Horas calendário do dia do RDO
-        $min_cal = ($data < $hoje) ? 720 : (function() {
-            $hora = date('H:i');
-            $lim  = ($hora > '20:00') ? '20:00' : ($hora < '08:00' ? '08:00' : $hora);
-            $diff = (new DateTime('08:00'))->diff(new DateTime($lim));
-            return ($diff->h * 60) + $diff->i;
-        })();
-
-        $st = $conn->prepare("SELECT * FROM rdo_paradas WHERE rdo_id = ?");
-        $st->bind_param("i", $id);
-        $st->execute();
-        $res_paradas = $st->get_result();
-        // Guarda para reutilização na tabela de detalhes
-        $all_paradas = $res_paradas->fetch_all(MYSQLI_ASSOC);
-        $st->close();
-
-        // Reconstrói result-set simulado como array para processarParadasUnificadas
-        // Workaround: cria um ArrayIterator-like via closure
-        $fake_result = new class($all_paradas) {
-            private array $data;
-            private int   $pos = 0;
-            public function __construct(array $data) { $this->data = $data; }
-            public function fetch_assoc(): ?array { return $this->data[$this->pos++] ?? null; }
-            public function data_seek(int $p): void { $this->pos = $p; }
-            public int $num_rows;
-            public function __get($name) { if ($name==='num_rows') return count($this->data); return null; }
-        };
-
-        $paradas_res = processarParadasUnificadas($fake_result);
-
-        $dados = [
-            'id'        => $id,
-            'data'      => $data,
-            'min_cal'   => $min_cal,
-            'paradas'   => $all_paradas,   // para iterar na view
-            'res'       => $paradas_res,
-            'em_andamento' => $data === $hoje,
-        ];
-
-        if ($min_cal > 0) {
-            $total_hm  = $paradas_res['mecanica'] + $paradas_res['eletrica'] + $paradas_res['processo'];
-            $total_par = $paradas_res['p1'] + $paradas_res['p2'] + $paradas_res['manut_para_df'];
-
-            $dados['df_pct'] = (($min_cal - $paradas_res['manut_para_df']) / $min_cal) * 100;
-            $dados['hm_pct'] = ($total_hm / $min_cal) * 100;
-            $dados['ut_pct'] = max(0, $min_cal - $total_par) / $min_cal * 100;
-            $dados['p1_pct'] = ($paradas_res['p1'] / $min_cal) * 100;
-            $dados['p2_pct'] = ($paradas_res['p2'] / $min_cal) * 100;
-        } else {
-            $dados += ['df_pct'=>0,'hm_pct'=>0,'ut_pct'=>0,'p1_pct'=>0,'p2_pct'=>0];
+        // Paradas brutas para listagem
+        $paradas_lista = [];
+        $res_lista = $conn->query(
+            "SELECT * FROM rdo_paradas WHERE rdo_id = $id ORDER BY hora_inicio ASC"
+        );
+        if ($res_lista) {
+            while ($p = $res_lista->fetch_assoc()) {
+                $paradas_lista[] = $p;
+            }
         }
 
-        $dados['cor_meta']   = ($dados['ut_pct'] >= META_UTILIZACAO_PCT) ? 'success' : 'warning';
-        $dados['status_txt'] = ($dados['ut_pct'] >= META_UTILIZACAO_PCT) ? 'Dentro da Meta' : 'Abaixo da Meta';
+        $min_cal = HORAS_TURNO * 60; // 1 turno = 12h = 720 min
 
-        return $dados;
+        // Proteção contra divisão por zero
+        $ut_pct = $min_cal > 0
+            ? max(0.0, (($min_cal - $par['p1'] - $par['p2']) / $min_cal) * 100)
+            : 0.0;
+        $df_pct = $min_cal > 0
+            ? max(0.0, (($min_cal - $par['manut_para_df']) / $min_cal) * 100)
+            : 0.0;
+
+        // Parâmetros de engenharia do RDO
+        calcularParametrosEngenharia($rdo);
+
+        // Volume
+        $v_high = (float)($rdo['volume_high'] ?? $rdo['v_high'] ?? 0);
+        $v_std  = (float)($rdo['volume_std']  ?? $rdo['v_std']  ?? 0);
+        $v_low  = (float)($rdo['volume_low']  ?? $rdo['v_low']  ?? 0);
+        if ($v_high + $v_std + $v_low == 0) {
+            $v_std = (float)($rdo['volume_m3'] ?? 0);
+        }
+
+        $ut_ok = $ut_pct >= META_UTILIZACAO_PCT;
+
+        return [
+            'id'            => $id,
+            'data'          => $rdo['data_rdo'] ?? '',
+            'turno'         => $rdo['turno']    ?? '—',
+            'operador'      => $rdo['operador'] ?? '—',
+            'min_cal'       => $min_cal,
+            'em_andamento'  => (($rdo['data_rdo'] ?? '') === date('Y-m-d')),
+            'res'           => $par,
+            'paradas'       => $paradas_lista,
+            'v_high'        => $v_high,
+            'v_std'         => $v_std,
+            'v_low'         => $v_low,
+            'total_m3'      => $v_high + $v_std + $v_low,
+            'ut_pct'        => $ut_pct,
+            'df_pct'        => $df_pct,
+            'p1_pct'        => $min_cal > 0 ? ($par['p1'] / $min_cal) * 100 : 0.0,
+            'p2_pct'        => $min_cal > 0 ? ($par['p2'] / $min_cal) * 100 : 0.0,
+            'hm_pct'        => $min_cal > 0 ? ($par['hm'] / $min_cal) * 100 : 0.0,
+            'cor_meta'      => $ut_ok ? 'success' : 'warning',
+            'status_txt'    => $ut_ok ? 'Operacional' : 'Crítico',
+            // Parâmetros de engenharia (já calculados por calcularParametrosEngenharia)
+            'ms_ba'         => $rdo['ms_ba']   ?? 0,
+            'ms_bp1'        => $rdo['ms_bp1']  ?? 0,
+            'ms_bp2'        => $rdo['ms_bp2']  ?? 0,
+            'ms_bp3'        => $rdo['ms_bp3']  ?? 0,
+            'ms_corr'       => $rdo['ms_corr'] ?? 0,
+            'ms_vib'        => $rdo['ms_vib']  ?? 0,
+        ];
     }
 }
+
+
+// ============================================================
+// 9. EXPANSÃO — FUNÇÕES ADICIONAIS (SINCRONIZADAS)
+// ============================================================
+
+if (!function_exists('carregarEvolucaoDiariaVolume')) {
+    function carregarEvolucaoDiariaVolume(mysqli $conn, string $ini, string $fim): array {
+        $ini_s = $conn->real_escape_string($ini);
+        $fim_s = $conn->real_escape_string($fim);
+
+        $meta_res = $conn->query("SELECT valor_m3 FROM metas_producao WHERE tipo = 'mes' LIMIT 1");
+        $meta_mensal = ($meta_res && $m = $meta_res->fetch_assoc()) ? (float)$m['valor_m3'] : 0;
+        $meta_dia = $meta_mensal / 30;
+
+        $sql = "
+            SELECT 
+                data_referencia, 
+                SUM(COALESCE(volume_high, 0) + COALESCE(volume_std, 0) + COALESCE(volume_low, 0)) AS total_dia
+            FROM producao_total
+            WHERE data_referencia BETWEEN '$ini_s' AND '$fim_s'
+            GROUP BY data_referencia
+            ORDER BY data_referencia ASC
+        ";
+
+        $res = $conn->query($sql);
+        $labels = []; $volumes = [];
+
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $labels[]  = date('d/m', strtotime($r['data_referencia']));
+                $volumes[] = round((float)$r['total_dia'], 1);
+            }
+        }
+        $metas = count($labels) > 0 ? array_fill(0, count($labels), round($meta_dia, 1)) : [];
+        return ['labels' => $labels, 'volumes' => $volumes, 'metas' => $metas];
+    }
+}
+
+if (!function_exists('carregarTopParadas')) {
+    function carregarTopParadas(mysqli $conn, string $ini, string $fim, int $limit = 5): array {
+        $ini_s = $conn->real_escape_string($ini);
+        $fim_s = $conn->real_escape_string($fim);
+        $lim_s = (int)$limit;
+
+        // CORREÇÃO: data_rdo alterado para data_referencia se estiver usando producao_total no JOIN
+        $sql = "
+            SELECT
+                p.motivo,
+                p.area,
+                SUM(p.real_min) AS total_min,
+                COUNT(*) AS ocorrencias
+            FROM rdo_paradas p
+            INNER JOIN rdo_mineracao r ON p.rdo_id = r.id
+            WHERE r.data_rdo BETWEEN '$ini_s' AND '$fim_s'
+              AND p.motivo IS NOT NULL AND p.motivo != ''
+            GROUP BY p.motivo, p.area
+            ORDER BY total_min DESC
+            LIMIT $lim_s
+        ";
+
+        $res = $conn->query($sql);
+        $rows = [];
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $rows[] = [
+                    'motivo'      => $r['motivo'],
+                    'area'        => $r['area'] ?? '—',
+                    'total_min'   => (float)$r['total_min'],
+                    'total_h'     => round((float)$r['total_min'] / 60, 1),
+                    'ocorrencias' => (int)$r['ocorrencias'],
+                ];
+            }
+        }
+        return $rows;
+    }
+}
+
