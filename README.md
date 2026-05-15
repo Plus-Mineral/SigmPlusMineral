@@ -201,7 +201,7 @@ APP_DEBUG=true        # false em produção
 
 ---
 
-> **Status:** Em produção ativa — Plus Mineral S.A.  
+> **Status:** Em produção ativa — Marcos Victor Soares Izabel.  
 > **Versão:** 3.2 · **Última atualização:** Maio de 2026  
 > **Desenvolvido por:** Marcos Victor Soares Izabel
 > **LinkedIn:** [www.linkedin.com/in/marcos-victor-soares-izabel-19b458b8](https://linkedin.com)
