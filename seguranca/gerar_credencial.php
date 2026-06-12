@@ -41,6 +41,38 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
         margin: 0; 
     }
     
+    .toolbar {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        .toolbar a, .toolbar button {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 24px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            border: none;
+            cursor: pointer;
+            text-decoration: none;
+            transition: background 0.2s;
+        }
+        .toolbar .btn-back {
+            background: #1A2233;
+            color: #CDD5E0;
+            border: 1px solid rgba(200,169,110,0.15);
+        }
+        .toolbar .btn-back:hover { background: #263248; }
+        .toolbar .btn-print {
+            background: #198754;
+            color: #fff;
+        }
+        .toolbar .btn-print:hover { background: #157347; }
+    
     .container-credenciais { 
         display: flex; 
         flex-wrap: wrap; 
@@ -220,9 +252,7 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
     ----------------------------------------------------------- */
     @media print { 
         /* Esconde o botão de imprimir */
-        .btn-imprimir { 
-            display: none; 
-        } 
+        .no-print { display: none !important; }
         
         /* Remove o fundo cinza e paddings do body */
         body { 
@@ -261,12 +291,18 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
         }
     }
     </style>
-    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 
-<div style="text-align: center; margin-bottom: 20px;">
-    <button class="btn-imprimir" onclick="window.print()" style="background: #198754; color: white; padding: 12px 30px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold;">IMPRIMIR CREDENCIAL</button>
+<div class="toolbar no-print">
+    <a href="seguranca_dashboard.php" class="btn-back">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        Voltar
+    </a>
+    <button class="btn-print" onclick="window.print()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3h12v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
+        Imprimir
+    </button>
 </div>
 
 <div class="container-credenciais">
@@ -275,8 +311,8 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
         <div class="furo-cordao"></div><br>
         <div class="header-logos">
             <div></div>
-            <div class="logo-box"><img src="../img/logo_itaminas.png" style="max-width: 90%;"></div>
-            <div class="logo-box"><img src="../img/logo_plus.png" style="max-width: 100%;"></div>
+            <div class="logo-box"><img src="../img/logo_itaminas.png" style="max-width: 100%;"></div>
+            <div class="logo-box"><img src="../img/logo_plus.png" style="max-width: 170%;"></div>
             <div class="foto-box">
                 <?php if(!empty($user['foto_perfil'])): ?>
                     <img src="../perfil/img/<?= $user['foto_perfil'] ?>" style="max-width: 70%; object-fit: cover;">

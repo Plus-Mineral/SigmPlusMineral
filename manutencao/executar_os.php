@@ -13,7 +13,6 @@ $os             = null;
 $res_equipe_os  = null;
 $res_mat        = null;
 $atividades     = [];
-$passagens_turno = [];
 
 if ($id_selecionado > 0) {
     $res_os = $conn->query("SELECT os.*, s.numero_controle, s.prioridade
@@ -35,9 +34,6 @@ if ($id_selecionado > 0) {
 
         $raw = $os['servico_executar'] ?? $os['descricao_servico'] ?? '';
         $atividades = array_filter(array_map('trim', explode("\n", $raw)));
-
-        $res_pass = $conn->query("SELECT * FROM manutencao_os_passagem_turno WHERE os_id = $id_selecionado ORDER BY data_hora_criacao DESC");
-        if ($res_pass) $passagens_turno = $res_pass->fetch_all(MYSQLI_ASSOC);
     }
 }
 ?>
@@ -544,6 +540,7 @@ if ($id_selecionado > 0) {
                 display: block !important;
                 box-shadow: none;
             }
+            .fab-toggle { display: flex; } /* Mostrar FAB para retornar à lista */
         <?php endif; ?>
 
         /* Ajustes de Grid Internos para Mobile */
@@ -579,7 +576,6 @@ if ($id_selecionado > 0) {
         -webkit-overflow-scrolling: touch;
     }
     </style>
-    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 
@@ -625,7 +621,7 @@ if ($id_selecionado > 0) {
                 };
                 $st_cls = ($item['status'] === 'Em Execução') ? 'st-execucao' : 'st-aberta';
             ?>
-            <a href="./executar_os.php?id=<?= $item['id'] ?>" class="os-item <?= ($id_selecionado == $item['id']) ? 'active' : '' ?>" onclick="event.preventDefault(); fecharSidebarMobile(); window.location.href=this.href; return false;">
+            <a href="?id=<?= $item['id'] ?>" class="os-item <?= ($id_selecionado == $item['id']) ? 'active' : '' ?>">
                 <div class="os-item-top">
                     <span class="os-item-num">#<?= $item['id'] ?></span>
                     <span class="pill <?= $pill_cls ?>"><?= htmlspecialchars($item['prioridade_real']) ?></span>
@@ -805,75 +801,21 @@ if ($id_selecionado > 0) {
         </div><!-- /checklist-grid -->
 
         <!-- ACTION BAR -->
-        <div class="action-bar" style="flex-wrap:wrap;">
+        <div class="action-bar">
             <?php if ($os['status'] === 'Aberta'): ?>
             <span class="action-bar-label"><i class="bi bi-lightning" style="color:var(--ore)"></i></span>
             <button id="btn-acao" class="btn-action btn-iniciar" onclick="atualizarStatus('Em Execução')">
                 <i class="bi bi-play-circle-fill"></i> Iniciar Manutenção
-            </button>
-            <div style="flex:1;min-width:60px;"></div>
-            <button class="btn-action" style="flex:0;background:rgba(217,79,79,.1);color:var(--danger);font-size:.85rem;padding:.6rem 1rem;" onclick="atualizarStatus('Cancelada')">
-                <i class="bi bi-x-circle"></i> Cancelar OS
             </button>
             <?php elseif ($os['status'] === 'Em Execução'): ?>
             <span class="action-bar-label"><i class="bi bi-check-all" style="color:#7ecf9a"></i></span>
             <button id="btn-acao" class="btn-action btn-finalizar" onclick="atualizarStatus('Finalizada')">
                 <i class="bi bi-check-circle-fill"></i> Finalizar e Enviar Evidências
             </button>
-            <button class="btn-action" style="flex:0 1 auto;background:rgba(200,169,110,.12);color:var(--ore);font-size:.85rem;padding:.6rem 1rem;" onclick="atualizarStatus('Aguardando Peça')">
-                <i class="bi bi-pause-circle"></i> Aguardando Peça
-            </button>
-            <?php elseif ($os['status'] === 'Aguardando Peça'): ?>
-            <span class="action-bar-label"><i class="bi bi-arrow-clockwise" style="color:var(--ore)"></i></span>
-            <button id="btn-acao" class="btn-action btn-iniciar" onclick="atualizarStatus('Em Execução')">
-                <i class="bi bi-play-circle-fill"></i> Retomar Execução
-            </button>
             <?php else: ?>
             <span style="font-size:.82rem;color:var(--mist)">Status atual: <strong><?= htmlspecialchars($os['status']) ?></strong></span>
             <?php endif; ?>
         </div>
-
-        <!-- PASSAGEM DE TURNO -->
-        <?php if ($os && $os['status'] !== 'Finalizada' && $os['status'] !== 'Cancelada'): ?>
-        <div class="panel">
-            <div class="panel-header" style="cursor:pointer;" onclick="document.getElementById('passagemTurnoBody').classList.toggle('d-none')">
-                <i class="bi bi-arrow-left-right"></i> Passagem de Turno
-                <span style="margin-left:auto;font-size:.65rem;color:var(--mist);font-weight:400;letter-spacing:0">
-                    <i class="bi bi-chevron-down"></i> <?= count($passagens_turno) ?> registro(s)
-                </span>
-            </div>
-            <div id="passagemTurnoBody">
-                <?php if (!empty($passagens_turno)): ?>
-                <div style="padding:.75rem 1.1rem;border-bottom:1px solid var(--border-soft);font-size:.72rem;color:var(--mist);display:flex;flex-direction:column;gap:.5rem;">
-                    <?php foreach ($passagens_turno as $pt): ?>
-                    <div style="background:var(--steel);border-radius:4px;padding:.6rem .8rem;border-left:3px solid var(--ore);">
-                        <div style="display:flex;justify-content:space-between;font-size:.78rem;">
-                            <strong style="color:var(--white);"><?= htmlspecialchars($pt['tecnico_saida']) ?></strong>
-                            <span style="color:var(--ore);font-family:'Barlow Condensed',sans-serif;font-size:.72rem;">
-                                → <?= date('d/m H:i', strtotime($pt['data_hora_criacao'])) ?>
-                            </span>
-                        </div>
-                        <?php if ($pt['observacoes']): ?>
-                        <div style="font-size:.78rem;color:var(--mist);margin-top:.25rem;"><?= htmlspecialchars($pt['observacoes']) ?></div>
-                        <?php endif; ?>
-                        <?php if ($pt['data_hora_recebimento']): ?>
-                        <div style="font-size:.68rem;color:var(--success);margin-top:.25rem;">
-                            <i class="bi bi-check2"></i> Recebido em <?= date('d/m H:i', strtotime($pt['data_hora_recebimento'])) ?>
-                            <?php if ($pt['tecnico_entrada']): ?>por <?= htmlspecialchars($pt['tecnico_entrada']) ?><?php endif; ?>
-                        </div>
-                        <?php endif; ?>
-                    </div>
-                    <?php endforeach; ?>
-                </div>
-                <?php endif; ?>
-                <div style="padding:1rem 1.1rem;">
-                    <button class="btn-action" style="flex:0 1 auto;background:var(--steel);color:var(--cloud);font-size:.85rem;padding:.6rem 1rem;border:1px solid var(--border);" onclick="abrirPassagemTurno()">
-                        <i class="bi bi-plus-circle"></i> Registrar Passagem de Turno
-                    </button>
-                </div>
-            </div>
-        </div>
-        <?php endif; ?>
 
         <?php else: /* ── Empty state ── */ ?>
         <div class="empty-state">
@@ -886,50 +828,11 @@ if ($id_selecionado > 0) {
     </div><!-- /main-panel -->
 </div><!-- /page-wrap -->
 
-<!-- ===== MODAL: PASSAGEM DE TURNO ===== -->
-<div class="modal-overlay" id="modalPassagemTurno" onclick="if(event.target===this) fecharPassagemTurno()">
-    <div class="modal-box" style="max-width:500px;">
-        <div class="modal-head">
-            <span class="modal-title">Passagem de Turno — OS #<?= $id_selecionado ?></span>
-            <button class="modal-close" type="button" onclick="fecharPassagemTurno()"><i class="bi bi-x-lg"></i></button>
-        </div>
-        <div class="modal-body">
-            <form id="formPassagemTurno" onsubmit="return salvarPassagemTurno(event)">
-                <input type="hidden" name="os_id" value="<?= $id_selecionado ?>">
-                <input type="hidden" name="csrf_token" value="<?= generateCsrfToken() ?>">
-                <div class="field" style="margin-bottom:1rem;">
-                    <label>Técnico Saindo (Responsável)</label>
-                    <div class="input-wrap"><span class="input-icon"><i class="bi bi-person"></i></span>
-                        <input type="text" name="tecnico_saida" value="<?= htmlspecialchars($nome_tecnico_logado ?? '') ?>" required placeholder="Nome do técnico que está saindo">
-                    </div>
-                </div>
-                <div class="field" style="margin-bottom:1rem;">
-                    <label>Observações da Passagem</label>
-                    <div class="input-wrap" style="align-items:flex-start">
-                        <span class="input-icon" style="padding-top:.6rem"><i class="bi bi-chat-left-text"></i></span>
-                        <textarea name="observacoes" required style="min-height:100px;" placeholder="Descreva o andamento do serviço, o que falta fazer, materiais necessários, alertas…"></textarea>
-                    </div>
-                </div>
-                <div class="submit-row">
-                    <button type="submit" class="btn-submit"><i class="bi bi-check-lg"></i> Registrar Passagem</button>
-                    <button type="button" class="btn-cancel" onclick="fecharPassagemTurno()">Cancelar</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
 <script>
 /* ── Mobile sidebar toggle ── */
 function toggleSidebar() {
     document.getElementById('sidebarOS').classList.toggle('active');
     document.getElementById('sidebarOverlay').classList.toggle('active');
-}
-function fecharSidebarMobile() {
-    if (window.innerWidth <= 900) {
-        document.getElementById('sidebarOS').classList.remove('active');
-        document.getElementById('sidebarOverlay').classList.remove('active');
-    }
 }
 
 /* ── Progress bar ── */
@@ -1027,45 +930,6 @@ function previewImages() {
         };
         reader.readAsDataURL(file);
     });
-}
-
-/* ── Passagem de Turno ── */
-function abrirPassagemTurno() {
-    const modal = document.getElementById('modalPassagemTurno');
-    if (modal) {
-        modal.classList.remove('d-none');
-        modal.classList.add('show');
-        document.body.style.overflow = 'hidden';
-        modal.style.display = 'flex';
-    }
-}
-function fecharPassagemTurno() {
-    const modal = document.getElementById('modalPassagemTurno');
-    if (modal) {
-        modal.classList.remove('show');
-        modal.classList.add('d-none');
-        document.body.style.overflow = 'auto';
-        modal.style.display = 'none';
-    }
-}
-async function salvarPassagemTurno(event) {
-    event.preventDefault();
-    const form = document.getElementById('formPassagemTurno');
-    const formData = new FormData(form);
-    formData.append('action', 'salvar_passagem');
-
-    try {
-        const resp = await fetch('salvar_passagem_turno.php', { method: 'POST', body: formData });
-        const result = await resp.json();
-        if (result.status === 'success') {
-            window.location.reload();
-        } else {
-            alert('Erro: ' + (result.message || 'desconhecido'));
-        }
-    } catch (err) {
-        alert('Erro de conexão: ' + err.message);
-    }
-    return false;
 }
 
 /* init */

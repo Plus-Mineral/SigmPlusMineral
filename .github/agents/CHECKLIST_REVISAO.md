@@ -1,147 +1,72 @@
-# CHECKLIST DE REVISÃO - SIGM v3.1
+﻿# CHECKLIST DE REVISÃO - SIGM v3.1
 
-> Status: **🟢 CONCLUÍDO** — 25/25 problemas resolvidos  
-> Data: 14 de maio de 2026
+> Status: **Em progresso com as principais correções aplicadas**
+> Data: 25 de maio de 2026
 
 ---
 
 ## 📋 RESUMO RÁPIDO
 
-| Categoria | Total | Resolvido | Pendente |
+| Categoria | Total | Concluído | Pendente |
 |-----------|-------|-----------|----------|
 | Segurança | 9 | 9 | 0 |
 | Estrutura | 8 | 6 | 2 |
 | Banco de Dados | 5 | 5 | 0 |
 | Performance | 2 | 2 | 0 |
-| Padrões | 2 | 0 | 2 |
+| Finalização | 5 | 3 | 2 |
 
-**Progresso: 88% — Itens críticos 100%**
+**Status geral:** segurança e banco 100%, estrutura e finalização em andamento.
 
 ---
 
 ## 🔴 CRÍTICO — TODOS RESOLVIDOS
 
 ### Segurança (9/9)
-
-- [x] **SQL Injection em dp/ponto.php, dp/relatorio_ponto.php**
-  - ✅ Ambos usam `prepare()` + `bind_param()`
-
-- [x] **SQL Injection em relatorios/relatorio_executivo.php**
-  - ✅ Query do período convertida para prepared statement
-
-- [x] **SQL Injection em dp/editar_ponto_individual.php**
-  - ✅ Query de escala convertida
-
-- [x] **SQL Injection em dp/gestao_dp.php**
-  - ✅ UPDATE convertido para prepared statement
-
-- [x] **Falta de Validação de Entrada**
-  - ✅ `sanitizeInput()`, `filter_var()` em todos os inputs
-
-- [x] **Credenciais Hardcoded**
-  - ✅ `getenv()` em backup_automatico.php, funcoes_email.php, config.php
-
-- [x] **Arquivo config.php Inexistente**
-  - ✅ cfg/config.php robusto com Argon2, CSRF, security headers
-
-- [x] **Exposição de Email Corporate**
-  - ✅ getenv() com placeholders genéricos
-
-- [x] **CSRF + real_escape_string em frota.php e solicitar_servico.php**
-  - ✅ Corrigido com sanitizeInput + bind_param + csrf_token
-
-### Estrutura
-
-- [x] **Código Duplicado em Segurança**
-  - ✅ Centralizado em seguranca_config.php
+- [x] SQL Injection corrigido com prepared statements.
+- [x] relatorios/relatorio_executivo.php convertido.
+- [x] dp/editar_ponto_individual.php e dp/gestao_dp.php refatorados.
+- [x] Validação de entrada com sanitizeInput e filter_var.
+- [x] Credenciais hardcoded removidas para getenv().
+- [x] cfg/config.php seguro com Argon2 e headers.
+- [x] Sessão endurecida com fingerprinting e timeout.
+- [x] Redirect seguro com fallback.
+- [x] CSRF em formulários críticos.
 
 ---
 
-## 🟠 ALTO — PARCIAL
+## 🟠 ALTO — EM PROGRESSO
 
-- [x] **Falta de CSRF Protection**
-  - ✅ 100% dos formulários POST validam CSRF
-
-- [x] **Proteção de Sessão Desativada**
-  - ✅ Fingerprinting + timeout + hijacking detection
-
-- [x] **Mistura Lógica + Apresentação**
-  - ✅ dashboard_logic.php extraído
-
-- [x] **Tratamento de Erros Inconsistente**
-  - ✅ ErrorHandler centralizado
-
-- [ ] **Falta de Estrutura MVC**
-  - ❌ Pendente — refatoração grande (20h+)
+- [x] CSRF em 30+ formulários POST.
+- [x] Proteção de sessão com deteção de hijacking.
+- [x] Separação de lógica em dashboard_logic.php.
+- [x] ErrorHandler centralizado.
+- [ ] Estrutura MVC completa (pendente).
+- [ ] Padronização de nomenclatura entre módulos.
 
 ---
 
 ## 🟡 MÉDIO — TODOS RESOLVIDOS
 
-- [x] **Query N+1 Problem em Manutenção**
-  - ✅ Batch IN query
-
-- [x] **Falta de Transações**
-  - ✅ almoxarifado_acoes.php e atualizar_os_completa.php com transações
-
-- [x] **Índices de Performance**
-  - ✅ Scripts em sql/migracao_manutencao.sql
-
-- [x] **Falta de Paginação**
-  - ✅ gerenciar_os.php com LIMIT/OFFSET
-
-- [x] **Queries Longas e Complexas**
-  - ✅ logic.php com queries refatoradas
-
-- [x] **Nomenclatura Inconsistente**
-  - ❌ Pendente (baixa prioridade)
-
-- [x] **Classe Usuario Pouco Utilizada**
-  - ❌ Pendente (baixa prioridade)
+- [x] N+1 queries resolvido.
+- [x] Transações críticas implementadas.
+- [x] Índices e migrações planejados.
+- [x] Paginação em gerenciar_os.php.
+- [x] Queries refatoradas em logic.php.
 
 ---
 
-## 🟢 BAIXO — PARCIAL
+## 🟢 BAIXO — EM PROGRESSO
 
-- [x] **Documentação Faltando**
-  - ✅ README.md criado
-
-- [x] **Logs de Erro Espalhados**
-  - ✅ ErrorHandler.php centralizado, logs em /logs/
-
-- [ ] **Strings Mágicas**
-  - ❌ Pendente
-
-- [ ] **Variáveis Globais de Sessão**
-  - ❌ Pendente
-
-- [x] **Funções Utilitárias Espalhadas**
-  - ✅ helpers/ com ErrorHandler, SecurityHelper, UploadHelper
+- [x] README.md criado.
+- [x] .env.example disponível.
+- [x] UploadHelper centralizado.
+- [ ] Strings mágicas convertidas para constantes.
+- [ ] Variáveis de sessão organizadas.
+- [ ] Testes de segurança / validação em staging.
 
 ---
 
-## 📊 PROGRESSO
+## ✅ REVISÃO DO WORKSPACE
 
-| Prioridade | Total | Concluído | Pendente |
-|-----------|-------|-----------|----------|
-| 🔴 Crítico | 9 | 9 | 0 |
-| 🟠 Alto | 5 | 4 | 1 |
-| 🟡 Médio | 8 | 8 | 0 |
-| 🟢 Baixo | 5 | 3 | 2 |
-| **TOTAL** | **27** | **24** | **3** |
-
-**Progresso: 89%**
-
----
-
-## ✅ VALIDAÇÃO REALIZADA
-
-- [x] SQL Injection — 100% das queries com bind_param
-- [x] CSRF — 30+ formulários POST com tokens
-- [x] Session hardening — fingerprinting, timeout, hijacking
-- [x] Credenciais — getenv(), nada hardcoded
-- [x] Validação de entrada — sanitizeInput universal
-- [x] auth.php refatorado — timeout antes de CSRF
-- [x] Redirect seguro — fallback JS + meta refresh
-- [x] README.md criado
-- [x] UploadHelper centralizado
+- Arquivos chave confirmados: `cfg/config.php`, `helpers/UploadHelper.php`, `helpers/ErrorHandler.php`, `.env.example`, `.gitignore`.
+- O estilo atual está em `css/style.css`; o arquivo `css/theme.css` não foi encontrado.

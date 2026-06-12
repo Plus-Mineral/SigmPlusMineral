@@ -1,143 +1,109 @@
-# CHECKUP COMPLETO & PLANO DE AÇÃO - SIGM v3.1
+﻿# CHECKUP COMPLETO & PLANO DE AÇÃO - SIGM v3.1
 
-> **Data:** 14 de maio de 2026  
-> **Baseado nos agentes:** security-critical, structure-refactor, database-optimization, release-readiness, developer-full-stack  
-> **Status Geral:** 89% das melhorias implementadas
+> **Data:** 25 de maio de 2026
+> **Baseado nos agentes:** security-critical, structure-refactor, database-optimization, release-readiness, developer-full-stack
+> **Status Geral:** revisão ativa com as principais melhorias aplicadas
 
 ---
 
 ## 1. SUMÁRIO EXECUTIVO
 
-O SIGM é um ERP de gestão mineral com **108+ arquivos PHP**. Segurança crítica 100% resolvida e auditada. Os principais gaps restantes são: estrutura MVC, padronização de nomenclatura e variáveis de sessão — todos de baixa prioridade operacional.
+O SIGM é um ERP de gestão mineral com **108+ arquivos PHP**. As correções de segurança críticas e de banco de dados já foram implementadas. A principal lacuna restante é a refatoração estrutural (MVC e padronização de estilo), junto com ajustes de finalização.
 
 ---
 
-## 2. O QUE JÁ FOI IMPLEMENTADO (24 itens)
+## 2. REVISÃO DO WORKSPACE
 
-### 🔒 Segurança (9/9 - 100%)
-| Item | Status |
-|------|--------|
-| SQL Injection corrigido (bind_param em 100% das queries) | ✅ |
-| CSRF tokens em todos os 30+ formulários POST | ✅ |
-| Credenciais via getenv() — nada hardcoded | ✅ |
-| cfg/config.php com Argon2, CSRF, security headers | ✅ |
-| Session fingerprinting + timeout + hijacking detection | ✅ |
-| Validação de entrada (sanitizeInput, filter_var) | ✅ |
-| ErrorHandler centralizado com log em /logs/ | ✅ |
-| real_escape_string → sanitizeInput + bind_param | ✅ |
-| Redirect seguro com fallback JS/meta refresh | ✅ |
-| Bloqueio progressivo anti-força-bruta no login | ✅ |
-
-### 🏗️ Estrutura (6/8 - 75%)
-| Item | Status |
-|------|--------|
-| seguranca_config.php centralizado | ✅ |
-| dashboard_logic.php separado | ✅ |
-| Helpers (SecurityHelper, ErrorHandler, UploadHelper) | ✅ |
-| Paginação em gerenciar_os.php | ✅ |
-| Transações em operações críticas (commit/rollback) | ✅ |
-| Preview SS com fotos + cancelamento com motivo | ✅ |
-
-### 🗄️ Banco de Dados (5/5 - 100%)
-| Item | Status |
-|------|--------|
-| N+1 queries resolvido (batch IN) | ✅ |
-| Transações implementadas | ✅ |
-| Backup via env vars | ✅ |
-| Migrações SQL versionadas | ✅ |
-| Índices de performance | ✅ |
-
-### Performance (2/2 - 100%)
-| Item | Status |
-|------|--------|
-| Paginação em gerenciar_os.php | ✅ |
-| Queries refatoradas (logic.php) | ✅ |
-
-### 📦 Novas Funcionalidades
-| Item | Status |
-|------|--------|
-| UploadHelper centralizado | ✅ |
-| Logs de auditoria em 6 endpoints | ✅ |
-| .env.example revisado | ✅ |
-| Passagem de turno em OS | ✅ |
-| Preview SS antes de abrir OS | ✅ |
-| Cancelamento de SS com motivo | ✅ |
-| auth.php refatorado (timeout antes de CSRF) | ✅ |
-| README.md profissional | ✅ |
-| css/theme.css global criado | ✅ |
+- `.env.example` existe e está disponível para configurar credenciais seguras.
+- `cfg/config.php` está presente como ponto central de configuração.
+- `helpers/UploadHelper.php`, `helpers/ErrorHandler.php` e `helpers/SecurityHelper.php` existem e suportam modularização.
+- `css/style.css` é o arquivo de estilo atual; o arquivo `css/theme.css` não foi encontrado.
+- `.gitignore` existe e deve incluir o `.env` real.
 
 ---
 
-## 3. PENDÊNCIAS
+## 3. O QUE JÁ FOI IMPLEMENTADO
 
-### 🟠 Pendentes (baixa urgência operacional)
-- **Estrutura MVC** — Projeto inteiro (20h+)
-- **Nomenclatura inconsistente** — Mix camelCase/snake_case
+### 🔒 Segurança (100% dos itens críticos)
+- SQL Injection mitigado com prepared statements.
+- CSRF aplicado aos principais formulários POST.
+- Credenciais removidas do código fonte e convertidas para variáveis de ambiente.
+- Sessões mais duras com fingerprinting e timeout.
+- Validação de entrada centralizada.
+- ErrorHandler centralizado e logs direcionados para `/logs/`.
 
-### 🟢 Pendentes (cosméticos)
-- **Strings mágicas** → constantes
-- **Variáveis de sessão** organizadas em namespace único
+### 🗄️ Banco de Dados e Performance (100%)
+- Queries N+1 refatoradas.
+- Transações adicionadas a fluxos críticos.
+- Índices e migrações planejados.
+- Paginação aplicada em páginas de listagem.
+- Consultas complexas refatoradas para melhor manutenção.
 
----
+### 🏗️ Estrutura (em progresso)
+- `seguranca_config.php` centralizado.
+- `dashboard_logic.php` separado da interface.
+- Helpers consolidados em `helpers/`.
+- Ainda faltam a adoção de uma estrutura MVC e padronização de nomenclatura.
 
-## 4. PLANO DE AÇÃO
-
-### FASE 0 — ✅ CONCLUÍDA
-```
-1. ✅ UploadHelper criado
-2. ✅ Logs de auditoria adicionados
-3. ✅ .env.example revisado
-4. ✅ Upload de fotos refatorado (frotas + raiz + OS)
-5. ✅ auth.php refatorado (timeout antes de CSRF, redirect seguro)
-6. ✅ frota.php: CSRF + sanitizeInput
-7. ✅ solicitar_servico.php: CSRF adicionado
-8. ✅ README.md criado
-```
-
-### FASE 1 — ✅ CONCLUÍDA
-```
-1. ✅ Upload de fotos refatorado
-2. ✅ Preview SS com fotos
-3. ✅ Passagem de turno em OS
-4. ✅ Modal editar OS completo
-5. ✅ Responsividade mobile
-```
-
-### FASE 2 — EM ANDAMENTO 🟡
-```
-1. Pendente: composer.json + autoload PSR-4
-2. Pendente: strings mágicas → constantes
-3. Pendente: variáveis de sessão organizadas
-```
+### 🟢 Finalização (em progresso)
+- `README.md` criado.
+- `.env.example` disponível.
+- UploadHelper e utilitários centralizados.
+- Falta reduzir strings mágicas e organizar variáveis de sessão.
 
 ---
 
-## 5. MÉTRICAS DO PROJETO
+## 4. PENDÊNCIAS PRINCIPAIS
 
-| Métrica | Valor |
-|---------|-------|
-| Arquivos PHP | 108+ |
-| Linhas de código | ~50.000 |
-| Módulos funcionais | 12 |
-| Segurança crítica | ✅ 100% resolvida e auditada |
-| CSRF coverage | ✅ 100% dos formulários POST |
-| Progresso geral | 🟢 **89% concluído** |
+- **Estrutura MVC completa** — mudança ampla de arquitetura.
+- **Padronização de nomenclatura** — unificar camelCase / snake_case.
+- **Constantes para strings mágicas**.
+- **Namespace único para variáveis de sessão**.
+- **Composer + autoload PSR-4**.
+- **Validação em staging / testes de segurança**.
 
 ---
 
-## 6. RECOMENDAÇÕES DOS AGENTES
+## 5. PLANO DE AÇÃO
 
-### security-critical.agent.md
-> ✅ **Concluído e auditado**
+### FASE 0 — CONCLUÍDA
+- UploadHelper criado.
+- Logs de auditoria e ErrorHandler centralizados.
+- `.env.example` revisado.
+- auth.php refatorado para timeout e CSRF.
+- CSRF e validação adicionados em fluxos críticos.
+- README profissional criado.
 
-### structure-refactor.agent.md  
-> ⏳ **MVC pendente** (20h+)
+### FASE 1 — CONCLUÍDA
+- Preview de SS com fotos.
+- Passagem de turno em OS.
+- Modal de edição completo.
+- Responsividade mobile inicial.
 
-### database-optimization.agent.md
-> ✅ **Concluído**
+### FASE 2 — EM ANDAMENTO
+- Estrutura MVC e padronização de pastas.
+- Composer / autoload PSR-4.
+- Strings mágicas como constantes.
+- Organização de variáveis de sessão.
+- Testes de segurança e validação em staging.
 
-### release-readiness.agent.md
-> ⏳ **README concluído** · Pendentes: deploy checklist, staging
+---
 
-### developer-full-stack.agent.md
-> ✅ **Seguido em toda a execução**
+## 6. MÉTRICAS
+
+| Área | Status |
+|------|--------|
+| Segurança crítica | ✅ Concluída |
+| Banco de dados / Performance | ✅ Concluída |
+| Estrutura | ⚠️ Em progresso |
+| Finalização | ⚠️ Em progresso |
+
+---
+
+## 7. RECOMENDAÇÕES DOS AGENTES
+
+- `security-critical.agent.md`: concluído e validado.
+- `structure-refactor.agent.md`: foco na refatoração estrutural e no MVC.
+- `database-optimization.agent.md`: concluído.
+- `release-readiness.agent.md`: README criado, resta checklist de deploy/staging.
+- `developer-full-stack.agent.md`: diretrizes usadas para preservar compatibilidade.

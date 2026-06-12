@@ -11,7 +11,9 @@ $icones_map = [
     "NR 22 - Segurança na Mineração" => "nr01-06-22.png",
     "NR 12 - Ferramentas Eletroportáteis - Parafusadeira" => "parafusadeira.png",
     "NR 12 - Ferramentas Eletroportáteis - Lixadeira / Esmerilhadeira" => "esmeril.png",
-    "NR 34 - Trabalho a Quente" => "nr34.png",
+    "NR 18 - PTA" => "pta.png",
+    "NR 34 - Kit Oxicorte" => "oxicorte.png",
+    "NR 34 - Máquina de Solda" => "solda.png",
     "NR 35 - Trabalho em Altura" => "nr35.png",
     "PAE" => "pae.png",
     "Bloqueio Energia" => "bloqueio.png",
@@ -19,7 +21,9 @@ $icones_map = [
     "Ferramental" => "ferramentas.png",
     "Materiais Perigosos" => "materiais.png",
     "Brigada" => "brigada.png",
-    "Política de Trânsito" => "logo_itaminas.png"
+    "Trabalho a quente (POP Itaminas)" => "aquentepop.png",
+    "Política de Trânsito" => "logo_itaminas.png",
+    "Procedimento com Estilete - POP Ferramentas" => "estilete.png"
 ];
 
 // Função para obter cor do status baseado na data
@@ -46,15 +50,19 @@ $todos_possiveis = [
     "NR 12 - Máquinas e Equip. - TCM / básico",
     "NR 12 - Ferramentas Eletroportáteis - Parafusadeira",
     "NR 12 - Ferramentas Eletroportáteis - Lixadeira / Esmerilhadeira",
+    'NR 18 - PTA',
     "NR 22 - Segurança na Mineração",
-    "NR 34 - Trabalho a Quente",
+    "NR 34 - Kit Oxicorte",
+    "NR 34 - Máquina de Solda",
     "NR 35 - Trabalho em Altura",
     "Direção Defensiva",
     "Política de Trânsito",
     "Materiais Perigosos",
     "Brigada",
+    "Trabalho a quente (POP Itaminas)",
     "Bloqueio Energia",
-    "Ferramental"
+    "Ferramental",
+    "Procedimento com Estilete - POP Ferramentas"
 ];
 
 // Função para buscar treinamentos ativos de um colaborador

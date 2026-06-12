@@ -1,0 +1,89 @@
+{
+  "license_key": "v3L9HOLhxn7u0uKK82rWDVxZ450wivIls3vkB5cuI9xuwwOI71SOUeQLL5Ty87OF61lvlXR+oRBZ+Kn9LH1wGEDxQ5eHdh/Lu42hUufTdEFe//oYOwa4C9NDKw2zfZJoBEX9NuBv5uVBlKmPAveOark3NAp3CEASi5lU+TR6Ki44qp8qI3F+ON+0DesRcGIEm1znBnML6W33/jx+hDbukQ==",
+  "license_secret_key": "9ce05c60b890c6c259b4bd9c00e852c3ef6f2bd49ca7fd54776cb3f99a2de782",
+  "license_secret_iv": "d408f96fa9525b9e72326b267a9a7cf6",
+  "allowed_domains": [
+    "sigmplusmineral.com.br",
+    "localteste.sigmplusmineral.com.br",
+    "localhost",
+    "127.0.0.1"
+  ],
+  "config": {
+    "app_name": "SIGM — Sistema Integrado de Gestão Mineral",
+    "app_version": "3.1.0",
+    "app_debug": false,
+    "log_level": "warning",
+    "session_timeout": 3600,
+    "company": "Plus Mineral S.A.",
+    "developer": "Origens Technology"
+  },
+  "license_info": {
+    "client": "Plus Mineral S.A.",
+    "edition": "Enterprise",
+    "max_users": 100,
+    "modules": [
+      "dashboard",
+      "almoxarifado",
+      "manutencao",
+      "frota",
+      "rh",
+      "qualidade",
+      "rdo",
+      "seguranca",
+      "compras",
+      "relatorios",
+      "producao"
+    ],
+    "features": [
+      "ia_recruitment",
+      "chart_js",
+      "export_excel",
+      "email_notifications"
+    ],
+    "support_email": "suporte@originstechnology.com.br",
+    "support_expiry": "2027-12-31"
+  },
+  "database": {
+    "host": "localhost",
+    "name": "mari5494_teste",
+    "user": "mari5494_origenstechnology",
+    "port": 3306
+  },
+  "backup": {
+    "enabled": true,
+    "retention_days": 30,
+    "auto_backup": true
+  },
+  "security": {
+    "csrf_enabled": true,
+    "session_timeout": 3600,
+    "max_login_attempts": 5,
+    "password_min_length": 8,
+    "password_hash": "argon2i",
+    "force_https": false,
+    "maintenance_mode": false,
+    "maintenance_message": "Sistema em manutenção."
+  },
+  "integrations": {
+    "email": {
+      "enabled": true,
+      "from_name": "SIGM - Plus Mineral",
+      "from_email": "sistema@plusmineral.com.br"
+    },
+    "openai": {
+      "enabled": true,
+      "model": "llama-3.3-70b-versatile"
+    }
+  },
+  "ui": {
+    "theme": "dark",
+    "language": "pt-BR",
+    "timezone": "America/Sao_Paulo",
+    "date_format": "d/m/Y",
+    "time_format": "H:i",
+    "currency": "BRL",
+    "currency_symbol": "R$",
+    "decimal_separator": ",",
+    "thousands_separator": "."
+  }
+}

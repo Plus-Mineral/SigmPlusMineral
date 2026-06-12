@@ -15,9 +15,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['cadastrar_colaborador'
     $data_con = $conn->real_escape_string($_POST['data_contratacao']);
     $senha = password_hash('123456', PASSWORD_DEFAULT);
     $telefone = $conn->real_escape_string($_POST['telefone']); // NOVO
+    $salario = $conn->real_escape_string($_POST['salario'] ?? '0');
 
-   $sql = "INSERT INTO usuarios (matricula, nome_completo, email, telefone, funcao, setor, turno, data_contratacao, senha, status_conta) 
-            VALUES ('$matricula', '$nome', '$email', '$telefone', '$funcao', '$setor', '$turno', '$data_con', '$senha', 'Ativo')";
+    $sql = "INSERT INTO usuarios (matricula, nome_completo, email, telefone, funcao, setor, turno, data_contratacao, senha, status_conta, salario) 
+                VALUES ('$matricula', '$nome', '$email', '$telefone', '$funcao', '$setor', '$turno', '$data_con', '$senha', 'Ativo', '$salario')";
     
     if($conn->query($sql)) {
         header("Location: gestao_dp.php?sucesso=cadastro");
@@ -36,9 +37,35 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_colaborador'
     $data_con  = sanitizeInput($_POST['data_contratacao'] ?? '');
     $data_des  = !empty($_POST['data_desligamento']) ? sanitizeInput($_POST['data_desligamento']) : null;
     $telefone  = sanitizeInput($_POST['telefone'] ?? '');
+    $salario   = sanitizeInput($_POST['salario'] ?? null);
+    $foto_nome = null;
 
-    $stmt = $conn->prepare("UPDATE usuarios SET matricula = ?, funcao = ?, setor = ?, turno = ?, telefone = ?, status_conta = ?, data_contratacao = ?, data_desligamento = ? WHERE id = ?");
-    $stmt->bind_param("ssssssssi", $matricula, $funcao, $setor, $turno, $telefone, $status, $data_con, $data_des, $user_id);
+    if (isset($_FILES['foto_perfil']) && $_FILES['foto_perfil']['error'] === UPLOAD_ERR_OK) {
+        $ext = strtolower(pathinfo($_FILES['foto_perfil']['name'], PATHINFO_EXTENSION));
+        $allowed = ['jpg', 'jpeg', 'png', 'webp'];
+        if (in_array($ext, $allowed)) {
+            $foto_nome = "foto_" . $matricula . "_" . time() . "." . $ext;
+            $destino = __DIR__ . '/../perfil/img/' . $foto_nome;
+            move_uploaded_file($_FILES['foto_perfil']['tmp_name'], $destino);
+        }
+    }
+
+    $sql = "UPDATE usuarios SET matricula = ?, funcao = ?, setor = ?, turno = ?, telefone = ?, status_conta = ?, data_contratacao = ?, data_desligamento = ?, salario = ?";
+    $types = "sssssssss";
+    $params = [$matricula, $funcao, $setor, $turno, $telefone, $status, $data_con, $data_des, $salario];
+
+    if ($foto_nome) {
+        $sql .= ", foto_perfil = ?";
+        $types .= "s";
+        $params[] = $foto_nome;
+    }
+
+    $sql .= " WHERE id = ?";
+    $types .= "i";
+    $params[] = $user_id;
+
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param($types, ...$params);
     
     if($stmt->execute()) {
         header("Location: gestao_dp.php?sucesso=update");
@@ -153,8 +180,8 @@ $usuarios = $conn->query($sql_listagem);
                     <tr>
                         <td class="ps-4">
                             <div class="d-flex align-items-center">
-                                <div class="avatar-circle me-3 bg-light d-flex align-items-center justify-content-center border" style="width: 40px; height: 40px; border-radius: 50%;">
-                                    <i class="bi bi-person text-secondary"></i>
+                                <div class="me-3" style="width: 40px; height: 40px; border-radius: 4px; overflow: hidden; border: 1px solid var(--plus-gold); flex-shrink:0;">
+                                    <img src="<?= !empty($u['foto_perfil']) ? '../perfil/img/'.$u['foto_perfil'] : 'https://via.placeholder.com/40x40?text=+' ?>" style="width:100%;height:100%;object-fit:cover;" alt="Foto">
                                 </div>
                                 <div>
                                     <div class="fw-bold text-dark mb-0"><?= $u['nome_completo'] ?></div>
@@ -246,6 +273,10 @@ $usuarios = $conn->query($sql_listagem);
     <label class="form-label">Telefone / WhatsApp</label>
     <input type="text" name="telefone" class="form-control" placeholder="(00) 00000-0000" required>
 </div>
+                    <div class="col-md-6">
+    <label class="form-label">Salário (R$)</label>
+    <input type="number" step="0.01" min="0" name="salario" class="form-control" placeholder="0.00" required>
+</div>
 					<div class="col-md-6">
     <label class="form-label">Setor / Departamento</label>
     <select name="setor" class="form-select" required>
@@ -318,7 +349,7 @@ $usuarios = $conn->query($sql_listagem);
 
 <div class="modal fade" id="modalEdicao" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
-        <form class="modal-content shadow-lg border-0" method="POST">
+        <form class="modal-content shadow-lg border-0" method="POST" enctype="multipart/form-data">
             <div class="modal-header border-0 pb-0">
                 <h5 class="fw-bold"><i class="bi bi-sliders me-2 text-gold" style="color: var(--plus-gold);"></i>Ajustar Colaborador</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -335,8 +366,19 @@ $usuarios = $conn->query($sql_listagem);
                         <input type="text" id="edit_nome" class="form-control bg-light" readonly>
                     </div>
                     <div class="col-md-12">
+                        <label class="form-label">FOTO DO PERFIL</label>
+                        <div class="d-flex align-items-center gap-3">
+                            <img id="edit_foto_preview" src="https://via.placeholder.com/60x80?text=3x4" style="width:60px;height:80px;object-fit:cover;border:2px solid var(--plus-gold);border-radius:4px;">
+                            <input type="file" name="foto_perfil" class="form-control" accept="image/*">
+                        </div>
+                    </div>
+                    <div class="col-md-8">
     <label class="form-label">TELEFONE / WHATSAPP</label>
     <input type="text" name="telefone" id="edit_telefone" class="form-control" placeholder="(00) 00000-0000">
+</div>
+                    <div class="col-md-4">
+    <label class="form-label">Salário (R$)</label>
+    <input type="number" step="0.01" min="0" name="salario" id="edit_salario" class="form-control" placeholder="0.00">
 </div>
                     <div class="col-md-12">
                         <label class="form-label">FUNÇÃO / CARGO</label>
@@ -420,13 +462,20 @@ function abrirModal(dados) {
     document.getElementById('edit_id').value = dados.id;
     document.getElementById('edit_matricula').value = dados.matricula;
     document.getElementById('edit_nome').value = dados.nome_completo;
-    document.getElementById('edit_telefone').value = dados.telefone || ''; // ADICIONE ESTA LINHA
+    document.getElementById('edit_telefone').value = dados.telefone || '';
     document.getElementById('edit_funcao').value = dados.funcao;
-    document.getElementById('edit_setor').value = dados.setor; // ADICIONE ESTA LINHA
+    document.getElementById('edit_setor').value = dados.setor;
     document.getElementById('edit_turno').value = dados.turno;
     document.getElementById('edit_status').value = dados.status_conta;
     document.getElementById('edit_data_con').value = dados.data_contratacao;
     document.getElementById('edit_data_des').value = dados.data_desligamento || '';
+    var preview = document.getElementById('edit_foto_preview');
+    if (dados.foto_perfil) {
+        preview.src = '../perfil/img/' + dados.foto_perfil;
+    } else {
+        preview.src = 'https://via.placeholder.com/60x80?text=3x4';
+    }
+    document.getElementById('edit_salario').value = dados.salario || '';
     new bootstrap.Modal(document.getElementById('modalEdicao')).show();
 }
 </script>

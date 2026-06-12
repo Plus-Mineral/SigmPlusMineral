@@ -1,4 +1,5 @@
 <?php
+
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
@@ -628,7 +629,6 @@ while ($row = $result_alerta->fetch_assoc()) {
             .page-wrapper { padding: 1rem; }
         }
     </style>
-    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 
@@ -959,13 +959,15 @@ function renderSelectTreinamento($name, $selected = '') {
             'NR 12 - Máquinas e Equip. - TCM / básico',
             'NR 12 - Ferramentas Eletroportáteis - Parafusadeira',
             'NR 12 - Ferramentas Eletroportáteis - Lixadeira / Esmerilhadeira',
+            'NR 18 - PTA',
             'NR 22 - Segurança na Mineração',
-            'NR 34 - Trabalho a Quente',
+            'NR 34 - Kit Oxicorte',
+            'NR 34 - Máquina de Solda',
             'NR 35 - Trabalho em Altura',
         ],
         'Capacitações e POPs' => [
             'Direção Defensiva','Política de Trânsito','ASO','Materiais Perigosos',
-            'Brigada','Bloqueio Energia','Ferramental','PAE',
+            'Brigada','Bloqueio Energia','Ferramental','PAE', 'Trabalho a quente (POP Itaminas)', 'Procedimento com Estilete - POP Ferramentas',
         ],
     ];
     $html = '<select name="'.htmlspecialchars($name).'" class="form-select form-select-sm" required><option value="">Selecione...</option>';
@@ -994,11 +996,13 @@ const selectHtml = `<select name="nome_treinamento[]" class="form-select form-se
         <option value="NR 06 - Equipamentos de Proteção (EPI)">NR 06 - Equipamentos de Proteção (EPI)</option>
         <option value="NR 10 - Segurança em Eletricidade">NR 10 - Segurança em Eletricidade</option>
         <option value="NR 11 - Transporte e Movimentação">NR 11 - Transporte e Movimentação</option>
-        <option value="NR 12 - Máquinas e Equip. - TCM / básico">NR 12 - Máquinas e Equipamentos</option>
+        <option value="NR 12 - Máquinas e Equip. - TCM / básico">NR 12 - TCM</option>
         <option value="NR 12 - Ferramentas Eletroportáteis - Parafusadeira">NR 12 - Parafusadeira</option>
         <option value="NR 12 - Ferramentas Eletroportáteis - Lixadeira / Esmerilhadeira">NR 12 - Lixadeira / Esmerilhadeira</option>
+        <option value="NR 18 - PTA">NR 18 - PTA</option>
         <option value="NR 22 - Segurança na Mineração">NR 22 - Segurança na Mineração</option>
-        <option value="NR 34 - Trabalho a Quente">NR 34 - Trabalho a Quente</option>
+        <option value="NR 34 - Kit Oxicorte">NR 34 - Kit Oxicorte</option>
+        <option value="NR 34 - Máquina de Solda">NR 34 - Máquina de Solda</option>
         <option value="NR 35 - Trabalho em Altura">NR 35 - Trabalho em Altura</option>
     </optgroup>
     <optgroup label="Capacitações e POPs">
@@ -1009,6 +1013,8 @@ const selectHtml = `<select name="nome_treinamento[]" class="form-select form-se
         <option value="Brigada">Brigada de Incêndio</option>
         <option value="Bloqueio Energia">Bloqueio de Energias Perigosas</option>
         <option value="Ferramental">Manuseio de Ferramental</option>
+        <option value="Procedimento com Estilete - POP Ferramentas">Procedimento com Estilete - POP Ferramentas</option>
+        <option value="Trabalho a quente (POP Itaminas)">Trabalho a quente (POP Itaminas)</option>
         <option value="PAE">PAE - Plano de Atendimento de Emergência</option>
     </optgroup>
 </select>`;

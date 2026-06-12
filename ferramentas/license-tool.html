@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIGM LicenseGuard — Ferramenta Offline</title>
+<style>
+:root {
+  --bg: #0D1117; --surface: #1A2233; --border: rgba(200,169,110,0.15);
+  --ore: #C8A96E; --ore-dk: #A07840; --text: #CDD5E0; --mist: #8899AA;
+  --success: #3DAB6A; --danger: #D94F4F; --info: #4A90D9;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: var(--bg); color: var(--text); padding: 2rem 1rem;
+  min-height: 100vh;
+}
+.container { max-width: 860px; margin: 0 auto; }
+h1 {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 1.6rem; font-weight: 700; margin-bottom: 0.25rem;
+}
+h1 span { color: var(--ore); }
+.subtitle { font-size: 0.82rem; color: var(--mist); margin-bottom: 2rem; }
+
+.tabs { display: flex; gap: 2px; margin-bottom: 1.5rem; flex-wrap: wrap; }
+.tab {
+  padding: 10px 20px; border: 1px solid var(--border);
+  border-radius: 6px 6px 0 0; cursor: pointer;
+  background: var(--surface); color: var(--mist);
+  font-size: 0.85rem; font-weight: 600; transition: all 0.15s;
+}
+.tab:hover { color: var(--ore); border-color: var(--ore); }
+.tab.active { background: var(--bg); color: var(--ore); border-bottom-color: var(--bg); }
+
+.panel { display: none; }
+.panel.active { display: block; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 1.5rem; margin-bottom: 1.25rem;
+}
+.card h3 {
+  font-size: 0.85rem; font-weight: 700; color: var(--ore);
+  text-transform: uppercase; letter-spacing: 0.08em;
+  margin-bottom: 1rem; padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+@media(max-width:640px){ .row { grid-template-columns: 1fr; } }
+
+label {
+  display: block; font-size: 0.72rem; font-weight: 600;
+  color: var(--mist); text-transform: uppercase; letter-spacing: 0.08em;
+  margin-bottom: 0.35rem;
+}
+input, textarea, select {
+  width: 100%;
+  background: #111827; border: 1px solid var(--border);
+  border-radius: 4px; padding: 10px 12px; color: var(--text);
+  font-family: 'Courier New', monospace; font-size: 0.85rem;
+  outline: none; transition: border-color 0.15s;
+}
+input:focus, textarea:focus { border-color: var(--ore); }
+textarea { resize: vertical; min-height: 80px; font-family: monospace; }
+input[readonly], textarea[readonly] { color: var(--mist); cursor: default; }
+
+.btn {
+  padding: 10px 20px; border: none; border-radius: 4px;
+  font-size: 0.85rem; font-weight: 700; cursor: pointer;
+  transition: all 0.15s; display: inline-flex; align-items: center;
+  gap: 6px; text-transform: uppercase; letter-spacing: 0.06em;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+.btn-ore { background: var(--ore); color: #000; }
+.btn-ore:hover { background: var(--ore-dk); }
+.btn-success { background: var(--success); color: #fff; }
+.btn-success:hover { opacity: 0.85; }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-sm { padding: 6px 14px; font-size: 0.75rem; }
+
+.result-box {
+  background: #0d1117; border: 1px solid var(--border);
+  border-radius: 4px; padding: 12px; margin-top: 1rem;
+  font-family: 'Courier New', monospace; font-size: 0.78rem;
+  word-break: break-all; line-height: 1.6;
+  position: relative;
+}
+.result-box .label {
+  font-size: 0.65rem; color: var(--mist); display: block;
+  text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px;
+}
+.result-box .copy-btn {
+  position: absolute; top: 8px; right: 8px;
+  background: var(--border); border: none; border-radius: 3px;
+  color: var(--text); padding: 4px 8px; font-size: 0.65rem; cursor: pointer;
+  transition: background 0.15s;
+}
+.result-box .copy-btn:hover { background: var(--ore); color: #000; }
+
+.badge {
+  display: inline-block; padding: 4px 10px; border-radius: 20px;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.badge-ok { background: rgba(61,171,106,0.15); color: #6FD4A0; border: 1px solid rgba(61,171,106,0.25); }
+.badge-error { background: rgba(217,79,79,0.15); color: #F4A0A0; border: 1px solid rgba(217,79,79,0.25); }
+.badge-info { background: rgba(74,144,217,0.15); color: #90C0F0; border: 1px solid rgba(74,144,217,0.25); }
+
+.mt-1 { margin-top: 0.75rem; }
+.mt-2 { margin-top: 1.25rem; }
+.mb-1 { margin-bottom: 0.75rem; }
+.gap { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.copy-success { background: var(--success) !important; color: #fff !important; }
+
+@media print { body { background: white; color: black; } }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<h1>SIGM <span>LicenseGuard</span></h1>
+<div class="subtitle">Ferramenta offline de geração de chaves e tokens de licença</div>
+
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('gerar')">🔑 Gerar Chaves</div>
+  <div class="tab" onclick="switchTab('token')">📜 Gerar Token</div>
+  <div class="tab" onclick="switchTab('validar')">✅ Validar Token</div>
+  <div class="tab" onclick="switchTab('integrar')">⚙️ Integridade</div>
+</div>
+
+<!-- ── PAINEL 1: GERAR CHAVES ────────────────────────── -->
+<div id="panel-gerar" class="panel active">
+  <div class="card">
+    <h3>Gerar Chave Mestra e IV</h3>
+    <p style="font-size:0.82rem;color:var(--mist);line-height:1.6;margin-bottom:1.25rem;">
+      Gere as chaves criptográficas para o sistema de licenciamento.
+      Armazene em local seguro — sem elas, licenças existentes serão invalidadas.
+    </p>
+    <button class="btn btn-ore" onclick="gerarChaves()">🔑 Gerar Novas Chaves</button>
+
+    <div class="result-box" id="resultadoChaves" style="display:none;">
+      <span class="label">LICENSE_SECRET_KEY (256 bits)</span>
+      <div style="margin-bottom:8px;" id="chave_key"></div>
+      <span class="label">LICENSE_SECRET_IV (128 bits)</span>
+      <div style="margin-bottom:8px;" id="chave_iv"></div>
+      <span class="label">Adicione ao .env</span>
+      <div style="background:#1a1a2e;padding:8px;border-radius:3px;font-size:0.75rem;" id="env_output"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── PAINEL 2: GERAR TOKEN ─────────────────────────── -->
+<div id="panel-token" class="panel">
+  <div class="card">
+    <h3>Gerar Token de Licença</h3>
+    <p style="font-size:0.82rem;color:var(--mist);line-height:1.6;margin-bottom:1.25rem;">
+      Informe a chave mestra, o domínio e a validade para gerar um token de licença.
+    </p>
+
+    <div class="row mb-1">
+      <div>
+        <label>LICENSE_SECRET_KEY</label>
+        <input type="text" id="token_key" placeholder="Chave de 64 caracteres hex" autocomplete="off">
+      </div>
+      <div>
+        <label>LICENSE_SECRET_IV</label>
+        <input type="text" id="token_iv" placeholder="IV de 32 caracteres hex" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Domínio</label>
+        <input type="text" id="token_domain" placeholder="ex: sigm.plusmineral.com.br" autocomplete="off">
+      </div>
+      <div>
+        <label>Validade</label>
+        <input type="date" id="token_expiry" value="2027-12-31">
+      </div>
+    </div>
+
+    <div class="gap mt-2">
+      <button class="btn btn-ore" onclick="gerarToken()">📜 Gerar Token</button>
+      <button class="btn btn-sm" style="background:var(--border);color:var(--text);" onclick="preencherChavesExemplo()">Usar chaves do painel</button>
+    </div>
+
+    <div class="result-box" id="resultadoToken" style="display:none;">
+      <button class="copy-btn" onclick="copiarTexto('resultadoTokenTexto')">📋 Copiar</button>
+      <span class="label">Token de Licença</span>
+      <div id="resultadoTokenTexto"></div>
+    </div>
+
+    <div class="gap mt-2">
+      <button class="btn btn-success" onclick="gerarConfigJson()" id="btnGerarConfig" style="display:none;">📦 Gerar config.json para GitHub</button>
+    </div>
+
+    <div class="result-box" id="configJsonOutput" style="display:none;">
+      <button class="copy-btn" onclick="copiarTexto('configJsonContent')">📋 Copiar</button>
+      <span class="label">config.json gerado! Faça o download ou copie e envie para o repositório GitHub.</span>
+      <div style="font-size:0.65rem;color:var(--mist);margin-bottom:8px;">
+        Salve como <strong>config.json</strong> na raiz do repositório privado.
+      </div>
+      <pre id="configJsonContent" style="background:#0d1117;border:1px solid var(--border);border-radius:4px;padding:12px;font-size:0.7rem;line-height:1.5;overflow-x:auto;max-height:300px;"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- ── PAINEL 3: VALIDAR TOKEN ───────────────────────── -->
+<div id="panel-validar" class="panel">
+  <div class="card">
+    <h3>Validar Token de Licença</h3>
+    <div class="row mb-1">
+      <div>
+        <label>LICENSE_SECRET_KEY</label>
+        <input type="text" id="valid_key" placeholder="Chave de 64 caracteres hex">
+      </div>
+      <div>
+        <label>LICENSE_SECRET_IV</label>
+        <input type="text" id="valid_iv" placeholder="IV de 32 caracteres hex">
+      </div>
+    </div>
+    <div class="mb-1">
+      <label>Token</label>
+      <textarea id="valid_token" rows="3" placeholder="Cole o token aqui..."></textarea>
+    </div>
+    <div class="row mb-1">
+      <div>
+        <label>Domínio de teste</label>
+        <input type="text" id="valid_domain" placeholder="Domínio para simular">
+      </div>
+      <div>
+        <label style="opacity:0;">_</label>
+        <button class="btn btn-success" onclick="validarToken()" style="width:100%;">✅ Validar</button>
+      </div>
+    </div>
+    <div id="resultadoValidacao"></div>
+  </div>
+</div>
+
+<!-- ── PAINEL 4: INTEGRIDADE ─────────────────────────── -->
+<div id="panel-integrar" class="panel">
+  <div class="card">
+    <h3>Gerar Hashes de Integridade</h3>
+    <p style="font-size:0.82rem;color:var(--mist);line-height:1.6;margin-bottom:1.25rem;">
+      Para usar o anti-tamper, gere os hashes SHA-256 dos arquivos críticos
+      executando no servidor:
+    </p>
+    <div style="background:#0d1117;border:1px solid var(--border);border-radius:4px;padding:16px;">
+      <code style="font-size:0.82rem;color:var(--ore);">
+        php ferramentas/gerar_integridade.php
+      </code>
+    </div>
+    <p class="mt-2" style="font-size:0.82rem;color:var(--mist);line-height:1.6;">
+      Cole os hashes gerados no <code style="color:var(--ore);">config.php</code> conforme instruções do script.
+    </p>
+  </div>
+</div>
+
+<!-- ── FOOTER ───────────────────────────────────────── -->
+<div style="text-align:center;padding:2rem 0 1rem;font-size:0.65rem;color:var(--mist);letter-spacing:0.08em;">
+  SIGM v3.1 · Origens Technology
+</div>
+
+</div>
+
+<script>
+// ── Web Crypto API helpers ──────────────────────────────
+async function sha256(msg) {
+  const buf = new TextEncoder().encode(msg);
+  const hash = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+function randomHex(len) {
+  const arr = new Uint8Array(len);
+  crypto.getRandomValues(arr);
+  return Array.from(arr).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+function base64Encode(buf) {
+  return btoa(String.fromCharCode(...new Uint8Array(buf)));
+}
+
+function base64Decode(str) {
+  const bin = atob(str);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+
+async function aes256CbcEncrypt(plaintext, keyHex, ivHex) {
+  const keyData = hexToBytes(keyHex);
+  const iv = hexToBytes(ivHex);
+  const key = await crypto.subtle.importKey('raw', keyData, { name: 'AES-CBC' }, false, ['encrypt']);
+  const pt = new TextEncoder().encode(plaintext);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-CBC', iv }, key, pt);
+  // Concatena IV + ciphertext (formato compatível com PHP)
+  return base64Encode(new Uint8Array(ct));
+}
+
+async function aes256CbcDecrypt(ciphertextB64, keyHex, ivHex) {
+  const keyData = hexToBytes(keyHex);
+  const iv = hexToBytes(ivHex);
+  const ct = base64Decode(ciphertextB64);
+  const key = await crypto.subtle.importKey('raw', keyData, { name: 'AES-CBC' }, false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, key, ct);
+  return new TextDecoder().decode(pt);
+}
+
+function hexToBytes(hex) {
+  const arr = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < hex.length; i += 2) arr[i/2] = parseInt(hex.substr(i, 2), 16);
+  return arr;
+}
+
+// ── Key stretching (compatível com PHP hash('sha256', $key, true)) ──
+async function stretchKey(keyHex) {
+  return await sha256(keyHex);
+}
+
+// ── Tab switching ────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelector(`.tab[onclick*="${name}"]`).classList.add('active');
+  document.getElementById('panel-' + name).classList.add('active');
+}
+
+// ── Gerar Chaves ─────────────────────────────────────────
+function gerarChaves() {
+  const key = randomHex(32);  // 256 bits
+  const iv = randomHex(16);   // 128 bits
+
+  document.getElementById('chave_key').textContent = key;
+  document.getElementById('chave_iv').textContent = iv;
+  document.getElementById('env_output').textContent =
+    'LICENSE_SECRET_KEY=' + key + '\nLICENSE_SECRET_IV=' + iv;
+  document.getElementById('resultadoChaves').style.display = 'block';
+
+  // Preencher automaticamente os outros painéis
+  document.getElementById('token_key').value = key;
+  document.getElementById('token_iv').value = iv;
+  document.getElementById('valid_key').value = key;
+  document.getElementById('valid_iv').value = iv;
+}
+
+function preencherChavesExemplo() {
+  const key = document.getElementById('chave_key').textContent;
+  const iv = document.getElementById('chave_iv').textContent;
+  if (key) {
+    document.getElementById('token_key').value = key;
+    document.getElementById('token_iv').value = iv;
+  } else {
+    gerarChaves();
+    switchTab('token');
+  }
+}
+
+// ── Gerar config.json completo para GitHub ────────────────
+function gerarConfigJson() {
+  const key = document.getElementById('token_key').value.trim();
+  const iv = document.getElementById('token_iv').value.trim();
+  const token = document.getElementById('resultadoTokenTexto').textContent.trim();
+  const domain = document.getElementById('token_domain').value.trim();
+
+  if (!key || key.length !== 64) { alert('Gere as chaves primeiro (painel Gerar Chaves) e depois o token.'); return; }
+  if (!token || token === '...') { alert('Gere o token primeiro.'); return; }
+
+  let domainList = ['sigmplusmineral.com.br'];
+  if (domain) domainList.push(domain);
+  if (!domainList.includes('localhost')) domainList.push('localhost');
+  if (!domainList.includes('127.0.0.1')) domainList.push('127.0.0.1');
+
+  const config = {
+    "license_key": token,
+    "license_secret_key": key,
+    "license_secret_iv": iv,
+    "allowed_domains": domainList,
+    "config": {
+      "app_name": "SIGM — Sistema Integrado de Gestão Mineral",
+      "app_version": "3.1.0", "app_debug": false, "log_level": "warning",
+      "session_timeout": 3600, "company": "Plus Mineral S.A.",
+      "developer": "Origens Technology"
+    },
+    "license_info": {
+      "client": "Plus Mineral S.A.", "edition": "Enterprise", "max_users": 100,
+      "modules": ["dashboard","almoxarifado","manutencao","frota","rh","qualidade","rdo","seguranca","compras","relatorios","producao"],
+      "features": ["ia_recruitment","chart_js","export_excel","email_notifications"],
+      "support_email": "suporte@originstechnology.com.br",
+      "support_expiry": "2027-12-31"
+    },
+    "database": { "host": "localhost", "name": "sigm", "user": "sigm_user", "port": 3306 },
+    "backup": { "enabled": true, "retention_days": 30, "auto_backup": true },
+    "security": {
+      "csrf_enabled": true, "session_timeout": 3600, "max_login_attempts": 5,
+      "password_min_length": 8, "password_hash": "argon2i",
+      "force_https": false, "maintenance_mode": false,
+      "maintenance_message": "Sistema em manutenção."
+    },
+    "integrations": {
+      "email": { "enabled": true, "from_name": "SIGM - Plus Mineral", "from_email": "sistema@plusmineral.com.br" },
+      "openai": { "enabled": true, "model": "llama-3.3-70b-versatile" }
+    },
+    "ui": {
+      "theme": "dark", "language": "pt-BR", "timezone": "America/Sao_Paulo",
+      "date_format": "d/m/Y", "time_format": "H:i", "currency": "BRL",
+      "currency_symbol": "R$", "decimal_separator": ",", "thousands_separator": "."
+    }
+  };
+
+  const jsonStr = JSON.stringify(config, null, 2);
+  const blob = new Blob([jsonStr], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'config.json'; document.body.appendChild(a);
+  a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+
+  document.getElementById('configJsonOutput').style.display = 'block';
+  document.getElementById('configJsonContent').textContent = jsonStr;
+}
+
+// ── Gerar Token (compatível com PHP LicenseGuard) ────────
+async function gerarToken() {
+  const key = document.getElementById('token_key').value.trim();
+  const iv = document.getElementById('token_iv').value.trim();
+  const domain = document.getElementById('token_domain').value.trim();
+  const expiry = document.getElementById('token_expiry').value;
+
+  if (!key || key.length !== 64) { alert('Chave inválida. Deve ter 64 caracteres hex.'); return; }
+  if (!iv || iv.length !== 32) { alert('IV inválido. Deve ter 32 caracteres hex.'); return; }
+  if (!domain) { alert('Informe o domínio.'); return; }
+  if (!expiry) { alert('Informe a validade.'); return; }
+
+  try {
+    const hmac = await sha256(domain + expiry + key);
+    const payload = JSON.stringify({
+      d: domain,
+      e: expiry,
+      h: hmac,
+      c: Math.floor(Date.now() / 1000)
+    });
+
+    // Key stretching compatível com PHP: SHA-256 raw binary como AES key
+    const keyBuf = new TextEncoder().encode(key);
+    const keyHash = await crypto.subtle.digest('SHA-256', keyBuf);
+    const aesKey = await crypto.subtle.importKey('raw', keyHash, { name: 'AES-CBC' }, false, ['encrypt']);
+
+    // IV stretching: SHA-256 truncado para 16 bytes
+    const ivBuf = new TextEncoder().encode(iv);
+    const ivHash = await crypto.subtle.digest('SHA-256', ivBuf);
+    const aesIv = new Uint8Array(ivHash).slice(0, 16);
+
+    // Criptografar
+    const ptBuf = new TextEncoder().encode(payload);
+    const ctBuf = await crypto.subtle.encrypt({ name: 'AES-CBC', iv: aesIv }, aesKey, ptBuf);
+    const token = btoa(String.fromCharCode(...new Uint8Array(ctBuf)));
+
+    document.getElementById('resultadoTokenTexto').textContent = token;
+    document.getElementById('resultadoToken').style.display = 'block';
+    document.getElementById('btnGerarConfig').style.display = 'inline-flex';
+    document.getElementById('configJsonOutput').style.display = 'none';
+  } catch (e) {
+    alert('Erro ao gerar token: ' + e.message);
+  }
+}
+
+// ── Validar Token ────────────────────────────────────────
+async function validarToken() {
+  const key = document.getElementById('valid_key').value.trim();
+  const iv = document.getElementById('valid_iv').value.trim();
+  const token = document.getElementById('valid_token').value.trim();
+  const domain = document.getElementById('valid_domain').value.trim() || window.location.hostname;
+  const div = document.getElementById('resultadoValidacao');
+
+  if (!key || !iv || !token) {
+    div.innerHTML = '<div class="badge badge-error mt-2">Preencha todos os campos.</div>';
+    return;
+  }
+
+  try {
+    // Key/IV derivations compatíveis com PHP
+    const keyBuf = new TextEncoder().encode(key);
+    const keyHash = await crypto.subtle.digest('SHA-256', keyBuf);
+    const ivBuf = new TextEncoder().encode(iv);
+    const ivHash = await crypto.subtle.digest('SHA-256', ivBuf);
+    const aesIv = new Uint8Array(ivHash).slice(0, 16);
+    const aesKey = await crypto.subtle.importKey('raw', keyHash, { name: 'AES-CBC' }, false, ['decrypt']);
+    const ct = base64Decode(token);
+    const decryptedBuf = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: aesIv }, aesKey, ct);
+    const decrypted = new TextDecoder().decode(decryptedBuf);
+    const data = JSON.parse(decrypted);
+
+    // Verificar HMAC
+    const expectedHmac = await sha256(data.d + data.e + key);
+    const hmacOk = data.h === expectedHmac;
+
+    // Verificar expiração
+    const hoje = new Date().toISOString().split('T')[0];
+    const expirado = hoje > data.e;
+
+    // Verificar domínio
+    const domainOk = domain === data.d || domain === 'localhost' || domain === '127.0.0.1';
+
+    let html = '<div class="mt-2" style="background:#0d1117;border:1px solid var(--border);border-radius:4px;padding:16px;">';
+    html += '<table style="width:100%;font-size:0.82rem;border-collapse:collapse;">';
+
+    const rows = [
+      ['Domínio', data.d, domainOk ? '✅' : '❌'],
+      ['Validade', data.e, expirado ? '❌ Expirado' : '✅ Válido'],
+      ['HMAC', hmacOk ? 'Íntegro' : '❌ Adulterado', hmacOk ? '✅' : '❌'],
+      ['Timestamp', new Date(data.c * 1000).toLocaleString(), '—'],
+    ];
+
+    rows.forEach(([label, val, status]) => {
+      const ok = status.includes('✅');
+      html += `<tr style="border-bottom:1px solid var(--border);">
+        <td style="padding:8px 12px;color:var(--mist);font-weight:600;">${label}</td>
+        <td style="padding:8px 12px;color:var(--text);">${val}</td>
+        <td style="padding:8px 12px;text-align:center;color:${ok ? 'var(--success)' : 'var(--danger)'};">${status}</td>
+      </tr>`;
+    });
+
+    const allOk = hmacOk && !expirado && domainOk;
+    html += `</table>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);text-align:center;">
+        <span class="badge ${allOk ? 'badge-ok' : 'badge-error'}">
+          ${allOk ? '✅ LICENÇA VÁLIDA' : '❌ LICENÇA INVÁLIDA'}
+        </span>
+      </div>`;
+    html += '</div>';
+
+    div.innerHTML = html;
+
+  } catch (e) {
+    div.innerHTML = `<div class="badge badge-error mt-2">Erro ao validar: token inválido ou chave incorreta.</div>`;
+  }
+}
+
+// ── Copiar texto ─────────────────────────────────────────
+function copiarTexto(elementId) {
+  const text = document.getElementById(elementId).textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = event.target;
+    btn.textContent = '✅ Copiado!';
+    btn.classList.add('copy-success');
+    setTimeout(() => {
+      btn.textContent = '📋 Copiar';
+      btn.classList.remove('copy-success');
+    }, 2000);
+  });
+}
+</script>
+</body>
+</html>
