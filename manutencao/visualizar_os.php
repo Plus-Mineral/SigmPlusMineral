@@ -248,6 +248,7 @@ $badge_cls = match(trim($os['status'])) {
         @media(max-width:960px) { .os-grid { grid-template-columns:1fr; } .info-grid { grid-template-columns:1fr 1fr; } }
         @media(max-width:560px) { .main { padding:1rem; } .topbar { padding:0 1rem; } .info-grid { grid-template-columns:1fr; } }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

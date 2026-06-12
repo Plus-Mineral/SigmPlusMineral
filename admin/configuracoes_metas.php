@@ -74,6 +74,7 @@ while($row = $metas_db->fetch_assoc()) {
         .card-meta { border: none; border-radius: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
         .form-label { font-size: 0.75rem; letter-spacing: 0.5px; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

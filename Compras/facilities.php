@@ -88,6 +88,7 @@ if (isset($_FILES['xml_nfe']) && $_FILES['xml_nfe']['error'] == 0) {
         .nav-link.active { background-color: var(--plus-gold) !important; color: white !important; }
         .nav-link { color: var(--plus-dark); font-weight: bold; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="bg-light">
 

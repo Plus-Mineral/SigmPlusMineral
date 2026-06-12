@@ -85,6 +85,7 @@ $stmt_ponto_row = $conn->prepare("SELECT * FROM registro_ponto WHERE usuario_id 
         .resumo-badge { font-size: 0.7rem; padding: 3px 7px; border-radius: 10px; display: inline-block; }
         .label-escala { font-size: 0.65rem; font-weight: bold; text-transform: uppercase; display: block; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="pb-5">
 

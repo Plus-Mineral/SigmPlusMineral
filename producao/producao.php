@@ -325,6 +325,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             .grid-2, .grid-3, .grid-4, .grid-header { grid-template-columns: 1fr; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

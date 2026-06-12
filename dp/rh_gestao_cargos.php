@@ -64,6 +64,7 @@ $cargos = $conn->query("SELECT * FROM rh_cargos_competencias ORDER BY nome_cargo
         .card-cargo { border: none; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
         .btn-plus { background-color: var(--plus-primary); color: white; border-radius: 50px; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

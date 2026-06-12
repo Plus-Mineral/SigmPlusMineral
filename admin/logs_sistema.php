@@ -402,6 +402,7 @@ $countErros = count($errosArquivo);
             color: var(--plus-green);
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="py-4">
 

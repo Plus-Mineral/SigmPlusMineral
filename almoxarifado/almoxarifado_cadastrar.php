@@ -161,6 +161,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         .form-text { color: var(--mist); font-size: 0.7rem; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
     <div class="container py-5">

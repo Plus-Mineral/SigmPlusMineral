@@ -99,6 +99,7 @@ $usuarios = $conn->query($sql_listagem);
         .modal-header-plus { background: var(--plus-dark); color: #fff; border-radius: 20px 20px 0 0; }
         .form-label { font-weight: 600; font-size: 0.85rem; color: var(--plus-dark); }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="pb-5">
 

@@ -269,6 +269,7 @@ function exibir($campo, $array) { return in_array($campo, $array); }
         }
         .config-panel { background: #f1f5f9; border-radius: 8px; padding: 15px; border: 1px dashed #cbd5e1; }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 

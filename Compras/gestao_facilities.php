@@ -47,6 +47,7 @@ $ocs_pendentes = $conn->query($sql);
         .bg-plus { background-color: var(--plus-dark); color: white; }
         .card-oc { border-left: 5px solid var(--plus-gold); }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="bg-light">
 

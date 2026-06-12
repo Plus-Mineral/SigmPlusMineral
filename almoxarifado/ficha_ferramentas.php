@@ -101,6 +101,7 @@ $qr_code_url = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" 
         }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

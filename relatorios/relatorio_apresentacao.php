@@ -456,6 +456,7 @@ $filtro_periodo = isset($_GET['periodo']) ? (int)$_GET['periodo'] : 0;
         body, html { overflow: visible; }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

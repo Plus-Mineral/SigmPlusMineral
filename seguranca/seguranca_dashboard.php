@@ -628,6 +628,7 @@ while ($row = $result_alerta->fetch_assoc()) {
             .page-wrapper { padding: 1rem; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

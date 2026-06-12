@@ -573,6 +573,7 @@ $df_valor = $df_valor ?? 0;
         .kpi-row { grid-template-columns: repeat(2,1fr); }
     }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 

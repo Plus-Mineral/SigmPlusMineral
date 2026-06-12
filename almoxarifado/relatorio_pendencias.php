@@ -56,6 +56,7 @@ $resultado = $conn->query($sql);
         .card-atraso { border-left: 5px solid #dc3545; }
         .bg-gradient-blue { background: linear-gradient(45deg, #0d6efd, #003d99); }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="bg-light">
 

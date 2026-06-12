@@ -950,6 +950,7 @@ if ($is_dp || $is_almoxarifado) {
             .topbar-nav .btn-nav span { display: none; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
     <header class="topbar">

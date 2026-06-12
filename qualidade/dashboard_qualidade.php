@@ -386,6 +386,7 @@ foreach ($producoes as $p) {
             .main { padding: 1rem; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

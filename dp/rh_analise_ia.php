@@ -45,6 +45,7 @@ $res_cargos = $conn->query($sql_cargos);
             flex-direction: column; justify-content: center; align-items: center; border-radius: 12px;
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

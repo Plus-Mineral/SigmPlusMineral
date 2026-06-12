@@ -75,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         .card-edit { border-radius: 15px; border: none; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
         .form-label { font-weight: bold; color: #495057; }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="py-5">
 

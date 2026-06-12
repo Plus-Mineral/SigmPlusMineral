@@ -206,6 +206,7 @@ $midias = $stmt_m->get_result();
         .card-header { background: #073532; }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap">

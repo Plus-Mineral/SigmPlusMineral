@@ -579,6 +579,7 @@ if ($id_selecionado > 0) {
         -webkit-overflow-scrolling: touch;
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

@@ -298,6 +298,7 @@ $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
         .checklist-grid { grid-template-columns: 1fr; }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap">

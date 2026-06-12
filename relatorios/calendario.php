@@ -86,6 +86,7 @@ while($row = $res_resumo->fetch_assoc()){
     .fc-daygrid-day.fc-day-today { background-color: #fff9db !important; }
     .fc-theme-standard td, .fc-theme-standard th { border: 1px solid #dee2e6 !important; }
 </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

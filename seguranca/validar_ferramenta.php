@@ -52,6 +52,7 @@ if ($matricula) {
         .status-badge { font-size: 0.7rem; padding: 4px 8px; border-radius: 10px; }
         .hash-box { font-family: 'Courier New', monospace; font-size: 11px; background: #eee; padding: 5px; word-break: break-all; margin-top: 10px; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

@@ -239,6 +239,7 @@ $accent_color = $is_baixa ? 'var(--danger)' : 'var(--ore)';
         .card { background: white; border: 1px solid #ddd; }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap">

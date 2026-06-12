@@ -261,6 +261,7 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
         }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

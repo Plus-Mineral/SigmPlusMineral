@@ -24,6 +24,7 @@ $result = $conn->query($sql);
         .badge-score { font-size: 0.95rem; padding: 0.6em 1.2em; border-radius: 50px; }
         .btn-action { width: 35px; height: 35px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="container py-5">

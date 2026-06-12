@@ -206,6 +206,7 @@ $vistorias = $conn->query($sql);
         .report-header h5, .meta-item strong, .item-row span { color: #000; }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap no-print">

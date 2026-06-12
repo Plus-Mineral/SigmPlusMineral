@@ -287,6 +287,7 @@ $veiculos = $conn->query($sql_veiculos);
     .badge.devolvido { background:rgba(136,153,170,0.2); color:#FFF; border:1px solid rgba(255,255,255,0.2); opacity: 0.8; }
         .btn-locked { border-color:rgba(255,255,255,0.1); color:rgba(255,255,255,0.3); background:transparent; cursor:not-allowed; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap">

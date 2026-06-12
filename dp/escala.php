@@ -50,6 +50,7 @@ $cores_turnos = [
         .legenda-item { display: inline-block; margin-right: 15px; font-size: 0.8rem; font-weight: 600; }
         .legenda-cor { width: 12px; height: 12px; display: inline-block; border-radius: 2px; margin-right: 5px; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

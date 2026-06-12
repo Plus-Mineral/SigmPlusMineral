@@ -66,6 +66,7 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMI
     <title>Master Panel - Developer</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="bg-light">
 <div class="container-fluid py-4">

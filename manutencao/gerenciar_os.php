@@ -271,6 +271,7 @@ if ($os_edit_id) {
             .form-grid-2,.form-grid-3,.form-grid-4 { grid-template-columns:1fr; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

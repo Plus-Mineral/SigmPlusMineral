@@ -69,6 +69,7 @@ function calcularResumoMensal($user_id, $mes, $conn) {
         .card-funcionario:hover { transform: translateY(-3px); shadow: 0 10px 20px rgba(0,0,0,0.1); }
         .badge-ajuste { font-size: 0.75rem; background: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

@@ -66,6 +66,7 @@ if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
         .btn-plus { background-color: var(--plus-dark); color: white; }
         .btn-plus:hover { background-color: #0a4d49; color: white; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

@@ -21,10 +21,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $ali = limparValor($_POST['alimentacao_fe']);
         $rej = limparValor($_POST['rejeito_fe']);
 
-        $sql = "INSERT INTO qualidade (data_amostra, hora_amostra, concentrado_fe, concentrado_si, alimentacao_fe, rejeito_fe) 
-                VALUES (?, ?, ?, ?, ?, ?)";
+        $operador_id = $_SESSION['usuario_id'] ?? 0;
+
+        $sql = "INSERT INTO qualidade (data_amostra, hora_amostra, concentrado_fe, concentrado_si, alimentacao_fe, rejeito_fe, operador_id) 
+                VALUES (?, ?, ?, ?, ?, ?, ?)";
         $stmt = $conn->prepare($sql);
-        $stmt->bind_param("ssdddd", $data, $hora, $fe, $si, $ali, $rej);
+        $stmt->bind_param("ssddddi", $data, $hora, $fe, $si, $ali, $rej, $operador_id);
 
         if ($stmt->execute()) {
             $mensagem = "success:Análise registrada com sucesso! (Teor Fe: {$fe}%)";
@@ -222,6 +224,7 @@ if ($mensagem) {
             .topbar-nav .btn-nav span { display: none; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

@@ -199,6 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
         color: #ef5350;
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body class="py-5">
 

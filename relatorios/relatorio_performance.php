@@ -274,6 +274,7 @@ $qs_filtro = http_build_query(array_filter([
         .card { border: 1px solid #ddd !important; background: white !important; }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

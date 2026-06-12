@@ -260,6 +260,7 @@ $res_midias = $stmt_midias->get_result(); $stmt_midias->close();
         .form-grid, .form-grid-2 { grid-template-columns: 1fr; }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap">

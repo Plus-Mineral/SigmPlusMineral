@@ -49,6 +49,7 @@ if ($matricula) {
         .item-valid { border-left: 4px solid #198754; background: #f0fff4; margin-bottom: 10px; padding: 10px; font-size: 0.9rem; }
         .hash-text { font-family: monospace; font-size: 0.7rem; color: #666; word-break: break-all; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

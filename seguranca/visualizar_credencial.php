@@ -209,6 +209,7 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
         font-weight: bold; 
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

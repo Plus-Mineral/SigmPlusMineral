@@ -253,6 +253,7 @@ $stmt->close();
     .empty-state { padding: 3rem; text-align: center; color: var(--mist); }
     .empty-state i { font-size: 2.5rem; display: block; margin-bottom: 0.75rem; opacity: 0.3; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap">

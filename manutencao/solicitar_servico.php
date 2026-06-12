@@ -326,6 +326,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['registrar_ss'])) {
             .user-banner { flex-direction: column; align-items: flex-start; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

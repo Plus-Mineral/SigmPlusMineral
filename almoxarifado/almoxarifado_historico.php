@@ -353,6 +353,7 @@ $res = $conn->query($sql);
     @keyframes fadeUp { from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);} }
     .table-card, .filter-card { animation: fadeUp 0.35s ease both; }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 <div class="wrap">

@@ -486,6 +486,7 @@ $qs_filtro = http_build_query(array_filter([
         .ind-col { border-right: none; border-bottom: 1px solid var(--line-soft); }
     }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

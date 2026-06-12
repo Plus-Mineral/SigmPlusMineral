@@ -237,6 +237,7 @@ $flash = isset($_GET['msg']) && isset($msg_map[$_GET['msg']]) ? $msg_map[$_GET['
             .page-header { flex-direction: column; }
         }
     </style>
+    <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 

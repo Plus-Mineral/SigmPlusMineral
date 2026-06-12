@@ -93,6 +93,7 @@ $csrfToken = generateCsrfToken();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Acesso | SIGM — Sistema Integrado de Mineração</title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
+    <link rel="stylesheet" href="css/style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
     <style>
@@ -409,7 +410,7 @@ $csrfToken = generateCsrfToken();
         }
     </style>
 </head>
-<body>
+<body class="login-page">
 
     <!-- Left decorative panel -->
     <div class="panel-left">
