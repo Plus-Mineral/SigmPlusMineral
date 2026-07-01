@@ -75,10 +75,11 @@ if ($acao === 'editar') {
 }
 
 // ═══════════════════════════════════════════════════════
-// DEVOLUÇÃO: cria um novo registro de devolução
-// O estoque é ajustado pelo almoxarifado_movimentar.php
+// DEVOLUÇÃO: marca a saída selecionada como devolvida
+// e, se o destino for estoque, devolve a quantidade.
 // ═══════════════════════════════════════════════════════
 if ($acao === 'devolver') {
+    $id_origem   = (int)($_POST['id_origem'] ?? 0);
     $produto_id  = (int)($_POST['produto_id'] ?? 0);
     $matricula   = sanitizeInput($_POST['matricula'] ?? '');
     $quantidade  = (int)($_POST['quantidade'] ?? 0);
@@ -87,32 +88,42 @@ if ($acao === 'devolver') {
     $observacao  = sanitizeInput($_POST['observacao'] ?? '');
     $destino     = sanitizeInput($_POST['destino'] ?? 'estoque');
 
-    if ($produto_id <= 0 || $quantidade <= 0) {
+    $data_devolucao_raw = $_POST['data_devolucao'] ?? '';
+    try {
+        $data_devolucao = !empty($data_devolucao_raw) ? validateDate($data_devolucao_raw) : date('Y-m-d');
+    } catch (Exception $e) {
+        $data_devolucao = date('Y-m-d');
+    }
+
+    if ($id_origem <= 0 || $produto_id <= 0 || $quantidade <= 0) {
         header("Location: almoxarifado_historico.php?erro=dados_invalidos");
         exit;
     }
 
-    $stmt_ins = $conn->prepare("INSERT INTO almoxarifado_movimentacao
-        (produto_id, tipo, usuario_matricula, quantidade, observacao, tamanho, codigo_ca, data_movimento)
-        VALUES (?, 'Devolucao', ?, ?, ?, ?, ?, NOW())");
-    $tipos_param = "i" . "s" . "i" . "s" . "s" . "s";
-    $stmt_ins->bind_param($tipos_param, $produto_id, $matricula, $quantidade, $observacao, $tamanho, $codigo_ca);
-    $stmt_ins->execute();
-    $novo_id = $conn->insert_id;
-    registrarLog($conn, 'DEVOLUCAO', 'almoxarifado_movimentacao', "Devolução #{$novo_id} criada para produto #{$produto_id}, destino: {$destino}");
+    $obs_final = 'Devolvido (' . ucfirst($destino) . ') | ' . $observacao;
+    $stmt_up = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE id = ?");
+    $stmt_up->bind_param('ssi', $data_devolucao, $obs_final, $id_origem);
+    $stmt_up->execute();
 
-    // Só retorna ao estoque se o destino for "estoque"
+    if ($stmt_up->affected_rows === 0) {
+        $stmt_fallback = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE usuario_matricula = ? AND produto_id = ? AND tamanho = ? AND tipo = 'Saida' AND data_devolucao IS NULL ORDER BY data_movimento DESC LIMIT 1");
+        $stmt_fallback->bind_param('sisss', $data_devolucao, $obs_final, $matricula, $produto_id, $tamanho);
+        $stmt_fallback->execute();
+    }
+
     if ($destino === 'estoque') {
         $stmt_estoque = $conn->prepare("SELECT id, quantidade FROM almoxarifado_estoque WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ? LIMIT 1");
         $stmt_estoque->bind_param("iss", $produto_id, $tamanho, $codigo_ca);
         $stmt_estoque->execute();
         $estoque = $stmt_estoque->get_result()->fetch_assoc();
         if ($estoque) {
-            $stmt_up = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
-            $stmt_up->bind_param("ii", $quantidade, $estoque['id']);
-            $stmt_up->execute();
+            $stmt_stock = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
+            $stmt_stock->bind_param("ii", $quantidade, $estoque['id']);
+            $stmt_stock->execute();
         }
     }
+
+    registrarLog($conn, 'DEVOLUCAO', 'almoxarifado_movimentacao', "Movimentação #{$id_origem} marcada como devolvida para produto #{$produto_id}, destino: {$destino}");
 
     header("Location: almoxarifado_historico.php?sucesso=devolvido");
     exit;

@@ -28,7 +28,7 @@ $tipo_filtro  = sanitizeInput($_GET['tipo'] ?? '');
 $setor_filtro = sanitizeInput($_GET['setor'] ?? '');
 $status_filtro = sanitizeInput($_GET['status_conta'] ?? '');
 
-$allowedTipos = ['Entrada', 'Saida', 'Devolucao'];
+$allowedTipos = ['Entrada', 'Saida'];
 $allowedSetores = ['Almoxarifado', 'Segurança do Trabalho', 'Ferramentas'];
 $allowedStatus = ['Ativo', 'Inativo'];
 
@@ -271,7 +271,7 @@ $res = $conn->query($sql);
     }
     .badge.entrada  { background: rgba(61,171,106,0.15); color: #6FD4A0; border: 1px solid rgba(61,171,106,0.25); }
     .badge.saida    { background: rgba(74,144,217,0.15); color: #90C0F0; border: 1px solid rgba(74,144,217,0.25); }
-    .badge.devolucao{ background: rgba(232,168,56,0.15); color: #F0C874; border: 1px solid rgba(232,168,56,0.25); }
+    .badge.devolvido{ background: rgba(232,168,56,0.15); color: #F0C874; border: 1px solid rgba(232,168,56,0.25); }
     .badge.ativo    { background: rgba(61,171,106,0.1);  color: #6FD4A0; border: 1px solid rgba(61,171,106,0.2); font-size: 0.58rem; }
     .badge.inativo  { background: rgba(217,79,79,0.1);   color: #F4A0A0; border: 1px solid rgba(217,79,79,0.2);  font-size: 0.58rem; }
     .badge.neutro   { background: rgba(136,153,170,0.1); color: var(--mist); border: 1px solid rgba(136,153,170,0.2); font-size: 0.58rem; }
@@ -421,7 +421,6 @@ $res = $conn->query($sql);
                         <option value="">Todas</option>
                         <option value="Entrada" <?= $tipo_filtro=='Entrada'?'selected':'' ?>>Entrada</option>
                         <option value="Saida" <?= $tipo_filtro=='Saida'?'selected':'' ?>>Saída</option>
-                        <option value="Devolucao" <?= $tipo_filtro=='Devolucao'?'selected':'' ?>>Devolução</option>
                     </select>
                 </div>
                 <div class="field">
@@ -458,7 +457,11 @@ $res = $conn->query($sql);
                 while($row = $res->fetch_assoc()):
                     $count++;
                     $tipo_lower = strtolower($row['tipo']);
-                    $tipo_display = $row['tipo'] === 'Saida' ? 'Saída' : ($row['tipo'] === 'Devolucao' ? 'Devolução' : $row['tipo']);
+                    $tipo_display = $row['tipo'] === 'Saida' ? 'Saída' : $row['tipo'];
+                    if ($row['tipo'] === 'Saida' && !empty($row['data_devolucao'])) {
+                        $tipo_lower = 'devolvido';
+                        $tipo_display = 'Saída devolvida';
+                    }
                     $status = strtolower($row['status_conta'] ?? '');
                 ?>
                 <tr onclick='abrirModalEditar(<?= json_encode($row) ?>)'>
@@ -541,7 +544,7 @@ $res = $conn->query($sql);
                 <!-- Aviso de política de exclusão -->
                 <div class="delete-note" style="background:rgba(217,79,79,0.07);border:1px solid rgba(217,79,79,0.2);border-radius:var(--radius);padding:9px 12px;margin-top:.75rem;font-size:0.73rem;color:#F4A0A0;display:flex;align-items:flex-start;gap:7px;line-height:1.55;">
                     <i class="bi bi-exclamation-triangle-fill" style="flex-shrink:0;margin-top:1px;"></i>
-                    <span>Ao excluir, o registro é removido do histórico, mas o <strong>saldo em estoque não será alterado</strong>. Use Devolução ou Entrada para corrigir o saldo.</span>
+                    <span>Ao excluir, o registro é removido do histórico, mas o <strong>saldo em estoque não será alterado</strong>. Use a devolução ou uma nova entrada para corrigir o saldo.</span>
                 </div>
             </div>
             <div class="modal-footer-bar">
@@ -642,7 +645,8 @@ function abrirModalEditar(dados) {
     document.getElementById('edit_obs').value = dados.observacao || '';
 
     const btnDev = document.getElementById('btn_container_devolucao');
-    btnDev.style.display = dados.tipo === 'Saida' ? 'block' : 'none';
+    const jaDevolvido = !!dados.data_devolucao;
+    btnDev.style.display = dados.tipo === 'Saida' && !jaDevolvido ? 'block' : 'none';
     abrirModal('modalEditar');
 }
 

@@ -22,18 +22,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $tipo_raw   = sanitizeInput($_POST['tipo'] ?? '');
     $observacao = sanitizeInput($_POST['observacao'] ?? '');
     $matricula  = sanitizeInput($_POST['matricula'] ?? '');
+    $modo_devolucao = !empty($_POST['devolver']) || $tipo_raw === 'Devolucao';
     
     // Captura o setor
     $setor_item = sanitizeInput($_POST['setor_item'] ?? 'Almoxarifado');
     
     // CORREÇÃO DA SINTAXE: Usando in_array para verificar múltiplos setores
     $setores_com_assinatura = ['Segurança do Trabalho', 'Ferramentas'];
-    $allowed_tipos = ['Entrada', 'Saida', 'Devolucao'];
-    $allowed_destinos = ['estoque', 'manutencao', 'descarte', 'substituicao'];
-    if (!in_array($tipo_raw, $allowed_tipos, true)) {
+    $allowed_tipos = ['Entrada', 'Saida'];
+    if (!$modo_devolucao && !in_array($tipo_raw, $allowed_tipos, true)) {
         throw new Exception('Tipo de movimentação inválido.');
     }
-    $tipo = $tipo_raw;
+    $tipo = $modo_devolucao ? 'Saida' : $tipo_raw;
 
     $status_inicial = in_array($setor_item, $setores_com_assinatura, true) ? 'pendente' : 'assinado';
 
@@ -59,8 +59,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception("Dados inválidos: Produto ou Tamanho não identificado.");
         }
 
+        if ($modo_devolucao) {
+            $id_origem = intval($_POST['id_origem'] ?? 0);
+            $destino = sanitizeInput($_POST['destino'] ?? 'estoque');
+            $tamanho_formatado = trim($tamanho);
+            $obs_final = 'Devolvido (' . ucfirst($destino) . ') | ' . $observacao;
+
+            if ($destino === 'estoque') {
+                if ($estoque_id > 0) {
+                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
+                    $upd->bind_param("ii", $qtd, $estoque_id);
+                } else {
+                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ?");
+                    $upd->bind_param("iiss", $qtd, $produto_id, $tamanho_formatado, $codigo_ca);
+                }
+                $upd->execute();
+
+                if ($upd->affected_rows == 0) {
+                    $ins = $conn->prepare("INSERT INTO almoxarifado_estoque (produto_id, tamanho, codigo_ca, quantidade) VALUES (?, ?, ?, ?)");
+                    $ins->bind_param("issi", $produto_id, $tamanho_formatado, $codigo_ca, $qtd);
+                    $ins->execute();
+                }
+            }
+
+            if ($id_origem > 0) {
+                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE id = ?");
+                $stmt_dev->bind_param("ssi", $data_final, $obs_final, $id_origem);
+            } else {
+                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE usuario_matricula = ? AND produto_id = ? AND tamanho = ? AND tipo = 'Saida' AND data_devolucao IS NULL ORDER BY data_movimento DESC LIMIT 1");
+                $stmt_dev->bind_param("sisss", $data_final, $obs_final, $matricula, $produto_id, $tamanho_formatado);
+            }
+            $stmt_dev->execute();
+        }
+
         // 1. LÓGICA DE SAÍDA
-        if ($tipo == 'Saida') {
+        elseif ($tipo == 'Saida') {
             if ($estoque_id > 0) {
                 $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ? AND quantidade >= ?");
                 $upd->bind_param("iii", $qtd, $estoque_id, $qtd);
@@ -72,6 +105,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             
             if ($upd->affected_rows == 0) {
                 throw new Exception("Estoque insuficiente para o tamanho $tamanho e CA $codigo_ca.");
+            }
+
+            // Auto-devolução: se funcionário já tem este mesmo item ativo (qualquer CA), devolve antes
+            $stmt_old = $conn->prepare("SELECT id, quantidade FROM almoxarifado_movimentacao WHERE usuario_matricula = ? AND produto_id = ? AND tipo = 'Saida' AND data_devolucao IS NULL");
+            $stmt_old->bind_param("si", $matricula, $produto_id);
+            $stmt_old->execute();
+            $res_old = $stmt_old->get_result();
+            while ($old = $res_old->fetch_assoc()) {
+                $obs_devolucao = "Devolução automática | " . $observacao;
+                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE id = ?");
+                $stmt_dev->bind_param("ssi", $data_final, $obs_devolucao, $old['id']);
+                $stmt_dev->execute();
             }
 
             $sql_mov = "INSERT INTO almoxarifado_movimentacao (id, produto_id, usuario_matricula, tipo, tamanho, codigo_ca, quantidade, responsavel_id, data_movimento, status_assinatura, observacao) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -124,64 +169,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$stmt->execute()) {
                 throw new Exception('Falha ao gravar movimentação de entrada: ' . $stmt->error);
             }
-        }
-
-        // 3. LÓGICA DE DEVOLUÇÃO
-        elseif ($tipo === 'Devolucao') {
-            $destino = sanitizeInput($_POST['destino'] ?? 'estoque');
-            $destino = in_array($destino, $allowed_destinos, true) ? $destino : 'estoque';
-            $id_origem = intval($_POST['id_origem'] ?? 0);
-            $tamanho_formatado = trim($tamanho);
-
-            if ($destino == 'estoque') {
-                if ($estoque_id > 0) {
-                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
-                    $upd->bind_param("ii", $qtd, $estoque_id);
-                } else {
-                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ?");
-                    $upd->bind_param("iiss", $qtd, $produto_id, $tamanho_formatado, $codigo_ca);
-                }
-                $upd->execute();
-
-                if ($upd->affected_rows == 0) {
-                    $ins = $conn->prepare("INSERT INTO almoxarifado_estoque (produto_id, tamanho, codigo_ca, quantidade) VALUES (?, ?, ?, ?)");
-                    $ins->bind_param("issi", $produto_id, $tamanho_formatado, $codigo_ca, $qtd);
-                    $ins->execute();
-                }
-            } 
-            elseif ($destino == 'substituicao') {
-                if ($estoque_id > 0) {
-                    $upd_sub = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ? AND quantidade >= ?");
-                    $upd_sub->bind_param("iii", $qtd, $estoque_id, $qtd);
-                } else {
-                    $upd_sub = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ? AND quantidade >= ?");
-                    $upd_sub->bind_param("iissi", $qtd, $produto_id, $tamanho_formatado, $codigo_ca, $qtd);
-                }
-                $upd_sub->execute();
-
-                if ($upd_sub->affected_rows == 0) {
-                    throw new Exception("Não há estoque disponível para realizar a substituição.");
-                }
-
-                $obs_sub = "Substituição/Troca | " . $observacao;
-                $stmt_nova = $conn->prepare("INSERT INTO almoxarifado_movimentacao (id, produto_id, usuario_matricula, tipo, tamanho, codigo_ca, quantidade, responsavel_id, data_movimento, status_assinatura, observacao) VALUES (NULL, ?, ?, 'Saida', ?, ?, ?, ?, ?, ?, ?)");
-                $user_id = $_SESSION['usuario_id'];
-                $stmt_nova->bind_param("issssiisss", $produto_id, $matricula, $tamanho_formatado, $codigo_ca, $qtd, $user_id, $data_final, $status_inicial, $obs_sub);
-                if (!$stmt_nova->execute()) {
-                    throw new Exception('Falha ao gravar movimentação de substituição: ' . $stmt_nova->error);
-                }
-            }
-
-            $obs_final = "Devolvido (" . ucfirst($destino) . ") | " . $observacao;
-            
-            if ($id_origem > 0) {
-                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE id = ?");
-                $stmt_dev->bind_param("ssi", $data_final, $obs_final, $id_origem);
-            } else {
-                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE usuario_matricula = ? AND produto_id = ? AND tamanho = ? AND tipo = 'Saida' AND (data_devolucao IS NULL OR data_devolucao <= '0001-01-01') ORDER BY data_movimento DESC LIMIT 1");
-                $stmt_dev->bind_param("ssisss", $data_final, $obs_final, $matricula, $produto_id, $tamanho_formatado, $codigo_ca);
-            }
-            $stmt_dev->execute();
         }
 
         $conn->commit();

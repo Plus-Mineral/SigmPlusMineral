@@ -25,10 +25,12 @@ $sql = "SELECT u.matricula, u.nome_completo, u.setor, u.status_conta,
 
 $dados = $conn->query($sql);
 
-// Contador de Bloqueados (Vencidos em Treinamento que bloqueia credencial OU Credencial vencida)
-$sql_vencidos = "SELECT COUNT(DISTINCT matricula) as total FROM seguranca_treinamentos 
-                 WHERE (bloqueia_credencial = 1 AND data_vencimento < CURDATE()) 
-                 OR (matricula IN (SELECT st.matricula FROM seguranca_treinamentos st WHERE st.bloqueia_credencial = 1 GROUP BY st.matricula HAVING MIN(st.data_vencimento) < CURDATE()))";
+// Contador de Bloqueados (apenas colaboradores ativos)
+$sql_vencidos = "SELECT COUNT(DISTINCT t.matricula) as total FROM seguranca_treinamentos t
+                 INNER JOIN usuarios u ON u.matricula = t.matricula
+                 WHERE u.status_conta = 'Ativo' AND u.visibilidade != 'fantasma'
+                 AND ((t.bloqueia_credencial = 1 AND t.data_vencimento < CURDATE())
+                 OR (t.matricula IN (SELECT st.matricula FROM seguranca_treinamentos st WHERE st.bloqueia_credencial = 1 GROUP BY st.matricula HAVING MIN(st.data_vencimento) < CURDATE())))";
 $total_vencidos = $conn->query($sql_vencidos)->fetch_assoc()['total'] ?? 0;
 
 // Cálculo de Horas Totais
@@ -245,6 +247,8 @@ while ($row = $result_alerta->fetch_assoc()) {
         .stat-card.gray .icon   { color: var(--mist); }
         .stat-card.red .icon    { color: var(--danger); }
         .stat-card.gold .icon   { color: var(--warn); }
+        .stat-card.clickable { cursor: pointer; }
+        .stat-card.clickable:hover { transform: translateY(-1px); }
 
         /* ── ALERT BANNER ── */
         .alert-banner {
@@ -361,6 +365,17 @@ while ($row = $result_alerta->fetch_assoc()) {
         .search-wrap input::placeholder { color: rgba(136,153,170,0.45); }
         .search-wrap input:focus { border-color: var(--ore); }
 
+        .filter-summary {
+            margin-top: 1rem;
+            background: rgba(91,155,213,0.08);
+            border: 1px solid rgba(91,155,213,0.22);
+            border-radius: 6px;
+            padding: 0.9rem 1rem;
+            color: var(--cloud);
+            font-size: 0.86rem;
+            line-height: 1.6;
+        }
+
         /* ── TABLE ── */
         .table-wrap { overflow-x: auto; }
 
@@ -432,8 +447,16 @@ while ($row = $result_alerta->fetch_assoc()) {
         .date-ok      { color: var(--info); }
 
         /* Collab name cell */
-        .collab-name  { font-weight: 600; color: var(--white); font-size: 0.85rem; }
+        .collab-name  { font-weight: 600; color: var(--white); font-size: 0.85rem; cursor: pointer; }
         .collab-setor { font-size: 0.7rem; color: var(--mist); margin-top: 1px; }
+        .curso-resumo-nome { color: var(--ore); text-decoration: none; cursor: pointer; }
+        .curso-resumo-nome:hover { text-decoration: underline; }
+        .row-highlight { animation: highlightRow 2s ease forwards; }
+
+        @keyframes highlightRow {
+            0% { background: rgba(255, 255, 255, 0.15); }
+            100% { background: transparent; }
+        }
 
         /* Action buttons */
         .action-btn {
@@ -699,7 +722,7 @@ while ($row = $result_alerta->fetch_assoc()) {
             </div>
             <i class="bi bi-person-x icon"></i>
         </div>
-        <div class="stat-card red">
+        <div class="stat-card red clickable" onclick="filtrarBloqueadosAtivos()" role="button" title="Mostrar colaboradores ativos bloqueados">
             <div>
                 <div class="label">Bloqueados / Vencidos</div>
                 <div class="value"><?= $total_vencidos ?></div>
@@ -724,6 +747,21 @@ while ($row = $result_alerta->fetch_assoc()) {
                 <i class="bi bi-search"></i>
                 <input type="text" id="filtroMatriz" placeholder="Filtrar colaborador...">
             </div>
+            <div class="search-wrap">
+                <i class="bi bi-list-ul"></i>
+                <input type="text" id="filtroCurso" placeholder="Filtrar curso...">
+            </div>
+            <div class="search-wrap">
+                <i class="bi bi-hourglass-split"></i>
+                <select id="filtroPrazo" class="form-select form-select-sm">
+                    <option value="">Todos os prazos</option>
+                    <option value="31_60">&gt;31 a 60 dias</option>
+                    <option value="lt30">&lt;30 dias</option>
+                </select>
+            </div>
+        </div>
+        <div id="cursoResumo" class="filter-summary" style="display:none;">
+            <span id="cursoResumoTexto"></span>
         </div>
         <div class="table-wrap">
             <table class="ore-table">
@@ -748,6 +786,7 @@ while ($row = $result_alerta->fetch_assoc()) {
                         $min_dias     = $row['min_dias_para_vencer'];
                         $dias_cred    = $row['dias_credencial'];
                         $status_atual = $row['status_conta'];
+                        $bloqueado    = $vencido_cred || ($min_dias !== null && $min_dias < 0);
  
                         if ($status_atual != $current_status) {
                             $current_status = $status_atual;
@@ -756,7 +795,7 @@ while ($row = $result_alerta->fetch_assoc()) {
                             echo "<tr class='section-row $cls'><td colspan='8'><i class='bi bi-" . ($status_atual == 'Ativo' ? 'check-circle' : 'dash-circle') . " me-2'></i>$lbl</td></tr>";
                         }
                     ?>
-                    <tr>
+                    <tr data-status="<?= htmlspecialchars($status_atual) ?>" data-blocked="<?= $bloqueado ? '1' : '0' ?>">
                         <td style="text-align:center;font-family:'Barlow Condensed',sans-serif;font-weight:700;color:var(--mist);font-size:0.85rem;"><?= $row['matricula'] ?></td>
                         <td>
                             <div class="collab-name"><?= htmlspecialchars($row['nome_completo']) ?></div>
@@ -1139,13 +1178,167 @@ $(document).ready(function() {
     });
  
     /* Table filter */
-    $('#filtroMatriz').on('keyup', function() {
-        const val = $(this).val().toLowerCase();
-        $('#corpoMatriz tr').filter(function() {
-            $(this).toggle($(this).text().toLowerCase().includes(val));
+    function updateSectionVisibility() {
+        $('#corpoMatriz tr.section-row').each(function() {
+            const $section = $(this);
+            let show = false;
+            let $next = $section.next();
+            while($next.length && !$next.hasClass('section-row')) {
+                if($next.is(':visible')) { show = true; break; }
+                $next = $next.next();
+            }
+            $section.toggle(show);
         });
+    }
+
+    function scrollToRow($row) {
+        if(!$row.length) return;
+        $row[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $row.addClass('row-highlight');
+        setTimeout(() => $row.removeClass('row-highlight'), 2200);
+    }
+
+    function rowMatchesPrazo(prazo, $row) {
+        const hoje = new Date();
+        let ok = false;
+        $row.find('.treino-cell span').each(function() {
+            const texto = $(this).text();
+            const match = texto.match(/Venc\s*[:]?[ \t]*(\d{2}\/\d{2}\/\d{4})/i);
+            if(!match) return;
+            const parts = match[1].split('/');
+            const date = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
+            const diff = Math.ceil((date - hoje) / (1000 * 60 * 60 * 24));
+            if(prazo === '31_60' && diff > 31 && diff <= 60) ok = true;
+            if(prazo === 'lt30' && diff < 30) ok = true;
+        });
+        return ok;
+    }
+
+    function findRowByCollaborator(name) {
+        let $target = null;
+        $('#corpoMatriz tr').each(function() {
+            const $row = $(this);
+            if($row.hasClass('section-row')) return;
+            if($row.find('.collab-name').text().trim() === name) {
+                $target = $row;
+                return false;
+            }
+        });
+        return $target;
+    }
+
+    function formatCountText(label, value) {
+        return `<strong>${label}:</strong> ${value}`;
+    }
+
+    function atualizarResumoCurso() {
+        const curso = $('#filtroCurso').val().trim();
+        if(!curso) {
+            $('#cursoResumo').hide();
+            return;
+        }
+
+        let total = 0;
+        const nomes60 = new Set();
+        const nomes30 = new Set();
+        const cursoLower = curso.toLowerCase();
+        const hoje = new Date();
+
+        $('#corpoMatriz tr').each(function() {
+            const $row = $(this);
+            if($row.hasClass('section-row')) return;
+            const trainingLines = $row.find('.treino-cell span');
+            let rowHasCourse = false;
+            const nomeColaborador = $row.find('.collab-name').text().trim();
+
+            trainingLines.each(function() {
+                const linha = $(this).text();
+                const linhaLower = linha.toLowerCase();
+                if(!linhaLower.includes(cursoLower)) return;
+                rowHasCourse = true;
+                const match = linha.match(/Venc\s*[:]?\s*(\d{2}\/\d{2}\/\d{4})/i);
+                if(match) {
+                    const parts = match[1].split('/');
+                    const date = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
+                    const diff = Math.ceil((date - hoje) / (1000 * 60 * 60 * 24));
+                    if(diff >= 0 && diff <= 60) nomes60.add(nomeColaborador);
+                    if(diff >= 0 && diff <= 30) nomes30.add(nomeColaborador);
+                }
+            });
+
+            if(rowHasCourse) {
+                total++;
+            }
+        });
+
+        const summary = [];
+        const lista60 = Array.from(nomes60).sort();
+        const lista30 = Array.from(nomes30).sort();
+        const lista60html = lista60.length ? lista60.map(name => `<a href="#" class="curso-resumo-nome" data-colab="${name}">${name}</a>`).join(', ') : 'Nenhum';
+        const lista30html = lista30.length ? lista30.map(name => `<a href="#" class="curso-resumo-nome" data-colab="${name}">${name}</a>`).join(', ') : 'Nenhum';
+
+        summary.push(formatCountText(`Funcionários com "${curso}"`, total));
+        summary.push(formatCountText('Vencimento em até 60 dias', nomes60.size));
+        summary.push(formatCountText('Vencimento em até 30 dias', nomes30.size));
+        summary.push(`<div><strong>60 dias:</strong> ${lista60html}</div>`);
+        summary.push(`<div><strong>30 dias:</strong> ${lista30html}</div>`);
+
+        $('#cursoResumoTexto').html(summary.join(' &bull; '));
+        $('#cursoResumo').show();
+    }
+
+    function applyMatrixFilters() {
+        const text       = $('#filtroMatriz').val().toLowerCase();
+        const curso      = $('#filtroCurso').val().toLowerCase();
+        const prazo      = $('#filtroPrazo').val();
+
+        $('#corpoMatriz tr').each(function() {
+            const $row = $(this);
+            if($row.hasClass('section-row')) return;
+            let visible = true;
+            const rowText = $row.text().toLowerCase();
+            if(text && !rowText.includes(text)) visible = false;
+            if(curso && !$row.find('.treino-cell').text().toLowerCase().includes(curso)) visible = false;
+            if(prazo && !rowMatchesPrazo(prazo, $row)) visible = false;
+            $row.toggle(visible);
+        });
+        updateSectionVisibility();
+        atualizarResumoCurso();
+    }
+
+    $('#filtroMatriz').on('keyup', applyMatrixFilters);
+    $('#filtroCurso').on('keyup', applyMatrixFilters);
+    $('#filtroPrazo').on('change', applyMatrixFilters);
+    $(document).on('click', '.collab-name', function() {
+        const $row = $(this).closest('tr');
+        scrollToRow($row);
     });
- 
+    $(document).on('click', '.curso-resumo-nome', function(e) {
+        e.preventDefault();
+        const nome = $(this).data('colab');
+        const $row = findRowByCollaborator(nome);
+        scrollToRow($row);
+    });
+
+    function filtrarBloqueadosAtivos() {
+        $('#filtroMatriz').val('');
+        $('#filtroCurso').val('');
+        $('#filtroPrazo').val('');
+
+        $('#corpoMatriz tr').each(function() {
+            const $row = $(this);
+            if($row.hasClass('section-row')) return;
+            const active  = $row.data('status') === 'Ativo';
+            const blocked = $row.data('blocked') == 1;
+            $row.toggle(active && blocked);
+        });
+        updateSectionVisibility();
+        atualizarResumoCurso();
+
+        const $firstBlocked = $('#corpoMatriz tr[data-blocked="1"]:visible').first();
+        scrollToRow($firstBlocked);
+    }
+
     /* Modal init events */
     $('#modalNovoTreinamento').on('show.bs.modal', function() {
         atualizarNomesCursos('#container-cursos');

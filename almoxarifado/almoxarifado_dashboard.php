@@ -1424,7 +1424,8 @@ if ($is_dp || $is_almoxarifado) {
     <div class="modal-dialog">
         <form action="almoxarifado_movimentar.php" method="POST" class="modal-content border-0">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
-            <input type="hidden" name="tipo" value="Devolucao">
+            <input type="hidden" name="tipo" value="Saida">
+            <input type="hidden" name="devolver" value="1">
             <input type="hidden" name="produto_id" class="hidden_prod_id">
             <input type="hidden" name="estoque_id" class="hidden_estoque_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">

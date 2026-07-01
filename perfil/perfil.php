@@ -56,7 +56,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
     }
 
     if (!empty($novo_pin)) {
-        if (empty($usuario['senha_assinatura']) || password_verify($pin_atual, $usuario['senha_assinatura'])) {
+        $hasExistingPin = isset($usuario['senha_assinatura']) && $usuario['senha_assinatura'] !== '';
+
+        if (!$hasExistingPin) {
+            $sql_parts[] = "senha_assinatura = ?";
+            $params[] = password_hash($novo_pin, PASSWORD_DEFAULT);
+            $types .= "s";
+        } elseif (!empty($pin_atual) && password_verify($pin_atual, $usuario['senha_assinatura'])) {
             $sql_parts[] = "senha_assinatura = ?";
             $params[] = password_hash($novo_pin, PASSWORD_DEFAULT);
             $types .= "s";
@@ -91,8 +97,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
         $stmt_up = $conn->prepare($sql);
         $stmt_up->bind_param($types, ...$params);
         if ($stmt_up->execute()) {
-            $msg = "<div class='alert alert-success animate__animated animate__fadeIn'>Dados atualizados com sucesso!</div>";
-            echo "<script>setTimeout(()=> location.reload(), 1000);</script>";
+            header("Location: perfil.php?atualizado=1");
+            exit;
         }
     }
 }
@@ -209,6 +215,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
             
             <div id="msg-container"><?= $msg ?></div>
 
+            <?php if (!empty($_GET['atualizado']) && $_GET['atualizado'] == '1'): ?>
+            <div class="alert alert-success animate__animated animate__fadeIn">Dados atualizados com sucesso!</div>
+            <?php endif; ?>
             <?php if ($res_pendentes->num_rows > 0): ?>
             <div class="sig-panel sig-alert-box animate__animated animate__shakeX">
                 <div class="sig-panel-header" style="border-bottom-color: rgba(217, 79, 79, 0.2)">
@@ -293,11 +302,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
                                         <label class="form-label">PIN Atual</label>
                                         <input type="password" name="pin_atual" class="form-control border-success" placeholder="****">
                                     </div>
-                                    <?php endif; ?>
                                     <div class="col-md-6">
-                                        <label class="form-label"><?= empty($usuario['senha_assinatura']) ? 'Cadastrar Novo PIN' : 'Novo PIN' ?></label>
+                                        <label class="form-label">Novo PIN</label>
                                         <input type="password" name="senha_assinatura" class="form-control border-success" maxlength="10">
                                     </div>
+                                    <?php else: ?>
+                                    <div class="col-12">
+                                        <label class="form-label">Cadastrar Novo PIN</label>
+                                        <input type="password" name="senha_assinatura" class="form-control border-success" maxlength="10" placeholder="Digite um PIN para ativar a autenticação">
+                                        <div class="form-text text-muted">Nenhum PIN atual está cadastrado. Preencha apenas o novo PIN.</div>
+                                    </div>
+                                    <?php endif; ?>
                                 </div>
 
                                 <label class="form-label">Assinatura Manuscrita</label>

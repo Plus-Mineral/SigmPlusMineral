@@ -36,12 +36,14 @@ if ($matricula) {
                 WHERE m.usuario_matricula = ? 
                 AND m.tipo = 'Saida'
                 AND p.local_setor = 'Segurança do Trabalho'
-                AND DATE(m.data_movimento) BETWEEN ? AND ?
+                AND (
+                    DATE(m.data_movimento) BETWEEN ? AND ?
+                    OR (m.data_devolucao IS NOT NULL AND DATE(m.data_devolucao) BETWEEN ? AND ?)
+                )
                 ORDER BY m.data_movimento ASC"; 
                     
         $stmt_e = $conn->prepare($sql);
-        // O restante permanece igual
-        $stmt_e->bind_param("sss", $matricula, $data_inicio, $data_fim);
+        $stmt_e->bind_param("sssss", $matricula, $data_inicio, $data_fim, $data_inicio, $data_fim);
         $stmt_e->execute();
         $entregas_result = $stmt_e->get_result();
         
