@@ -3,24 +3,13 @@ require_once('../auth.php');
 checkPageAccess($acesso_dp);
 require_once(__DIR__ . '/../cfg/config.php');
 
-$cargo_modelos = array_unique(array_merge(
-    $acesso_master,
-    $acesso_gerencial,
-    $acesso_administrativo,
-    $acesso_dp,
-    $acesso_qualidade,
-    $acesso_supervisao,
-    $acesso_seguranca,
-    $acesso_lideranca,
-    $acesso_operacional,
-    $acesso_logistico,
-    $acesso_tecnico,
-    $acesso_mecanica,
-    $acesso_eletrica,
-    $acesso_almoxarife,
-    $acesso_restrito
-));
-sort($cargo_modelos, SORT_STRING | SORT_FLAG_CASE);
+$cargo_modelos = [];
+$res_modelos = $conn->query("SELECT nome FROM cargos WHERE ativo = 1 ORDER BY nome");
+if ($res_modelos) {
+    while ($r = $res_modelos->fetch_assoc()) {
+        $cargo_modelos[] = $r['nome'];
+    }
+}
 
 if (isset($_GET['seed_auth_cargos'])) {
     $stmtSeed = $conn->prepare("INSERT IGNORE INTO rh_cargos_competencias (nome_cargo, requisitos_json) VALUES (?, ?)");

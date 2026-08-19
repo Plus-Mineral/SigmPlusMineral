@@ -2,10 +2,6 @@
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
-// Toda a lógica POST foi movida para:
-//   - excluir_historico.php       (exclusão)
-//   - salvar_editar_historico.php (edição e devolução)
-
 // --- FILTROS E BUSCA ---
 function parseFiltroData($valor, $padrao) {
     if (empty($valor)) {
@@ -91,54 +87,6 @@ if ($params !== '') {
 }
 $stmt->execute();
 $res = $stmt->get_result();
-
-// Base da query com o JOIN para trazer o nome do colaborador
-$where = "WHERE DATE(m.data_movimento) BETWEEN '$data_inicio' AND '$data_fim'";
-
-if (!empty($matricula)) {
-    $where .= " AND m.usuario_matricula LIKE '%$matricula%'";
-}
-
-if (!empty($material)) {
-    // Escapa a string para evitar erro de SQL com aspas simples (ex: Luva d'água)
-    $material_esc = $conn->real_escape_string($material);
-    $where .= " AND p.nome LIKE '%$material_esc%'";
-}
-
-if (!empty($colaborador)) {
-    $colab_esc = $conn->real_escape_string($colaborador);
-    $where .= " AND u.nome_completo LIKE '%$colab_esc%'";
-}
-
-if (!empty($tipo_filtro)) {
-    $where .= " AND m.tipo = '$tipo_filtro'";
-}
-
-// NOVO: Filtro por Setor
-if (!empty($setor_filtro)) {
-    $setor_esc = $conn->real_escape_string($setor_filtro);
-    $where .= " AND p.local_setor = '$setor_esc'";
-}
-
-// Filtro por Status (Certifique-se que 'u' está no JOIN da query abaixo)
-if ($status_filtro !== '') { // Verifica se não está vazio (considerando que '0' pode ser um valor)
-    $status_esc = $conn->real_escape_string($status_filtro);
-    $where .= " AND u.status_conta = '$status_esc'";
-}
-
-// Query corrigindo o conflito de COLLATION
-$sql = "SELECT m.*, 
-               p.nome as produto_nome, 
-               p.local_setor,
-               u.status_conta,
-               u.nome_completo as colaborador_nome 
-        FROM almoxarifado_movimentacao m
-        JOIN almoxarifado_produtos p ON m.produto_id = p.id
-        LEFT JOIN usuarios u ON (m.usuario_matricula COLLATE utf8mb4_unicode_ci = u.matricula COLLATE utf8mb4_unicode_ci)
-        $where
-        ORDER BY m.data_movimento DESC";
-
-$res = $conn->query($sql);
 ?>
 
 <!DOCTYPE html>
@@ -460,7 +408,7 @@ $res = $conn->query($sql);
                     $tipo_display = $row['tipo'] === 'Saida' ? 'Saída' : $row['tipo'];
                     if ($row['tipo'] === 'Saida' && !empty($row['data_devolucao'])) {
                         $tipo_lower = 'devolvido';
-                        $tipo_display = 'Saída devolvida';
+                        $tipo_display = 'Baixa';
                     }
                     $status = strtolower($row['status_conta'] ?? '');
                 ?>
@@ -484,7 +432,14 @@ $res = $conn->query($sql);
                         <span class="badge neutro">—</span>
                         <?php endif; ?>
                     </td>
-                    <td style="color:var(--mist);font-size:0.75rem;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($row['observacao'] ?? '') ?></td>
+                    <td style="color:var(--mist);font-size:0.75rem;max-width:180px;">
+                        <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($row['observacao'] ?? '') ?></div>
+                        <?php if (($row['origem_estoque'] ?? 'real') === 'virtual'): ?>
+                        <div style="margin-top:4px;">
+                            <span style="display:inline-block;padding:2px 6px;border-radius:999px;background:#f59e0b;color:#111;font-size:0.68rem;font-weight:700;letter-spacing:0.04em;">Origem: Estoque 2</span>
+                        </div>
+                        <?php endif; ?>
+                    </td>
                 </tr>
                 <?php endwhile; ?>
                 <?php if($count === 0): ?>
@@ -516,6 +471,10 @@ $res = $conn->query($sql);
             <input type="hidden" name="id_movimentacao" id="edit_id">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="acao" id="edit_acao" value="">
+            
+            <!-- Container onde os inputs de filtros da URL serão injetados dinamicamente -->
+            <div class="filtros-container-dinamico"></div>
+
             <div class="modal-body">
                 <div class="mfield">
                     <label>Produto</label>
@@ -572,6 +531,10 @@ $res = $conn->query($sql);
             <input type="hidden" name="produto_id"  id="dev_prod_id">
             <input type="hidden" name="id_origem"   id="dev_id_origem">
             <input type="hidden" name="matricula"   id="dev_hidden_mat">
+            
+            <!-- Container onde os inputs de filtros da URL serão injetados dinamicamente -->
+            <div class="filtros-container-dinamico"></div>
+
             <div class="modal-body">
                 <div class="info-strip">
                     <strong>Item:</strong> <span id="dev_display_nome"></span><br>
@@ -612,7 +575,7 @@ $res = $conn->query($sql);
                 </div>
             </div>
             <div class="modal-footer-bar">
-                <button type="submit" class="btn-warn btn-block">
+                <button type="submit" class="btn-warn btn-block" onclick="injetarFiltrosNoForm('formDevolucao')">
                     <i class="bi bi-arrow-repeat"></i> Finalizar Retorno
                 </button>
             </div>
@@ -635,6 +598,27 @@ function fecharModal(id) { document.getElementById(id).classList.remove('active'
 
 let dadosAtuaisModal = null;
 
+// Função auxiliar para capturar os filtros da URL e injetar como inputs ocultos no form que será submetido
+function injetarFiltrosNoForm(formId) {
+    const form = document.getElementById(formId);
+    const container = form.querySelector('.filtros-container-dinamico');
+    if (!container) return;
+    
+    container.innerHTML = ''; // Limpa antigos
+    
+    // Varre todos os parâmetros da URL atual
+    const urlParams = new URLSearchParams(window.location.search);
+    urlParams.forEach((val, key) => {
+        if (val !== '') {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'filtro_' + key; // Enviado como prefixo filtro_ para o backend tratar, ou apenas name = key caso o backend use o mesmo nome.
+            input.value = val;
+            container.appendChild(input);
+        }
+    });
+}
+
 function abrirModalEditar(dados) {
     dadosAtuaisModal = dados;
     document.getElementById('edit_id').value = dados.id;
@@ -647,6 +631,10 @@ function abrirModalEditar(dados) {
     const btnDev = document.getElementById('btn_container_devolucao');
     const jaDevolvido = !!dados.data_devolucao;
     btnDev.style.display = dados.tipo === 'Saida' && !jaDevolvido ? 'block' : 'none';
+    
+    // Injeta os filtros atuais no form de edição
+    injetarFiltrosNoForm('formEditar');
+    
     abrirModal('modalEditar');
 }
 
@@ -676,6 +664,10 @@ function iniciarDevolucao() {
     document.getElementById('dev_ca').value      = dadosAtuaisModal.codigo_ca;
     document.getElementById('dev_qtd').value     = dadosAtuaisModal.quantidade;
     document.getElementById('dev_qtd').max       = dadosAtuaisModal.quantidade;
+    
+    // Injeta os filtros atuais no form de devolução
+    injetarFiltrosNoForm('formDevolucao');
+    
     abrirModal('modalDevolucao');
 }
 

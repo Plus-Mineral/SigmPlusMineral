@@ -486,7 +486,8 @@ function sqlFiltroVisibilidade($prefix = '', $incluir_and = true) {
     }
     
     // Para os outros, aplica o filtro de visibilidade
-    $clausula = " {$prefix}visibilidade = 'visivel' ";
+    $prefix_dot = $prefix ? rtrim($prefix, '.') . '.' : "";
+    $clausula = " {$prefix_dot}visibilidade = 'visivel' ";
     
     return $incluir_and ? " AND " . $clausula : " WHERE " . $clausula;
 }

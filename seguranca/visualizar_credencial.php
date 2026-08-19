@@ -5,6 +5,7 @@ require_once(__DIR__ . '/../cfg/seguranca_config.php');
 
 $matricula = $_GET['matricula'] ?? '';
 
+
 // 1. BUSCA DADOS BÁSICOS DO COLABORADOR
 $sql_user = "SELECT * FROM usuarios WHERE matricula = ? LIMIT 1";
 $stmt = $conn->prepare($sql_user);
@@ -212,6 +213,7 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
     <link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
+
 
 <div class="container-credenciais">
     

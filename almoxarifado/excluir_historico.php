@@ -12,10 +12,20 @@ if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
     exit('Token inválido');
 }
 
+// --- FUNÇÃO PARA MANTER OS FILTROS NA URL ---
+$queryFilters = [];
+foreach ($_POST as $key => $value) {
+    if (str_starts_with($key, 'filtro_') && $value !== '') {
+        $realKey = str_replace('filtro_', '', $key);
+        $queryFilters[$realKey] = $value;
+    }
+}
+$filtrosUrl = !empty($queryFilters) ? '&' . http_build_query($queryFilters) : '';
+
 $id_mov = (int)($_POST['id_movimentacao'] ?? 0);
 
 if ($id_mov <= 0) {
-    header("Location: almoxarifado_historico.php?erro=id_invalido");
+    header("Location: almoxarifado_historico.php?erro=id_invalido" . $filtrosUrl);
     exit;
 }
 
@@ -28,6 +38,6 @@ if ($stmt->execute() && $stmt->affected_rows > 0) {
     registrarLog($conn, 'EXCLUSAO_MOVIMENTACAO', 'almoxarifado_movimentacao', "Movimentação #{$id_mov} excluída do histórico");
     header("Location: almoxarifado_historico.php?sucesso=excluido");
 } else {
-    header("Location: almoxarifado_historico.php?erro=falha_exclusao");
+        header("Location: almoxarifado_historico.php?erro=falha_exclusao" . $filtrosUrl);
 }
 exit;

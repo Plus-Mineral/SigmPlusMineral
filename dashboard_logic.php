@@ -39,6 +39,8 @@ $vol_low = $producao['vol_low'];
 
 $metas_cards = DashboardHelper::gerarMetasCards($metas, $prod_mes);
 
+
+
 // -------------------------------------------------------------------------
 // 3. INDICADORES DO PERÍODO SELECIONADO (FILTRO)
 // -------------------------------------------------------------------------

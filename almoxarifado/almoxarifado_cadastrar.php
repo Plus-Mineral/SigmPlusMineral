@@ -211,6 +211,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     <label class="form-label text-ore">Certificados de Aprovação (CA)</label>
                                     <input type="text" name="codigo_ca" class="form-control" placeholder="Ex: 15000, 15001">
                                     <div class="form-text">Para múltiplos CAs, separe por vírgula.</div>
+                                    <div class="mt-3">
+                                        <label class="form-label text-ore">Validade (dias)</label>
+                                        <input type="number" name="validade_dias" class="form-control" placeholder="Ex: 180" min="1">
+                                        <div class="form-text">Prazo de validade do EPI em dias a partir da data de entrega.</div>
+                                    </div>
                                 </div>
                             </div>
 

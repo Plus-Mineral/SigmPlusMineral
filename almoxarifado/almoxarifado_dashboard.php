@@ -1360,6 +1360,7 @@ if ($is_dp || $is_almoxarifado) {
             <input type="hidden" name="estoque_id" class="hidden_estoque_id">
             <input type="hidden" name="codigo_ca" class="mov_codigo_ca">
             <input type="hidden" name="setor_item" class="hidden_setor">
+            <input type="hidden" name="origem_estoque" class="hidden_origem_estoque">
 
             <div class="modal-header bg-primary text-white"> 
                 <h5 class="modal-title"><i class="bi bi-box-seam me-2"></i>Registrar Saída (Entrega)</h5>
@@ -1401,13 +1402,20 @@ if ($is_dp || $is_almoxarifado) {
                         <em>Aguardando identificação...</em>
                     </div>
                 </div>
+
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input checkbox_origem_estoque" type="checkbox" role="switch" id="checkboxOrigemEstoque">
+                    <label class="form-check-label fw-bold small text-secondary" for="checkboxOrigemEstoque">Saída Estoque 2</label>
+                </div>
+
                 <div class="mb-0">
                     <label class="fw-bold small text-secondary">Observação</label>
                     <textarea name="observacao" class="form-control" rows="2" placeholder="Ex: Número de série..."></textarea>
                 </div>
 
                 <div class="alert alert-info py-2 px-3 mb-0" style="font-size: 0.8rem;">
-                    <i class="bi bi-info-circle-fill me-2"></i> Este item gerará uma pendência de assinatura para o colaborador.
+                    <i class="bi bi-info-circle-fill me-2"></i>
+                    <span class="texto-origem-estoque">Este item gerará uma pendência de assinatura para o colaborador.</span>
                 </div>
             </div>
 
@@ -1767,27 +1775,25 @@ function dispararAcao(tipo) {
     } else {
         const idModal = '#modal' + tipo;
         const $modal = $(idModal);
-        
+
         if ($modal.length) {
             $modal.find('form')[0].reset();
             $modal.find('.info_prod_area').addClass('d-none');
-            
-                // --- CORREÇÃO AQUI: Passar o setor e o estoque_id para o input hidden do modal ---
-                $modal.find('.hidden_setor').val(dadosTemporarios.setor);
-                $modal.find('.hidden_estoque_id').val(dadosTemporarios.estoqueId || '');
-            if (dadosTemporarios.setor === 'Segurança do Trabalho') {
-                $modal.find('.alert-info').fadeIn();
-            } else {
-                $modal.find('.alert-info').hide();
-            }
+            $modal.find('.checkbox_origem_estoque').prop('checked', false);
+            $modal.find('.hidden_origem_estoque').val('real');
+            $modal.find('.texto-origem-estoque').text('Este item gerará uma pendência de assinatura para o colaborador.');
+
+            $modal.find('.hidden_setor').val(dadosTemporarios.setor || '');
+            $modal.find('.hidden_estoque_id').val(dadosTemporarios.estoqueId || '');
+            $modal.find('.alert-info').fadeIn();
 
             let instanceAcao = bootstrap.Modal.getInstance($modal[0]) || new bootstrap.Modal($modal[0]);
             instanceAcao.show();
 
             setTimeout(() => {
-                const busca = (dadosTemporarios.ca && dadosTemporarios.ca !== 'N/A') 
-                             ? dadosTemporarios.ca 
-                             : dadosTemporarios.id;
+                const busca = (dadosTemporarios.ca && dadosTemporarios.ca !== 'N/A')
+                    ? dadosTemporarios.ca
+                    : dadosTemporarios.id;
 
                 $modal.find('.busca_ca_trigger').val(busca).trigger('change');
 
@@ -1800,6 +1806,16 @@ function dispararAcao(tipo) {
         }
     }
 }
+</script>
+<script>
+$(document).on('change', '.checkbox_origem_estoque', function() {
+    const $modal = $(this).closest('.modal');
+    const virtual = $(this).is(':checked');
+    $modal.find('.hidden_origem_estoque').val(virtual ? 'virtual' : 'real');
+    $modal.find('.texto-origem-estoque').text(virtual
+        ? 'Essa entrega será registrada como saída do Estoque 2'
+        : 'Este item gerará uma pendência de assinatura para o colaborador.');
+});
 </script>
 <script>
 // 2. BUSCA DE COLABORADOR PELA MATRÍCULA

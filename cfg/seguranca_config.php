@@ -1,5 +1,6 @@
 <?php
 // Configurações e funções compartilhadas para segurança
+require_once __DIR__ . '/../treinamentos/cursos_segurança.php';
 
 // Mapa de ícones para treinamentos
 $icones_map = [
@@ -23,7 +24,8 @@ $icones_map = [
     "Brigada" => "brigada.png",
     "Trabalho a quente (POP Itaminas)" => "aquentepop.png",
     "Política de Trânsito" => "logo_itaminas.png",
-    "Procedimento com Estilete - POP Ferramentas" => "estilete.png"
+    "Procedimento com Estilete - POP Ferramentas" => "estilete.png",
+    "ASO" => "aso.png",
 ];
 
 // Função para obter cor do status baseado na data
@@ -41,29 +43,49 @@ function getCorStatus($data_br) {
     return '#004085'; // OK
 }
 
-// Lista de todos os treinamentos possíveis
-$todos_possiveis = [
-    "NR 01 - Integração ao Ambiente da Mineração",
-    "NR 06 - Equipamentos de Proteção (EPI)",
-    "NR 10 - Segurança em Eletricidade",
-    "NR 11 - Transporte e Movimentação",
-    "NR 12 - Máquinas e Equip. - TCM / básico",
-    "NR 12 - Ferramentas Eletroportáteis - Parafusadeira",
-    "NR 12 - Ferramentas Eletroportáteis - Lixadeira / Esmerilhadeira",
-    'NR 18 - PTA',
-    "NR 22 - Segurança na Mineração",
-    "NR 34 - Kit Oxicorte",
-    "NR 34 - Máquina de Solda",
-    "NR 35 - Trabalho em Altura",
-    "Direção Defensiva",
-    "Política de Trânsito",
-    "Materiais Perigosos",
-    "Brigada",
-    "Trabalho a quente (POP Itaminas)",
-    "Bloqueio Energia",
-    "Ferramental",
-    "Procedimento com Estilete - POP Ferramentas"
-];
+function registrarCursoSeguranca(string $nome, ?string $icone = null, ?string $grupo = null): void {
+    global $todos_possiveis, $icones_map;
+
+    $nome = trim($nome);
+    if ($nome === '') {
+        return;
+    }
+
+    if (!in_array($nome, $todos_possiveis, true)) {
+        $todos_possiveis[] = $nome;
+    }
+
+    if ($icone !== null && $icone !== '') {
+        $icones_map[$nome] = $icone;
+    }
+}
+
+function processarUploadIconeCurso(array $arquivo, string $nomeCurso): ?string {
+    if (!isset($arquivo['tmp_name']) || !is_uploaded_file($arquivo['tmp_name'])) {
+        return null;
+    }
+
+    $ext = strtolower(pathinfo($arquivo['name'] ?? '', PATHINFO_EXTENSION));
+    $permitidas = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
+    if (!in_array($ext, $permitidas, true)) {
+        return null;
+    }
+
+    $nomeBase = preg_replace('/[^a-zA-Z0-9_\-]+/', '_', trim($nomeCurso));
+    $nomeBase = $nomeBase !== '' ? $nomeBase : 'curso';
+    $novoNome = $nomeBase . '_' . time() . '.' . $ext;
+    $destino = __DIR__ . '/../img/' . $novoNome;
+
+    if (move_uploaded_file($arquivo['tmp_name'], $destino)) {
+        return $novoNome;
+    }
+
+    return null;
+}
+
+// Lista consolidada de todos os treinamentos possíveis
+$cursosSeguranca = getCursosSeguranca();
+$todos_possiveis = $cursosSeguranca['lista'];
 
 // Função para buscar treinamentos ativos de um colaborador
 function buscarTreinamentosAtivos($conn, $matricula) {
@@ -116,5 +138,68 @@ function separarFrenteVerso($treinos_habilitados, $limite_frente = 6) {
     $treinos_frente = array_slice($treinos_habilitados, 0, $limite_frente);
     $treinos_verso = array_slice($treinos_habilitados, $limite_frente);
     return [$treinos_frente, $treinos_verso];
+}
+
+// Função para buscar todos os EPIs do setor Segurança do Trabalho
+function buscarEPIsSetorSeguranca($conn) {
+    $check = $conn->query("SHOW COLUMNS FROM `almoxarifado_movimentacao` LIKE 'data_validade_epi'");
+    if (!$check || $check->num_rows === 0) {
+        $conn->query("ALTER TABLE almoxarifado_movimentacao ADD COLUMN data_validade_epi DATE DEFAULT NULL");
+    }
+
+    $sql = "SELECT m.id, m.usuario_matricula, p.nome AS produto_nome, m.tamanho, m.codigo_ca,
+                   m.data_validade_epi, m.data_previsao_devolucao, m.data_movimento,
+                   COALESCE(m.data_validade_epi, m.data_previsao_devolucao) AS validade_atual
+            FROM almoxarifado_movimentacao m
+            JOIN almoxarifado_produtos p ON m.produto_id = p.id
+            WHERE p.local_setor = 'Segurança do Trabalho'
+              AND m.tipo = 'Saida'
+            ORDER BY p.nome ASC, m.tamanho ASC, m.codigo_ca ASC";
+
+    $result = $conn->query($sql);
+    $ret = [];
+    while ($row = $result->fetch_assoc()) {
+        $ret[] = $row;
+    }
+    return $ret;
+}
+/**
+ * Retorna o número de meses de validade baseado no código CA consultando a tabela
+ * `epi_validade_ca`. Se a tabela não existir, é criada (migração mínima).
+ * Aceita valores com vírgula/espaco - pega o primeiro CA quando múltiplos.
+ */
+function getValidadeMonthsFromCA(?string $codigo_ca) {
+    global $conn;
+    if (empty($codigo_ca) || strtoupper(trim($codigo_ca)) === 'N/A') return 0;
+
+    // Se houver múltiplos CAs separados por vírgula/espaco, pega o primeiro
+    $parts = preg_split('/[;,\/\\|\s]+/', $codigo_ca);
+    $first = trim($parts[0] ?? '');
+
+    // Remove tudo que não é dígito
+    $onlyDigits = preg_replace('/\D+/', '', $first);
+    if ($onlyDigits === '') return 0;
+
+    // Garantir que a tabela exista (migração simples se necessário)
+    $createSql = "CREATE TABLE IF NOT EXISTS epi_validade_ca (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        codigo_ca VARCHAR(50) NOT NULL,
+        meses_validade INT NOT NULL DEFAULT 0,
+        descricao VARCHAR(255) DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY (codigo_ca)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+    $conn->query($createSql);
+
+    $stmt = $conn->prepare("SELECT meses_validade FROM epi_validade_ca WHERE codigo_ca = ? LIMIT 1");
+    if (!$stmt) return 0;
+    $stmt->bind_param('s', $onlyDigits);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    if ($row = $res->fetch_assoc()) {
+        return (int)$row['meses_validade'];
+    }
+    return 0;
 }
 ?>

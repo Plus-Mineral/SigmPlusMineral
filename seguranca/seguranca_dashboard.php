@@ -2,12 +2,13 @@
 
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../treinamentos/cursos_segurança.php');
 
 /**
  * 1. LÓGICA DE DADOS (MATRIZ DE TREINAMENTOS)
  * Agrupada por funcionário
  */
-$filtro = function_exists('sqlFiltroVisibilidade') ? sqlFiltroVisibilidade('u.') : "";
+$filtro = function_exists('sqlFiltroVisibilidade') ? sqlFiltroVisibilidade('u') : "";
 $sql = "SELECT u.matricula, u.nome_completo, u.setor, u.status_conta,
                GROUP_CONCAT(CONCAT(t.nome_treinamento, ' (Venc: ', DATE_FORMAT(t.data_vencimento, '%d/%m/%Y'), ', Carga: ', t.carga_horaria, CASE WHEN t.bloqueia_credencial = 1 THEN ' - BLOQUEIA CREDENCIAL' ELSE '' END, ')') ORDER BY t.data_vencimento SEPARATOR '<br>') as treinamentos,
                t.cnh_categoria, t.venc_cnh,
@@ -668,6 +669,12 @@ while ($row = $result_alerta->fetch_assoc()) {
         <button class="btn-ore primary" data-bs-toggle="modal" data-bs-target="#modalNovoTreinamento">
             <i class="bi bi-patch-check-fill"></i> Nova Capacitação
         </button>
+        <a href="gerir_validade_epi.php" class="btn-ore ghost">
+            <i class="bi bi-calendar-range"></i> Gerenciar Validade EPI
+        </a>
+        <a href="inspecao_epi.php" class="btn-ore primary" style="font-size:0.75rem;">
+            <i class="bi bi-shield-check"></i> Inspeção de EPI
+        </a>
     </div>
 </header>
 
@@ -987,41 +994,8 @@ while ($row = $result_alerta->fetch_assoc()) {
 </div>
  
 <?php
-// Helper to render the training select — avoids duplication between PHP and JS
-function renderSelectTreinamento($name, $selected = '') {
-    $opts = [
-        'NRs' => [
-            'NR 01 - Integração ao Ambiente da Mineração',
-            'NR 06 - Equipamentos de Proteção (EPI)',
-            'NR 10 - Segurança em Eletricidade',
-            'NR 11 - Transporte e Movimentação',
-            'NR 12 - Máquinas e Equip. - TCM / básico',
-            'NR 12 - Ferramentas Eletroportáteis - Parafusadeira',
-            'NR 12 - Ferramentas Eletroportáteis - Lixadeira / Esmerilhadeira',
-            'NR 18 - PTA',
-            'NR 22 - Segurança na Mineração',
-            'NR 34 - Kit Oxicorte',
-            'NR 34 - Máquina de Solda',
-            'NR 35 - Trabalho em Altura',
-        ],
-        'Capacitações e POPs' => [
-            'Direção Defensiva','Política de Trânsito','ASO','Materiais Perigosos',
-            'Brigada','Bloqueio Energia','Ferramental','PAE', 'Trabalho a quente (POP Itaminas)', 'Procedimento com Estilete - POP Ferramentas',
-        ],
-    ];
-    $html = '<select name="'.htmlspecialchars($name).'" class="form-select form-select-sm" required><option value="">Selecione...</option>';
-    foreach($opts as $group => $items) {
-        $html .= '<optgroup label="'.htmlspecialchars($group).'">';
-        foreach($items as $item) {
-            $sel = ($item === $selected) ? ' selected' : '';
-            $html .= '<option value="'.htmlspecialchars($item).'"'.$sel.'>'.htmlspecialchars($item).'</option>';
-        }
-        $html .= '</optgroup>';
-    }
-    $html .= '</select>';
-    return $html;
-}
-?>
+// Helper renderSelectTreinamento() definido em ../treinamentos/cursos_segurança.php (incluído acima)
+ ?>
  
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
@@ -1397,5 +1371,155 @@ function excluirTreino(id) {
     }
 }
 </script>
+
+<!-- MODAL: GERENCIAR EPI -->
+<div class="modal fade" id="modalGerenciarEPI" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0">
+            <div class="modal-header">
+                <h5 class="modal-title">Gerenciar EPI — Inspeção e Vencimento</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Matrícula</label>
+                    <input type="text" id="epi_matricula" class="form-control" placeholder="Digite a matrícula do colaborador">
+                </div>
+                <div class="d-flex gap-2 mb-3">
+                    <button id="btnBuscarEPI" class="btn btn-primary">Buscar EPIs</button>
+                    <div id="epi_status" class="align-self-center text-muted"></div>
+                </div>
+
+                <div id="epi_lista"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function formatDate(d) {
+    if(!d) return '—';
+    const dt = new Date(d);
+    if(isNaN(dt.getTime())) return d;
+    return dt.toLocaleDateString('pt-BR');
+}
+
+$('#btnBuscarEPI').on('click', function(){
+    const mat = $('#epi_matricula').val().trim();
+    if(!mat) { $('#epi_status').text('Informe a matrícula.'); return; }
+    $('#epi_status').text('Buscando...');
+    $('#epi_lista').html('');
+    $.getJSON('buscar_epi_movimentacoes.php?matricula=' + encodeURIComponent(mat), function(resp){
+        $('#epi_status').text('');
+        if(!resp || !resp.length) {
+            $('#epi_lista').html('<div class="alert alert-warning">Nenhum EPI encontrado para essa matrícula.</div>');
+            return;
+        }
+        let html = '<div class="list-group">';
+        resp.forEach(item => {
+            html += `<div class="list-group-item d-flex justify-content-between align-items-center">
+                <div>
+                    <strong>${item.nome}</strong><br>
+                    CA: ${item.codigo_ca || 'N/A'} — Validade atual: <span class="fw-bold">${formatDate(item.data_validade_epi || item.data_previsao_devolucao)}</span>
+                </div>
+                <div class="text-end">
+                    <button class="btn btn-sm btn-outline-secondary me-1" onclick="abrirEditarValidade(${item.id}, '${mat}', '${item.data_validade_epi || ''}')">Editar validade</button>
+                    <button class="btn btn-sm btn-success" onclick="inspecionarEPI(${item.id}, '${mat}')">Inspecionar (Ok)</button>
+                </div>
+            </div>`;
+        });
+        html += '</div>';
+        $('#epi_lista').html(html);
+    }).fail(function(){
+        $('#epi_status').text('Erro ao buscar.');
+    });
+});
+
+function abrirEditarValidade(movId, matricula, valorAtual) {
+    const novaData = prompt('Informe a nova validade do EPI (YYYY-MM-DD):', valorAtual || '');
+    if (novaData === null) return;
+    if (novaData !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(novaData)) {
+        alert('Formato inválido. Use YYYY-MM-DD.');
+        return;
+    }
+    $.post('processar_epi_validade.php', { movimentacao_id: movId, data_validade_epi: novaData }, function(r) {
+        try { var json = typeof r === 'object' ? r : JSON.parse(r); } catch(e){ alert('Resposta inválida'); return; }
+        if (json.success) {
+            alert('Validade atualizada para ' + (json.data_validade_epi ? new Date(json.data_validade_epi).toLocaleDateString('pt-BR') : 'removida'));
+            $('#btnBuscarEPI').click();
+        } else {
+            alert('Falha: ' + (json.message||'erro'));
+        }
+    });
+}
+
+function carregarEPIsSetorSeguranca() {
+    $('#epiSetorStatus').text('Carregando...');
+    $('#epiSetorLista').html('');
+    $.getJSON('buscar_epi_setor_seguranca.php', function(resp) {
+        $('#epiSetorStatus').text('');
+        if(!resp || !resp.length) {
+            $('#epiSetorLista').html('<div class="alert alert-warning">Nenhum EPI encontrado no setor Segurança do Trabalho.</div>');
+            return;
+        }
+        let html = '<div class="table-responsive"><table class="table table-striped table-sm"><thead><tr><th>Colaborador</th><th>EPI</th><th>Tamanho</th><th>CA</th><th>Validade</th><th>Ações</th></tr></thead><tbody>';
+        resp.forEach(item => {
+            const epiVal = item.data_validade_epi || '';
+            html += `<tr>
+                <td><strong>${item.colaborador_nome}</strong><br><small class="text-muted">Mat: ${item.usuario_matricula}</small></td>
+                <td>${item.produto_nome}</td>
+                <td>${item.tamanho || '—'}</td>
+                <td>${item.codigo_ca || 'N/A'}</td>
+                <td>${formatDate(item.validade_atual)}</td>
+                <td style="white-space:nowrap;">
+                    <button class="btn btn-sm btn-success me-1" onclick="inspecionarEPI(${item.id}, '${item.usuario_matricula}')"><i class="bi bi-check-lg"></i> Inspecionar</button>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="abrirEditarValidade(${item.id}, '${item.usuario_matricula}', '${epiVal}')"><i class="bi bi-pencil"></i></button>
+                </td>
+            </tr>`;
+        });
+        html += '</tbody></table></div>';
+        $('#epiSetorLista').html(html);
+    }).fail(function(){
+        $('#epiSetorStatus').text('Erro ao carregar a lista.');
+    });
+}
+
+
+function inspecionarEPI(movId, matricula) {
+    if(!confirm('Confirmar inspeção: o EPI está em boas condições e terá validade extendida por +6 meses?')) return;
+    $.post('processar_epi_inspecao.php', { movimentacao_id: movId, resultado: 'boa', comentario: 'Inspeção manual via dashboard' }, function(r){
+        try { var json = typeof r === 'object' ? r : JSON.parse(r); } catch(e){ alert('Resposta inválida'); return; }
+        if(json.success) {
+            alert('Validade atualizada para ' + formatDate(json.novo_vencimento));
+            $('#btnBuscarEPI').click();
+            carregarEPIsSetorSeguranca();
+        } else {
+            alert('Falha: ' + (json.message||'erro'));
+        }
+    });
+}
+</script>
+
+<!-- MODAL: LISTA DE EPIS DO SETOR -->
+<div class="modal fade" id="modalEpiSetorSeguranca" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content border-0">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-shield-check me-2" style="color:var(--success);"></i>EPIs Ativos — Inspeção e Validade</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="epiSetorStatus" class="mb-3 text-muted"></div>
+                <div id="epiSetorLista"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+            </div>
+        </div>
+    </div>
+</div>
 </body>
 </html>

@@ -6,6 +6,24 @@ error_reporting(E_ALL);
 
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+// Helper de segurança (mapeamentos e utilitários de EPI)
+require_once(__DIR__ . '/../cfg/seguranca_config.php');
+
+// --- Migração pendente: sql/migracao_oculos_amplavisao.sql
+//     Desvincula CA 35268 de "Óculos de Proteção" (id=25),
+//     cria "Óculos de ampla visão" e migra histórico
+
+function ensureColumnExists($conn, $table, $column, $definition) {
+    $tableEsc = $conn->real_escape_string($table);
+    $columnEsc = $conn->real_escape_string($column);
+    $check = $conn->query("SHOW COLUMNS FROM `{$tableEsc}` LIKE '{$columnEsc}'");
+    if ($check && $check->num_rows === 0) {
+        $conn->query("ALTER TABLE `{$tableEsc}` ADD COLUMN {$definition}");
+    }
+}
+
+ensureColumnExists($conn, 'almoxarifado_movimentacao', 'origem_estoque', '`origem_estoque` VARCHAR(20) NOT NULL DEFAULT \'real\'');
+ensureColumnExists($conn, 'almoxarifado_movimentacao', 'data_validade_epi', '`data_validade_epi` DATE DEFAULT NULL');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -26,6 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     
     // Captura o setor
     $setor_item = sanitizeInput($_POST['setor_item'] ?? 'Almoxarifado');
+    $origem_estoque = sanitizeInput($_POST['origem_estoque'] ?? '');
+    if ($origem_estoque === '') {
+        $origem_estoque = 'real';
+    }
     
     // CORREÇÃO DA SINTAXE: Usando in_array para verificar múltiplos setores
     $setores_com_assinatura = ['Segurança do Trabalho', 'Ferramentas'];
@@ -65,7 +87,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tamanho_formatado = trim($tamanho);
             $obs_final = 'Devolvido (' . ucfirst($destino) . ') | ' . $observacao;
 
-            if ($destino === 'estoque') {
+            $deve_ajustar_estoque_real = true;
+            if ($id_origem > 0) {
+                $stmt_origem = $conn->prepare("SELECT COALESCE(origem_estoque, 'real') as origem_estoque FROM almoxarifado_movimentacao WHERE id = ? LIMIT 1");
+                $stmt_origem->bind_param('i', $id_origem);
+                $stmt_origem->execute();
+                $origem_mov = $stmt_origem->get_result()->fetch_assoc();
+                if ($origem_mov && ($origem_mov['origem_estoque'] ?? 'real') === 'virtual') {
+                    $deve_ajustar_estoque_real = false;
+                }
+            } elseif ($origem_estoque === 'virtual') {
+                $deve_ajustar_estoque_real = false;
+            }
+
+            if ($destino === 'estoque' && $deve_ajustar_estoque_real) {
                 if ($estoque_id > 0) {
                     $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade + ? WHERE id = ?");
                     $upd->bind_param("ii", $qtd, $estoque_id);
@@ -94,35 +129,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // 1. LÓGICA DE SAÍDA
         elseif ($tipo == 'Saida') {
-            if ($estoque_id > 0) {
-                $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ? AND quantidade >= ?");
-                $upd->bind_param("iii", $qtd, $estoque_id, $qtd);
-            } else {
-                $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ? AND quantidade >= ?");
-                $upd->bind_param("iissi", $qtd, $produto_id, $tamanho, $codigo_ca, $qtd);
-            }
-            $upd->execute();
-            
-            if ($upd->affected_rows == 0) {
-                throw new Exception("Estoque insuficiente para o tamanho $tamanho e CA $codigo_ca.");
-            }
-
-            // Auto-devolução: se funcionário já tem este mesmo item ativo (qualquer CA), devolve antes
-            $stmt_old = $conn->prepare("SELECT id, quantidade FROM almoxarifado_movimentacao WHERE usuario_matricula = ? AND produto_id = ? AND tipo = 'Saida' AND data_devolucao IS NULL");
-            $stmt_old->bind_param("si", $matricula, $produto_id);
-            $stmt_old->execute();
-            $res_old = $stmt_old->get_result();
-            while ($old = $res_old->fetch_assoc()) {
-                $obs_devolucao = "Devolução automática | " . $observacao;
-                $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE id = ?");
-                $stmt_dev->bind_param("ssi", $data_final, $obs_devolucao, $old['id']);
-                $stmt_dev->execute();
+            $deve_ajustar_estoque_real = $origem_estoque !== 'virtual';
+            if ($deve_ajustar_estoque_real) {
+                if ($estoque_id > 0) {
+                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE id = ? AND quantidade >= ?");
+                    $upd->bind_param("iii", $qtd, $estoque_id, $qtd);
+                } else {
+                    $upd = $conn->prepare("UPDATE almoxarifado_estoque SET quantidade = quantidade - ? WHERE produto_id = ? AND tamanho = ? AND codigo_ca = ? AND quantidade >= ?");
+                    $upd->bind_param("iissi", $qtd, $produto_id, $tamanho, $codigo_ca, $qtd);
+                }
+                $upd->execute();
+                
+                if ($upd->affected_rows == 0) {
+                    throw new Exception("Estoque insuficiente para o tamanho $tamanho e CA $codigo_ca.");
+                }
             }
 
-            $sql_mov = "INSERT INTO almoxarifado_movimentacao (id, produto_id, usuario_matricula, tipo, tamanho, codigo_ca, quantidade, responsavel_id, data_movimento, status_assinatura, observacao) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            $validade_epi = null;
+            $stmt_prod = $conn->prepare("SELECT nome, local_setor, validade_dias FROM almoxarifado_produtos WHERE id = ? LIMIT 1");
+            $stmt_prod->bind_param('i', $produto_id);
+            $stmt_prod->execute();
+            $prod_data = $stmt_prod->get_result()->fetch_assoc();
+
+            // Auto-devolução: pula produtos com "uniforme" no nome
+            $eh_uniforme = $prod_data && stripos($prod_data['nome'] ?? '', 'uniforme') !== false;
+            if (!$eh_uniforme) {
+                $stmt_old = $conn->prepare("SELECT id, quantidade FROM almoxarifado_movimentacao WHERE usuario_matricula = ? AND produto_id = ? AND tipo = 'Saida' AND data_devolucao IS NULL");
+                $stmt_old->bind_param("si", $matricula, $produto_id);
+                $stmt_old->execute();
+                $res_old = $stmt_old->get_result();
+                while ($old = $res_old->fetch_assoc()) {
+                    $obs_devolucao = "Devolução automática | " . $observacao;
+                    $stmt_dev = $conn->prepare("UPDATE almoxarifado_movimentacao SET data_devolucao = ?, observacao = ? WHERE id = ?");
+                    $stmt_dev->bind_param("ssi", $data_final, $obs_devolucao, $old['id']);
+                    $stmt_dev->execute();
+                }
+            }
+            if ($prod_data && $prod_data['local_setor'] === 'Segurança do Trabalho' && !empty($prod_data['validade_dias']) && $prod_data['validade_dias'] > 0) {
+                $validade_epi = date('Y-m-d', strtotime("+{$prod_data['validade_dias']} months", strtotime($data_manual)));
+            }
+
+            $sql_mov = "INSERT INTO almoxarifado_movimentacao (id, produto_id, usuario_matricula, tipo, tamanho, codigo_ca, quantidade, responsavel_id, data_movimento, status_assinatura, observacao, origem_estoque, data_validade_epi) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             $stmt = $conn->prepare($sql_mov);
             $user_id = $_SESSION['usuario_id'];
-            $stmt->bind_param("issssiisss", $produto_id, $matricula, $tipo, $tamanho, $codigo_ca, $qtd, $user_id, $data_final, $status_inicial, $observacao);
+            $stmt->bind_param("issssiisssss", $produto_id, $matricula, $tipo, $tamanho, $codigo_ca, $qtd, $user_id, $data_final, $status_inicial, $observacao, $origem_estoque, $validade_epi);
             if (!$stmt->execute()) {
                 throw new Exception('Falha ao gravar movimentação de saída: ' . $stmt->error);
             }

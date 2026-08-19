@@ -14,7 +14,7 @@ if ($acao == 'produto') {
     }
 
     // 1. Busca o produto (Ajustado com TRIM para maior precisão no Bip do Scanner)
-    $sql_busca = "SELECT p.id, p.nome, p.codigo_produto, p.codigo_patrimonio, p.local_setor, p.status_produto 
+    $sql_busca = "SELECT p.id, p.nome, p.codigo_produto, p.codigo_patrimonio, p.local_setor, p.status_produto, p.validade_dias 
                   FROM almoxarifado_produtos p
                   LEFT JOIN almoxarifado_estoque e ON p.id = e.produto_id
                   WHERE (TRIM(p.codigo_produto) = ? 
@@ -61,6 +61,7 @@ if ($acao == 'produto') {
             'patrimonio' => $produto['codigo_patrimonio'],
             'setor' => $produto['local_setor'],
             'status' => $produto['status_produto'],
+            'validade_dias' => $produto['validade_dias'],
             'grades' => $grades
         ]);
     } else {

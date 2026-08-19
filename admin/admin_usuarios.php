@@ -3,17 +3,25 @@ require_once(__DIR__ . '/../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 checkPageAccess($acesso_master);
 
-// SEGURANÇA MÁXIMA: Só Developer entra
-//if ($_SESSION['funcao'] !== 'Developer') {
-//    header("Location: dashboard.php?erro=acesso_negado");
-//    exit();
-//}
-
 // Lógica de processamento de formulário
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
         $erro = "Requisição inválida. Atualize a página e tente novamente.";
     } else {
+        
+        // --- NOVO: Lógica de Desbloqueio de Conta ---
+        if (isset($_POST['desbloquear'])) {
+            $id = filter_var($_POST['id'], FILTER_VALIDATE_INT);
+            if ($id) {
+                $sql = "UPDATE usuarios SET tentativas_erradas=0, bloqueado_ate=NULL, status_bloqueio='ativo', status_conta='Ativo' WHERE id=?";
+                $stmt = $conn->prepare($sql);
+                $stmt->bind_param("i", $id);
+                if ($stmt->execute()) {
+                    $sucesso = "Conta desbloqueada e contadores de segurança resetados!";
+                }
+            }
+        }
+
         // Lógica de Reset de Senha
         if (isset($_POST['resetar_senha'])) {
             $id = filter_var($_POST['id'], FILTER_VALIDATE_INT);
@@ -51,12 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT, ['options' => ['default' => 1, 'min_range' => 1]]);
-$perPage = 50;
-$totalUsers = $conn->query("SELECT COUNT(*) as total FROM usuarios")->fetch_assoc()['total'] ?? 0;
-$totalPages = max(1, (int) ceil($totalUsers / $perPage));
-$offset = ($page - 1) * $perPage;
-$usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMIT $offset, $perPage");
+$usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC");
 ?>
 
 <!DOCTYPE html>
@@ -66,17 +69,21 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMI
     <title>Master Panel - Developer</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
-    <link rel="stylesheet" href="../css/style.css">
+    <style>
+        .is-blocked { background-color: #fff5f5; }
+        .badge-security { font-size: 0.7rem; }
+    </style>
 </head>
 <body class="bg-light">
 <div class="container-fluid py-4">
     <div class="card shadow border-0">
         <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><i class="bi bi-shield-lock"></i> Gestão Mestre de Usuários</h5>
-            <a href="dashboard.php" class="btn btn-outline-light btn-sm">Voltar</a>
+            <a href="../dashboard.php" class="btn btn-outline-light btn-sm">Voltar</a>
         </div>
         <div class="card-body">
             <?php if(isset($sucesso)) echo "<div class='alert alert-success alert-dismissible fade show'>$sucesso <button type='button' class='btn-close' data-bs-dismiss='alert'></button></div>"; ?>
+            <?php if(isset($erro)) echo "<div class='alert alert-danger alert-dismissible fade show'>$erro <button type='button' class='btn-close' data-bs-dismiss='alert'></button></div>"; ?>
 
             <div class="table-responsive">
                 <table class="table table-sm table-hover align-middle">
@@ -86,13 +93,16 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMI
                             <th>Nome</th>
                             <th>Cargo/Função</th>
                             <th>Status</th>
+                            <th>Segurança</th>
                             <th>Datas (Adm/Dem)</th>
                             <th class="text-center">Ações</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php while($u = $usuarios->fetch_assoc()): ?>
-                        <tr>
+                        <?php while($u = $usuarios->fetch_assoc()): 
+                            $bloqueado = ($u['status_bloqueio'] !== 'ativo' || $u['status_conta'] === 'Inativo');
+                        ?>
+                        <tr class="<?= $bloqueado ? 'is-blocked' : '' ?>">
                             <form method="POST">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                                 <input type="hidden" name="id" value="<?= $u['id'] ?>">
@@ -101,9 +111,13 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMI
                                 <td>
                                     <select name="funcao" class="form-select form-select-sm">
                                         <?php 
-                                        $cargos = ['Gestor de Contrato', 'Diretor', 'Engenheiro de Segurança do Trabalho', 'Cordenador Administrativo', 'Engenheiro Mecânico', 'Auxiliar Administrativo', 'Técnico Mecânico', 'Analista de Qualidade', 'Analista de Sistemas', 'Analista de Facilities', 'Supervisor de Produção', 'Controlador de Sala', 'Líder de Produção', 'Operador de Produção', 'Eletricista', 'Almoxarife', 'Mêcanico', 'Consultor de Engenharia', 'Developer'];
-                                        foreach($cargos as $c) echo "<option value='$c' ".($u['funcao']==$c?'selected':'').">$c</option>";
+                                        $cargos_adm = $conn->query("SELECT nome FROM cargos WHERE ativo = 1 ORDER BY nome");
+                                        while ($c_adm = $cargos_adm->fetch_assoc()): 
+                                            $c = $c_adm['nome'];
+                                            $selected = ($u['funcao'] == $c) ? 'selected' : '';
                                         ?>
+                                            <option value="<?= htmlspecialchars($c) ?>" <?= $selected ?>><?= htmlspecialchars($c) ?></option>
+                                        <?php endwhile; ?>
                                     </select>
                                 </td>
                                 <td>
@@ -111,6 +125,15 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMI
                                         <option value="Ativo" <?= $u['status_conta']=='Ativo'?'selected':'' ?>>Ativo</option>
                                         <option value="Inativo" <?= $u['status_conta']=='Inativo'?'selected':'' ?>>Inativo</option>
                                     </select>
+                                </td>
+                                <td>
+                                    <?php if($u['status_bloqueio'] == 'administrativo'): ?>
+                                        <span class="badge bg-danger badge-security">BLOQUEIO ADM</span>
+                                    <?php elseif($u['tentativas_erradas'] > 0): ?>
+                                        <span class="badge bg-warning text-dark badge-security">Tentativas: <?= $u['tentativas_erradas'] ?></span>
+                                    <?php else: ?>
+                                        <span class="badge bg-light text-muted border badge-security">Limpo</span>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <div class="d-flex gap-1">
@@ -121,6 +144,11 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMI
                                 <td class="text-center">
                                     <div class="btn-group">
                                         <button type="submit" name="atualizar" class="btn btn-success btn-sm" title="Salvar Alterações"><i class="bi bi-check-lg"></i></button>
+                                        
+                                        <button type="submit" name="desbloquear" class="btn btn-info btn-sm text-white" title="Desbloquear Conta e Resetar Tentativas">
+                                            <i class="bi bi-unlock-fill"></i>
+                                        </button>
+
                                         <button type="submit" name="resetar_senha" class="btn btn-warning btn-sm" onclick="return confirm('Resetar senha para 123456?')" title="Resetar Senha"><i class="bi bi-key"></i></button>
                                     </div>
                                 </td>
@@ -130,23 +158,6 @@ $usuarios = $conn->query("SELECT * FROM usuarios ORDER BY nome_completo ASC LIMI
                     </tbody>
                 </table>
             </div>
-            <?php if ($totalPages > 1): ?>
-            <nav aria-label="Navegação de páginas" class="mt-3">
-                <ul class="pagination pagination-sm">
-                    <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
-                        <a class="page-link" href="?page=<?= max(1, $page - 1) ?>">Anterior</a>
-                    </li>
-                    <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-                        <li class="page-item <?= $p === $page ? 'active' : '' ?>">
-                            <a class="page-link" href="?page=<?= $p ?>"><?= $p ?></a>
-                        </li>
-                    <?php endfor; ?>
-                    <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
-                        <a class="page-link" href="?page=<?= min($totalPages, $page + 1) ?>">Próxima</a>
-                    </li>
-                </ul>
-            </nav>
-            <?php endif; ?>
         </div>
     </div>
 </div>

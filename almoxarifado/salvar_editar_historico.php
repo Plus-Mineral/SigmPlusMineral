@@ -12,7 +12,21 @@ if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
     exit('Token inválido');
 }
 
+// --- FUNÇÃO PARA MANTER OS FILTROS NA URL ---
+function obterQueryStringFiltros() {
+    $queryFilters = [];
+    foreach ($_POST as $key => $value) {
+        if (str_starts_with($key, 'filtro_') && $value !== '') {
+            $realKey = str_replace('filtro_', '', $key);
+            // Corrige se o javascript injetar 'setor' e o get ler 'setor' ou 'setor_filtro' conforme estruturado no arquivo original
+            $queryFilters[$realKey] = $value;
+        }
+    }
+    return !empty($queryFilters) ? '&' . http_build_query($queryFilters) : '';
+}
+
 $acao = $_POST['acao'] ?? '';
+$filtrosUrl = obterQueryStringFiltros();
 
 // ═══════════════════════════════════════════════════════
 // EDIÇÃO: atualiza quantidade e observação
@@ -20,8 +34,9 @@ $acao = $_POST['acao'] ?? '';
 // ═══════════════════════════════════════════════════════
 if ($acao === 'editar') {
     $id_mov   = (int)($_POST['id_movimentacao'] ?? 0);
-    $nova_qtd = (int)($_POST['quantidade'] ?? 0);
-    $nova_obs = sanitizeInput($_POST['observacao'] ?? '');
+    $nova_qtd        = (int)($_POST['quantidade'] ?? 0);
+    $nova_obs        = sanitizeInput($_POST['observacao'] ?? '');
+    $data_devolucao  = sanitizeInput($_POST['data_devolucao'] ?? '');
 
     if ($id_mov <= 0 || $nova_qtd <= 0) {
         header("Location: almoxarifado_historico.php?erro=dados_invalidos");
@@ -53,8 +68,13 @@ if ($acao === 'editar') {
     $estoque_id = (int)$dados['estoque_id'];
     $diferenca  = $nova_qtd - $qtd_antiga;
 
-    $stmt_up = $conn->prepare("UPDATE almoxarifado_movimentacao SET quantidade = ?, observacao = ? WHERE id = ?");
-    $stmt_up->bind_param('isi', $nova_qtd, $nova_obs, $id_mov);
+    if ($data_devolucao !== '') {
+        $stmt_up = $conn->prepare("UPDATE almoxarifado_movimentacao SET quantidade = ?, observacao = ?, data_devolucao = ? WHERE id = ?");
+        $stmt_up->bind_param('issi', $nova_qtd, $nova_obs, $data_devolucao, $id_mov);
+    } else {
+        $stmt_up = $conn->prepare("UPDATE almoxarifado_movimentacao SET quantidade = ?, observacao = ?, data_devolucao = NULL WHERE id = ?");
+        $stmt_up->bind_param('isi', $nova_qtd, $nova_obs, $id_mov);
+    }
     $stmt_up->execute();
     registrarLog($conn, 'EDITAR_MOVIMENTACAO', 'almoxarifado_movimentacao', "Movimentação #{$id_mov}: qtd {$qtd_antiga}→{$nova_qtd}");
 
@@ -125,7 +145,7 @@ if ($acao === 'devolver') {
 
     registrarLog($conn, 'DEVOLUCAO', 'almoxarifado_movimentacao', "Movimentação #{$id_origem} marcada como devolvida para produto #{$produto_id}, destino: {$destino}");
 
-    header("Location: almoxarifado_historico.php?sucesso=devolvido");
+    header("Location: almoxarifado_historico.php?sucesso=devolvido" . $filtrosUrl);
     exit;
 }
 

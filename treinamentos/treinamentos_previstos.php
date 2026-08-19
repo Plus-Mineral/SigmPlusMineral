@@ -1,0 +1,376 @@
+<?php
+require_once('../auth.php');
+checkPageAccess($acesso_treinamentos);
+require_once(__DIR__ . '/../cfg/config.php');
+
+// Garantir tabela de vínculo
+$conn->query("CREATE TABLE IF NOT EXISTS matriz_treinamentos_ges (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    catalogo_id INT NOT NULL,
+    ges_id INT NOT NULL,
+    obrigatorio TINYINT(1) DEFAULT 1,
+    UNIQUE KEY uk_catalogo_ges (catalogo_id, ges_id),
+    FOREIGN KEY (catalogo_id) REFERENCES matriz_treinamentos_catalogo(id) ON DELETE CASCADE,
+    FOREIGN KEY (ges_id) REFERENCES setores_grupos(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+// Seed se vazio
+$check_vinculo = $conn->query("SELECT COUNT(*) AS cnt FROM matriz_treinamentos_ges");
+$row_vinculo = $check_vinculo->fetch_assoc();
+if ((int)$row_vinculo['cnt'] === 0) {
+    $common_ges = [1,2,6];
+    $common_codigos = ['NR 01','NR 06','NR 22','APRD','Materiais Perigosos'];
+    $common_nomes = ['IST/AIDS','Uso de Extintores','Plano de Visita','Bloqueio de Energia',
+                     'Ergonomia','Aspectos e Impactos','Semana da Saúde','Primeiros Socorros',
+                     'Simulado de Emergência','Ferramentas Eletroportáteis','Divulgação do PAE',
+                     'Divulgação do PGF','Divulgação do PCMSO','Prevenção às Drogas'];
+    foreach ($common_ges as $gid) {
+        foreach ($common_codigos as $cod) {
+            $conn->query("INSERT IGNORE INTO matriz_treinamentos_ges (catalogo_id, ges_id)
+                SELECT id, $gid FROM matriz_treinamentos_catalogo WHERE codigo_nr = '$cod'");
+        }
+        foreach ($common_nomes as $nome) {
+            $conn->query("INSERT IGNORE INTO matriz_treinamentos_ges (catalogo_id, ges_id)
+                SELECT id, $gid FROM matriz_treinamentos_catalogo WHERE nome_treinamento LIKE '%$nome%'");
+        }
+    }
+    $operacionais = [3,4,7,8];
+    $op_codigos = ['NR 35','NR 34','NR 33','NR 11','PPR','PCA'];
+    foreach ($operacionais as $gid) {
+        foreach ($op_codigos as $cod) {
+            $conn->query("INSERT IGNORE INTO matriz_treinamentos_ges (catalogo_id, ges_id)
+                SELECT id, $gid FROM matriz_treinamentos_catalogo WHERE codigo_nr = '$cod'");
+        }
+    }
+    $conn->query("INSERT IGNORE INTO matriz_treinamentos_ges (catalogo_id, ges_id)
+        SELECT c.id, 8 FROM matriz_treinamentos_catalogo c WHERE c.codigo_nr = 'NR 10'");
+    $conn->query("INSERT IGNORE INTO matriz_treinamentos_ges (catalogo_id, ges_id)
+        SELECT c.id, 9 FROM matriz_treinamentos_catalogo c WHERE c.nome_treinamento LIKE '%Brigada de Incêndio%'");
+}
+
+// ── Salvar vínculos via modal ──
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_vinculos') {
+    $ges_id_post = (int)($_POST['ges_id'] ?? 0);
+    $selected = isset($_POST['catalogo_ids']) && is_array($_POST['catalogo_ids']) ? $_POST['catalogo_ids'] : [];
+    $obrigatorio_ids = isset($_POST['obrigatorio']) && is_array($_POST['obrigatorio']) ? $_POST['obrigatorio'] : [];
+    if ($ges_id_post > 0) {
+        $conn->begin_transaction();
+        $conn->query("DELETE FROM matriz_treinamentos_ges WHERE ges_id = $ges_id_post");
+        $stmt_ins = $conn->prepare("INSERT INTO matriz_treinamentos_ges (catalogo_id, ges_id, obrigatorio) VALUES (?, ?, ?)");
+        foreach ($selected as $cid) {
+            $cid = (int)$cid;
+            $obrig = in_array($cid, $obrigatorio_ids) ? 1 : 0;
+            $stmt_ins->bind_param('iii', $cid, $ges_id_post, $obrig);
+            $stmt_ins->execute();
+        }
+        $stmt_ins->close();
+        $conn->commit();
+    }
+    $redirect = 'treinamentos_previstos.php' . ($ges_id_post > 0 ? "?ges_id=$ges_id_post" : '');
+    header("Location: $redirect");
+    exit;
+}
+
+// Carregar catálogo completo para o modal
+$catalogo_all = $conn->query(
+    "SELECT id, codigo_nr, nome_treinamento, categoria FROM matriz_treinamentos_catalogo WHERE ativo = 1 ORDER BY categoria, codigo_nr, nome_treinamento"
+)->fetch_all(MYSQLI_ASSOC);
+
+// Filtrar por GES
+$ges_id = isset($_GET['ges_id']) ? (int)$_GET['ges_id'] : 0;
+
+// Listar grupos
+$grupos = $conn->query("SELECT * FROM setores_grupos WHERE ativo = 1 ORDER BY ges_numero");
+
+// Query treinamentos
+$sql = "SELECT mtc.*, mtg.obrigatorio, mtg.ges_id
+        FROM matriz_treinamentos_catalogo mtc
+        INNER JOIN matriz_treinamentos_ges mtg ON mtg.catalogo_id = mtc.id";
+$params = [];
+$types = '';
+if ($ges_id > 0) {
+    $sql .= " WHERE mtg.ges_id = ?";
+    $params[] = $ges_id;
+    $types .= 'i';
+}
+$sql .= " ORDER BY mtc.categoria, mtc.codigo_nr, mtc.nome_treinamento";
+
+$stmt = $conn->prepare($sql);
+if ($types) $stmt->bind_param($types, ...$params);
+$stmt->execute();
+$treinamentos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+
+// Colaboradores por GES
+$colab_por_ges = [];
+$r_ges = $conn->query("SELECT g.id AS ges_id, g.nome, g.ges_numero,
+    COUNT(DISTINCT cg.colaborador_id) AS total
+    FROM setores_grupos g
+    LEFT JOIN colaborador_grupo cg ON cg.grupo_id = g.id
+    WHERE g.ativo = 1
+    GROUP BY g.id ORDER BY g.ges_numero");
+while ($rg = $r_ges->fetch_assoc()) {
+    $colab_por_ges[$rg['ges_id']] = $rg['total'];
+}
+?>
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Treinamentos Previstos por GES | Plus Mineral</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        :root {
+            --ore:#C8A96E; --ore-dk:#A07840; --ore-lt:rgba(200,169,110,0.12);
+            --ink:#0D1117; --slate:#1A2233; --steel:#263248; --steel-lt:#2e3d56;
+            --mist:#8899AA; --cloud:#CDD5E0; --white:#F0F4F8;
+            --border:rgba(200,169,110,0.15);
+            --success:#4CAF50; --success-bg:rgba(76,175,80,0.10);
+        }
+        html { scroll-behavior: smooth; }
+        body { font-family:'Barlow',sans-serif; background:var(--ink); color:var(--cloud); min-height:100vh; }
+        body::before {
+            content:''; position:fixed; inset:0;
+            background-image:repeating-linear-gradient(0deg,transparent,transparent 59px,rgba(255,255,255,0.018) 59px,rgba(255,255,255,0.018) 60px),repeating-linear-gradient(90deg,transparent,transparent 59px,rgba(255,255,255,0.018) 59px,rgba(255,255,255,0.018) 60px);
+            pointer-events:none; z-index:0;
+        }
+        .topbar { position:sticky; top:0; z-index:100; background:var(--slate); border-bottom:1px solid var(--border); padding:0 1.5rem; height:56px; display:flex; align-items:center; justify-content:space-between; }
+        .topbar-brand { display:flex; align-items:center; gap:0.6rem; text-decoration:none; }
+        .topbar-brand .sigm { font-family:'Barlow Condensed',sans-serif; font-size:1.5rem; font-weight:700; color:var(--ore); }
+        .topbar-brand .divider-v { width:1px; height:22px; background:var(--border); }
+        .topbar-brand .module-name { font-family:'Barlow Condensed',sans-serif; font-size:0.72rem; font-weight:600; letter-spacing:0.16em; text-transform:uppercase; color:var(--mist); }
+        .topbar-nav { display:flex; align-items:center; gap:0.4rem; }
+        .btn-nav { display:inline-flex; align-items:center; gap:0.35rem; padding:0.35rem 0.8rem; font-family:'Barlow Condensed',sans-serif; font-size:0.8rem; font-weight:600; letter-spacing:0.09em; text-transform:uppercase; text-decoration:none; border-radius:4px; border:1px solid transparent; transition:all 0.2s; cursor:pointer; background:transparent; color:var(--cloud); }
+        .btn-nav:hover { background:var(--ore-lt); border-color:var(--border); color:var(--ore); }
+        .btn-nav.primary { background:var(--ore); color:var(--ink); border-color:var(--ore); }
+        .btn-nav.primary:hover { background:var(--ore-dk); }
+        .btn-nav.active { background:var(--ore-lt); border-color:var(--border); color:var(--ore); }
+
+        .ges-tabs { display:flex; gap:0.5rem; padding:1rem 1.5rem; background:var(--slate); border-bottom:1px solid var(--border); overflow-x:auto; }
+        .ges-tab { display:inline-flex; align-items:center; gap:0.4rem; padding:0.5rem 1rem; border-radius:6px; font-family:'Barlow Condensed',sans-serif; font-size:0.8rem; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; text-decoration:none; color:var(--mist); border:1px solid transparent; transition:all 0.2s; white-space:nowrap; }
+        .ges-tab:hover { background:var(--ore-lt); border-color:var(--border); color:var(--cloud); }
+        .ges-tab.active { background:var(--ore); color:var(--ink); border-color:var(--ore); }
+        .ges-tab .count { font-size:0.7rem; opacity:0.7; font-weight:400; }
+
+        .cat-badge { display:inline-block; padding:0.15rem 0.45rem; border-radius:3px; font-family:'Barlow Condensed',sans-serif; font-size:0.68rem; font-weight:700; letter-spacing:0.06em; }
+        .cat-SSO { background:rgba(200,169,110,0.15); color:var(--ore); }
+        .cat-SAUDE { background:rgba(76,175,80,0.12); color:#4CAF50; }
+        .cat-AMBIENTAL { background:rgba(91,155,213,0.12); color:#5B9BD5; }
+        .cat-OPERACIONAL { background:rgba(224,168,79,0.12); color:#E0A84F; }
+
+        .list-wrap { padding:1.5rem; position:relative; z-index:1; }
+        .card-treino { background:var(--slate); border:1px solid var(--border); border-radius:8px; margin-bottom:0.75rem; display:flex; align-items:center; gap:1rem; padding:0.75rem 1rem; transition:all 0.2s; }
+        .card-treino:hover { border-color:rgba(200,169,110,0.3); background:rgba(26,34,51,0.8); }
+        .card-treino .code { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:0.85rem; color:var(--ore); min-width:70px; }
+        .card-treino .name { flex:1; font-size:0.88rem; color:var(--cloud); }
+        .card-treino .name small { display:block; font-size:0.72rem; color:var(--mist); margin-top:0.15rem; }
+        .card-treino .meta { text-align:right; font-size:0.72rem; color:var(--mist); white-space:nowrap; }
+        .card-treino .meta .ch { font-family:'Barlow Condensed',sans-serif; font-weight:600; color:var(--cloud); }
+
+        .stats-bar { display:flex; gap:2rem; padding:0.75rem 1.5rem; background:rgba(0,0,0,0.15); border-bottom:1px solid var(--border); font-size:0.82rem; color:var(--mist); }
+        .stats-bar strong { color:var(--cloud); font-weight:600; }
+
+        .vazio { text-align:center; padding:4rem 2rem; color:var(--mist); }
+        .vazio i { font-size:3rem; opacity:0.3; display:block; margin-bottom:1rem; }
+
+        /* MODAL */
+        .modal-backdrop {
+            position:fixed; inset:0; background:rgba(13,17,23,0.85); backdrop-filter:blur(6px);
+            display:none; align-items:center; justify-content:center; z-index:9999; opacity:0; transition:opacity 0.25s;
+        }
+        .modal-backdrop.show { display:flex; opacity:1; }
+        .modal-box {
+            background:var(--slate); border:1px solid var(--border); border-radius:12px;
+            width:90%; max-width:960px; max-height:85vh; display:flex; flex-direction:column;
+            box-shadow:0 10px 30px rgba(0,0,0,0.5); transform:translateY(-20px); transition:transform 0.25s;
+        }
+        .modal-backdrop.show .modal-box { transform:translateY(0); }
+        .modal-header {
+            padding:1.2rem 1.6rem; border-bottom:1px solid var(--border);
+            display:flex; align-items:center; justify-content:space-between; flex-shrink:0;
+        }
+        .modal-header h3 { font-family:'Barlow Condensed',sans-serif; font-size:1.2rem; font-weight:700; color:var(--ore); letter-spacing:0.05em; text-transform:uppercase; }
+        .modal-close { background:none; border:none; color:var(--mist); font-size:1.8rem; cursor:pointer; line-height:1; transition:color 0.2s; }
+        .modal-close:hover { color:var(--danger); }
+        .modal-body { padding:1.2rem 1.6rem; overflow-y:auto; flex:1; }
+        .modal-footer {
+            padding:1rem 1.6rem; border-top:1px solid var(--border);
+            display:flex; align-items:center; justify-content:flex-end; gap:0.75rem; flex-shrink:0;
+        }
+
+        .vinculo-table { width:100%; border-collapse:collapse; font-size:0.85rem; }
+        .vinculo-table th {
+            padding:0.6rem 0.8rem; text-align:left;
+            font-family:'Barlow Condensed',sans-serif; font-size:0.7rem; font-weight:700;
+            letter-spacing:0.1em; text-transform:uppercase; color:var(--mist);
+            border-bottom:1px solid var(--border); background:var(--steel); position:sticky; top:0;
+        }
+        .vinculo-table td { padding:0.5rem 0.8rem; border-bottom:1px solid rgba(255,255,255,0.04); vertical-align:middle; }
+        .vinculo-table tr:hover td { background:rgba(200,169,110,0.04); }
+        .vinculo-table .cat-label { font-size:0.68rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; }
+        .vinculo-table input[type="checkbox"] { width:18px; height:18px; cursor:pointer; accent-color:var(--ore); }
+        .modal-select { background:var(--steel); color:var(--cloud); border:1px solid var(--border); border-radius:4px; padding:0.4rem 0.7rem; font-family:'Barlow',sans-serif; font-size:0.9rem; cursor:pointer; min-width:260px; }
+        .modal-select:focus { outline:none; border-color:var(--ore); }
+        @keyframes spin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
+        .animate-spin { display:inline-block; animation:spin 1.2s linear infinite; }
+    </style>
+</head>
+<body>
+
+<header class="topbar">
+    <a href="index.php" class="topbar-brand">
+        <span class="sigm">SIGM</span>
+        <span class="divider-v"></span>
+        <span class="module-name">Treinamentos Previstos · GES</span>
+    </a>
+    <nav class="topbar-nav">
+        <a href="index.php" class="btn-nav"><i class="bi bi-speedometer2"></i> Dashboard</a>
+        <a href="matriz.php" class="btn-nav"><i class="bi bi-table"></i> Matriz</a>
+        <a href="matriz_individual.php" class="btn-nav"><i class="bi bi-person-badge"></i> Individual</a>
+        <a href="cadastrar.php" class="btn-nav primary"><i class="bi bi-plus-lg"></i> Registrar</a>
+        <button onclick="openModal()" class="btn-nav"><i class="bi bi-pencil-square"></i> Gerenciar Vínculos</button>
+        <a href="../dashboard.php" class="btn-nav"><i class="bi bi-house"></i></a>
+    </nav>
+</header>
+
+<div class="ges-tabs" style="position:sticky;top:56px;z-index:99;">
+    <a href="treinamentos_previstos.php" class="ges-tab <?= $ges_id === 0 ? 'active' : '' ?>">
+        <i class="bi bi-grid-3x3-gap"></i> Todos
+    </a>
+    <?php $grupos->data_seek(0); while ($g = $grupos->fetch_assoc()): ?>
+    <a href="treinamentos_previstos.php?ges_id=<?= $g['id'] ?>" class="ges-tab <?= $ges_id === (int)$g['id'] ? 'active' : '' ?>">
+        <span>GES <?= $g['ges_numero'] ?></span>
+        <span style="font-weight:400;"><?= htmlspecialchars($g['nome']) ?></span>
+        <span class="count">(<?= (int)($colab_por_ges[$g['id']] ?? 0) ?>)</span>
+    </a>
+    <?php endwhile; ?>
+</div>
+
+<?php if ($ges_id > 0): $g_nome = $conn->query("SELECT nome FROM setores_grupos WHERE id = $ges_id")->fetch_assoc(); ?>
+<div class="stats-bar">
+    <span><i class="bi bi-people"></i> <strong><?= (int)($colab_por_ges[$ges_id] ?? 0) ?></strong> colaboradores neste GES</span>
+    <span><i class="bi bi-book"></i> <strong><?= count($treinamentos) ?></strong> treinamentos previstos</span>
+</div>
+<?php endif; ?>
+
+<div class="list-wrap">
+    <?php if (empty($treinamentos)): ?>
+    <div class="vazio">
+        <i class="bi bi-inbox"></i>
+        <p>Nenhum treinamento encontrado para este GES.</p>
+        <p style="font-size:0.82rem;margin-top:0.5rem;">
+            <?php if ($ges_id === 0): ?>
+                <a href="../sql/matriz_treinamentos_ges.sql" style="color:var(--ore)">Execute o SQL de vínculos</a> ou aguarde a população automática.
+            <?php else: ?>
+                <a href="treinamentos_previstos.php" class="btn-nav" style="display:inline-flex;">Ver todos</a>
+            <?php endif; ?>
+        </p>
+    </div>
+    <?php endif; ?>
+
+    <?php
+    $cat_atual = '';
+    $cat_labels = [
+        'SSO' => '⛑ Segurança e Saúde Ocupacional',
+        'SAUDE' => '❤️ Programas de Saúde',
+        'AMBIENTAL' => '🌱 Meio Ambiente',
+        'OPERACIONAL' => '⚙️ Operacional',
+    ];
+    foreach ($treinamentos as $t):
+        if ($t['categoria'] !== $cat_atual):
+            $cat_atual = $t['categoria'];
+    ?>
+    <div style="font-family:'Barlow Condensed',sans-serif; font-size:0.72rem; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:var(--mist); padding:1.5rem 0 0.75rem 0; border-top:1px solid var(--border); margin-top:0.5rem;">
+        <span class="cat-badge cat-<?= $cat_atual ?>" style="margin-right:0.5rem;"><?= $cat_atual ?></span>
+        <?= htmlspecialchars($cat_labels[$cat_atual] ?? $cat_atual) ?>
+    </div>
+    <?php endif; ?>
+    <div class="card-treino">
+        <div class="code"><?= htmlspecialchars($t['codigo_nr']) ?></div>
+        <div class="name">
+            <?= htmlspecialchars($t['nome_treinamento']) ?>
+            <small>
+                <?= htmlspecialchars($t['objetivo'] ?? '') ?>
+                <?php if ($t['meio_captacao'] === 'Externo'): ?>
+                    <span style="color:var(--ore);"> · Externo</span>
+                <?php endif; ?>
+            </small>
+        </div>
+        <div class="meta">
+            <span class="ch"><?= htmlspecialchars($t['carga_horaria'] ?? '—') ?></span><br>
+            <span><?= htmlspecialchars($t['periodicidade'] ?? '') ?></span>
+        </div>
+    </div>
+    <?php endforeach; ?>
+</div>
+
+<!-- MODAL GERENCIAR VÍNCULOS -->
+<div id="modalVinculos" class="modal-backdrop" onclick="closeModal(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+        <div class="modal-header">
+            <h3><i class="bi bi-diagram-3"></i>&nbsp; Gerenciar Treinamentos por GES</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <form method="POST" id="formVinculos">
+            <input type="hidden" name="action" value="save_vinculos">
+            <div class="modal-body">
+                <div style="margin-bottom:1rem; display:flex; align-items:center; gap:1rem;">
+                    <label style="font-family:'Barlow Condensed',sans-serif; font-size:0.85rem; font-weight:600; text-transform:uppercase; color:var(--mist);">Selecione o GES:</label>
+                    <select name="ges_id" class="modal-select" onchange="carregarVinculos(this.value)">
+                        <option value="">— Escolha —</option>
+                        <?php $grupos->data_seek(0); while ($g = $grupos->fetch_assoc()): ?>
+                        <option value="<?= $g['id'] ?>">GES <?= $g['ges_numero'] ?> — <?= htmlspecialchars($g['nome']) ?></option>
+                        <?php endwhile; ?>
+                    </select>
+                    <span id="loadingVinculos" style="color:var(--mist); display:none;"><i class="bi bi-arrow-clockwise animate-spin"></i> Carregando...</span>
+                </div>
+                <div id="vinculosContainer" style="border:1px solid var(--border); border-radius:6px; overflow:auto; max-height:50vh;">
+                    <p style="text-align:center; padding:3rem; color:var(--mist);">Selecione um GES acima para gerenciar os vínculos.</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" onclick="closeModal()" class="btn-nav" style="border-color:var(--border);">Cancelar</button>
+                <button type="submit" class="btn-nav primary"><i class="bi bi-floppy"></i> Salvar Vínculos</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+// Carregar vínculos via AJAX
+function carregarVinculos(gesId) {
+    const container = document.getElementById('vinculosContainer');
+    const loading = document.getElementById('loadingVinculos');
+    if (!gesId) {
+        container.innerHTML = '<p style="text-align:center; padding:3rem; color:var(--mist);">Selecione um GES acima para gerenciar os vínculos.</p>';
+        return;
+    }
+    loading.style.display = 'inline';
+    container.innerHTML = '';
+    fetch('get_vinculos_ajax.php?ges_id=' + gesId)
+        .then(r => r.text())
+        .then(html => {
+            container.innerHTML = html;
+            loading.style.display = 'none';
+        })
+        .catch(err => {
+            container.innerHTML = '<p style="text-align:center; padding:2rem; color:var(--danger);">Erro: ' + err.message + '</p>';
+            loading.style.display = 'none';
+        });
+}
+
+function openModal() { document.getElementById('modalVinculos').classList.add('show'); }
+function closeModal(event) {
+    const modal = document.getElementById('modalVinculos');
+    if (!event || event.target === modal || event.target.classList.contains('modal-close')) {
+        modal.classList.remove('show');
+    }
+}
+</script>
+</body>
+</html>

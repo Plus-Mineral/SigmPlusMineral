@@ -29,11 +29,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && ($_POST['a
     }
 
     // 1. Captura e Sanitização
-    $id         = isset($_POST['produto_id']) ? (int)$_POST['produto_id'] : 0;
-    $nome       = sanitizeInput($_POST['nome'] ?? '');
-    $codigo     = !empty($_POST['codigo_produto']) ? sanitizeInput($_POST['codigo_produto']) : null;
-    $minimo     = filter_var($_POST['estoque_minimo'] ?? 0, FILTER_VALIDATE_INT) ?: 0;
-    $patrimonio = !empty($_POST['codigo_patrimonio']) ? sanitizeInput($_POST['codigo_patrimonio']) : 'N/A';
+    $id           = isset($_POST['produto_id']) ? (int)$_POST['produto_id'] : 0;
+    $nome         = sanitizeInput($_POST['nome'] ?? '');
+    $codigo       = !empty($_POST['codigo_produto']) ? sanitizeInput($_POST['codigo_produto']) : null;
+    $minimo       = filter_var($_POST['estoque_minimo'] ?? 0, FILTER_VALIDATE_INT) ?: 0;
+    $patrimonio   = !empty($_POST['codigo_patrimonio']) ? sanitizeInput($_POST['codigo_patrimonio']) : 'N/A';
+    $validade_dias = isset($_POST['validade_dias']) && $_POST['validade_dias'] !== '' ? (int)$_POST['validade_dias'] : null;
     
     // Checkbox de limpeza (Nova Lógica)
     $limpar_existentes = isset($_POST['limpar_grade']) && $_POST['limpar_grade'] == '1';
@@ -59,9 +60,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && ($_POST['a
     try {
         if ($id > 0) {
             // MODO EDIÇÃO
-            $sql = "UPDATE almoxarifado_produtos SET nome=?, codigo_produto=?, estoque_minimo=?, codigo_patrimonio=? WHERE id=?";
+            $sql = "UPDATE almoxarifado_produtos SET nome=?, codigo_produto=?, estoque_minimo=?, codigo_patrimonio=?, validade_dias=? WHERE id=?";
             $stmt = $conn->prepare($sql);
-            $stmt->bind_param("ssisi", $nome, $codigo, $minimo, $patrimonio, $id);
+            $stmt->bind_param("ssisii", $nome, $codigo, $minimo, $patrimonio, $validade_dias, $id);
             $stmt->execute();
             $produto_id = $id;
 
@@ -76,9 +77,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && ($_POST['a
             // MODO CADASTRO
             $status = 'ativo';
             $setor  = $_POST['local_setor'] ?? 'Almoxarifado';
-            $sql = "INSERT INTO almoxarifado_produtos (nome, codigo_produto, estoque_minimo, status_produto, codigo_patrimonio, local_setor) VALUES (?, ?, ?, ?, ?, ?)";
+            $sql = "INSERT INTO almoxarifado_produtos (nome, codigo_produto, estoque_minimo, status_produto, codigo_patrimonio, local_setor, validade_dias) VALUES (?, ?, ?, ?, ?, ?, ?)";
             $stmt = $conn->prepare($sql);
-            $stmt->bind_param("ssisss", $nome, $codigo, $minimo, $status, $patrimonio, $setor);
+            $stmt->bind_param("ssisssi", $nome, $codigo, $minimo, $status, $patrimonio, $setor, $validade_dias);
             $stmt->execute();
             $produto_id = $conn->insert_id;
         }

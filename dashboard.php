@@ -4,6 +4,48 @@ require_once('dashboard_logic.php');
 $exibir_alerta_unificado = $exibir_alerta_unificado ?? false;
 $m3_hora_efetivo = $m3_hora_efetivo ?? 0;
 $df_valor = $df_valor ?? 0;
+
+// Alerta Geral de Assinaturas Pendentes (Visão do DP/Master)
+$exibir_alerta_assinaturas_geral = false;
+$lista_pendencias_geral = [];
+
+if ($is_dp || $is_almoxarife) {
+    $sql_geral = "SELECT 
+                u.nome_completo, 
+                u.matricula,
+                COUNT(m.id) as total_pendente
+              FROM usuarios u
+              INNER JOIN almoxarifado_movimentacao m 
+                ON u.matricula COLLATE utf8mb4_unicode_ci = m.usuario_matricula COLLATE utf8mb4_unicode_ci
+              WHERE m.status_assinatura = 'pendente'
+              AND u.status_conta = 'Ativo'
+              GROUP BY u.matricula, u.nome_completo
+              ORDER BY total_pendente DESC";
+                  
+    $res_geral = $conn->query($sql_geral);
+    if($res_geral && $res_geral->num_rows > 0) {
+        $exibir_alerta_assinaturas_geral = true;
+        while($row = $res_geral->fetch_assoc()) {
+            $lista_pendencias_geral[] = $row;
+        }
+    }
+}
+
+// Verificar credenciais que vencem em 30 dias (apenas colaboradores ativos)
+$sql_alerta_credencial = "SELECT u.matricula, u.nome_completo, t.venc_credencial, 
+                         DATEDIFF(t.venc_credencial, CURDATE()) as dias_restantes
+                         FROM usuarios u
+                         INNER JOIN seguranca_treinamentos t ON u.matricula = t.matricula
+                         WHERE u.status_conta = 'Ativo' 
+                         AND u.visibilidade != 'fantasma'
+                         AND t.venc_credencial BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                         GROUP BY u.matricula
+                         ORDER BY t.venc_credencial ASC";
+$result_alerta = $conn->query($sql_alerta_credencial);
+$alertas_credencial = [];
+while ($row = $result_alerta->fetch_assoc()) {
+    $alertas_credencial[] = $row;
+}
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -15,565 +57,244 @@ $df_valor = $df_valor ?? 0;
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="../css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-    :root {
-        --ore:       #C8A96E;
-        --ore-dk:    #A07840;
-        --ore-lt:    rgba(200,169,110,0.12);
-        --ink:       #0D1117;
-        --slate:     #1A2233;
-        --steel:     #263248;
-        --mist:      #8899AA;
-        --cloud:     #CDD5E0;
-        --white:     #F0F4F8;
-        --sidebar-w: 268px;
-        --danger:    #D94F4F;
-        --success:   #3DAB6A;
-        --warning:   #E8A838;
-        --info:      #4A90D9;
-        --radius:    8px;
-        --radius-lg: 12px;
-    }
-
-    body {
-        font-family: 'Barlow', sans-serif;
-        background-color: #111827;
-        color: var(--cloud);
-        overflow-x: hidden;
-        font-size: 14px;
-    }
-
-    /* ── GRID BACKGROUND ── */
-    body::before {
-        content: '';
-        position: fixed; inset: 0;
-        background-image:
-            repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(255,255,255,0.018) 39px, rgba(255,255,255,0.018) 40px),
-            repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(255,255,255,0.018) 39px, rgba(255,255,255,0.018) 40px);
-        pointer-events: none; z-index: 0;
-    }
-
-    /* ── SIDEBAR ── */
-    .sidebar {
-        position: fixed; top: 0; left: 0;
-        height: 100vh; width: var(--sidebar-w);
-        background: var(--slate);
-        border-right: 1px solid rgba(200,169,110,0.12);
-        z-index: 1100;
-        display: flex; flex-direction: column;
-        transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
-    }
-
-    .sidebar-brand {
-        padding: 1.5rem 1.25rem 1.25rem;
-        border-bottom: 1px solid rgba(200,169,110,0.1);
-        flex-shrink: 0;
-    }
-
-    .sidebar-brand .sigm {
-        font-family: 'Barlow Condensed', sans-serif;
-        font-size: 1.6rem; font-weight: 700;
-        color: var(--ore); letter-spacing: 0.04em;
-        line-height: 1;
-    }
-
-    .sidebar-brand .company {
-        font-size: 0.68rem; color: var(--mist);
-        letter-spacing: 0.12em; text-transform: uppercase;
-        margin-top: 3px;
-    }
-
-    .sidebar-scroll {
-        flex: 1; overflow-y: auto; overflow-x: hidden;
-        padding: 0.75rem 0 1rem;
-    }
-
-    .sidebar-scroll::-webkit-scrollbar { width: 3px; }
-    .sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(200,169,110,0.15); border-radius: 10px; }
-
-    .nav-section {
-        font-size: 0.6rem; font-weight: 700;
-        letter-spacing: 0.18em; text-transform: uppercase;
-        color: var(--ore); padding: 1.25rem 1.25rem 0.4rem;
-    }
-
-    .nav-item {
-        display: flex; align-items: center; gap: 10px;
-        padding: 9px 1.25rem; margin: 1px 0.75rem;
-        border-radius: var(--radius);
-        color: rgba(205,213,224,0.65);
-        text-decoration: none; font-size: 0.82rem; font-weight: 500;
-        transition: background 0.15s, color 0.15s;
-        cursor: pointer;
-    }
-
-    .nav-item i { font-size: 1rem; flex-shrink: 0; }
-
-    .nav-item:hover {
-        background: rgba(200,169,110,0.08);
-        color: var(--white);
-    }
-
-    .nav-item.active {
-        background: var(--ore);
-        color: var(--ink);
-    }
-
-    .nav-item .badge-nav {
-        margin-left: auto; font-size: 0.58rem;
-        background: rgba(200,169,110,0.2); color: var(--ore);
-        border: 1px solid rgba(200,169,110,0.25);
-        padding: 2px 6px; border-radius: 20px;
-    }
-
-    .nav-item.active .badge-nav {
-        background: rgba(13,17,23,0.25); color: var(--ink); border-color: transparent;
-    }
-
-    .sidebar-footer {
-        border-top: 1px solid rgba(200,169,110,0.1);
-        padding: 1rem 1.25rem; flex-shrink: 0;
-    }
-
-    .user-pill {
-        display: flex; align-items: center; gap: 10px;
-        padding: 8px 10px; border-radius: var(--radius);
-        background: rgba(200,169,110,0.06);
-        border: 1px solid rgba(200,169,110,0.12);
-        text-decoration: none; margin-bottom: 8px;
-        transition: background 0.15s;
-    }
-
-    .user-pill:hover { background: rgba(200,169,110,0.12); }
-
-    .avatar {
-        width: 32px; height: 32px; border-radius: 50%;
-        background: var(--ore); color: var(--ink);
-        display: flex; align-items: center; justify-content: center;
-        font-family: 'Barlow Condensed', sans-serif;
-        font-weight: 700; font-size: 0.8rem; flex-shrink: 0;
-    }
-
-    .user-name { font-size: 0.8rem; font-weight: 600; color: var(--white); }
-    .user-role { font-size: 0.65rem; color: var(--mist); }
-
-    .btn-logout {
-        width: 100%; padding: 7px;
-        background: rgba(217,79,79,0.1);
-        border: 1px solid rgba(217,79,79,0.2);
-        border-radius: var(--radius); color: #F4A0A0;
-        font-size: 0.75rem; font-weight: 600;
-        letter-spacing: 0.08em; text-transform: uppercase;
-        cursor: pointer; transition: background 0.15s;
-        text-decoration: none; display: block; text-align: center;
-    }
-
-    .btn-logout:hover { background: rgba(217,79,79,0.2); color: #F4A0A0; }
-
-    /* ── RIGHT SIDEBAR ── */
-    .sidebar-right {
-        position: fixed; top: 0; right: 0;
-        height: 100vh; width: var(--sidebar-w);
-        background: var(--slate);
-        border-left: 1px solid rgba(200,169,110,0.12);
-        z-index: 1100;
-        transform: translateX(100%);
-        transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
-        display: flex; flex-direction: column;
-    }
-
-    /* ── OVERLAYS ── */
-    .overlay {
-        position: fixed; inset: 0;
-        background: rgba(0,0,0,0.65);
-        z-index: 1050; display: none;
-        backdrop-filter: blur(3px);
-    }
-    .overlay.active { display: block; }
-    .sidebar.active, .sidebar-right.active { transform: translateX(0); }
-
-    /* ── MOBILE HEADER ── */
-    .topbar-mobile {
-        display: none;
-        background: var(--slate);
-        border-bottom: 1px solid rgba(200,169,110,0.12);
-        height: 56px; padding: 0 1rem;
-        align-items: center; justify-content: space-between;
-        position: sticky; top: 0; z-index: 1000;
-    }
-
-    .topbar-btn {
-        background: none; border: none; color: var(--cloud);
-        font-size: 1.4rem; cursor: pointer; padding: 4px;
-        transition: color 0.15s;
-    }
-    .topbar-btn:hover { color: var(--ore); }
-
-    /* ── MAIN CONTENT ── */
-    #main {
-        margin-left: var(--sidebar-w);
-        position: relative; z-index: 1;
-        min-height: 100vh; padding: 1.5rem;
-    }
-
-    /* ── PAGE HEADER ── */
-    .page-header {
-        display: flex; align-items: center; justify-content: space-between;
-        margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;
-    }
-
-    .page-title {
-        font-family: 'Barlow Condensed', sans-serif;
-        font-size: 1.5rem; font-weight: 700;
-        color: var(--white); letter-spacing: 0.03em;
-    }
-
-    .page-title span { color: var(--ore); }
-
-    .page-sub { font-size: 0.75rem; color: var(--mist); margin-top: 2px; }
-
-    .status-bar {
-        display: flex; align-items: center; gap: 0;
-        background: var(--slate);
-        border: 1px solid rgba(200,169,110,0.15);
-        border-radius: 40px; overflow: hidden;
-    }
-
-    .status-item {
-        display: flex; align-items: center; gap: 6px;
-        padding: 8px 16px; font-size: 0.78rem; font-weight: 600;
-        color: var(--cloud); border-right: 1px solid rgba(200,169,110,0.12);
-    }
-
-    .status-item:last-child { border-right: none; }
-    .status-item i { font-size: 0.9rem; }
-    .status-item .val { color: var(--white); }
-
-    /* ── CARDS ── */
-    .card {
-        background: var(--slate);
-        border: 1px solid rgba(200,169,110,0.1);
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-    }
-
-    .card-header {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 1rem 1.25rem;
-        border-bottom: 1px solid rgba(200,169,110,0.1);
-    }
-
-    .card-title {
-        font-size: 0.7rem; font-weight: 700;
-        letter-spacing: 0.14em; text-transform: uppercase;
-        color: var(--mist);
-    }
-
-    .card-body { padding: 1.25rem; }
-
-    /* ── ALERT CARDS ── */
-    .alert-box {
-        border-radius: var(--radius-lg);
-        padding: 1rem 1.25rem; margin-bottom: 1rem;
-        border-left: 3px solid;
-        display: flex; align-items: flex-start; gap: 12px;
-    }
-
-    .alert-box.danger {
-        background: rgba(217,79,79,0.08);
-        border-color: var(--danger);
-    }
-
-    .alert-box.warning {
-        background: rgba(232,168,56,0.08);
-        border-color: var(--warning);
-    }
-
-    .alert-box.info {
-        background: rgba(74,144,217,0.08);
-        border-color: var(--info);
-    }
-
-    .alert-icon {
-        font-size: 1.3rem; flex-shrink: 0; margin-top: 2px;
-    }
-
-    .alert-box.danger .alert-icon { color: var(--danger); }
-    .alert-box.warning .alert-icon { color: var(--warning); }
-    .alert-box.info .alert-icon { color: var(--info); }
-
-    .alert-title { font-weight: 600; font-size: 0.85rem; color: var(--white); margin-bottom: 3px; }
-    .alert-desc  { font-size: 0.75rem; color: var(--mist); line-height: 1.5; }
-
-    .btn-alert {
-        margin-left: auto; flex-shrink: 0; align-self: center;
-        padding: 6px 14px; border-radius: var(--radius);
-        font-size: 0.72rem; font-weight: 700;
-        letter-spacing: 0.08em; text-transform: uppercase;
-        border: 1px solid; cursor: pointer;
-        text-decoration: none; transition: background 0.15s;
-        white-space: nowrap;
-    }
-
-    .btn-alert.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
-    .btn-alert.danger:hover { background: rgba(217,79,79,0.15); }
-    .btn-alert.warning { border-color: var(--warning); color: var(--warning); background: transparent; }
-    .btn-alert.warning:hover { background: rgba(232,168,56,0.15); }
-
-    /* ── KPI ROW ── */
-    .kpi-row {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(140px,1fr));
-        gap: 1px;
-        background: rgba(200,169,110,0.1);
-        border: 1px solid rgba(200,169,110,0.1);
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        margin-bottom: 1.25rem;
-    }
-
-    .kpi-cell {
-        background: var(--slate);
-        padding: 1rem 1.1rem;
-        text-align: center;
-    }
-
-    .kpi-label {
-        font-size: 0.58rem; font-weight: 700;
-        letter-spacing: 0.15em; text-transform: uppercase;
-        color: var(--mist); margin-bottom: 6px;
-    }
-
-    .kpi-value {
-        font-family: 'Barlow Condensed', sans-serif;
-        font-size: 1.65rem; font-weight: 700;
-        color: var(--white); line-height: 1;
-    }
-
-    .kpi-value.success { color: var(--success); }
-    .kpi-value.danger  { color: var(--danger); }
-    .kpi-value.warning { color: var(--warning); }
-    .kpi-value.info    { color: var(--info); }
-    .kpi-value.ore     { color: var(--ore); }
-
-    .kpi-sub {
-        font-size: 0.62rem; color: var(--mist); margin-top: 4px;
-    }
-
-    .kpi-progress {
-        height: 3px; border-radius: 2px;
-        background: rgba(200,169,110,0.12);
-        margin-top: 8px; overflow: hidden;
-    }
-
-    .kpi-progress-bar {
-        height: 100%; border-radius: 2px;
-        transition: width 0.6s ease;
-    }
-
-    /* ── PERIOD SELECTOR ── */
-    .period-selector {
-        display: flex; gap: 0;
-        background: var(--steel);
-        border: 1px solid rgba(200,169,110,0.15);
-        border-radius: var(--radius);
-        overflow: hidden;
-    }
-
-    .period-selector a {
-        padding: 6px 14px; font-size: 0.72rem; font-weight: 600;
-        color: var(--mist); text-decoration: none;
-        text-transform: uppercase; letter-spacing: 0.08em;
-        transition: background 0.15s, color 0.15s;
-    }
-
-    .period-selector a.active,
-    .period-selector a:hover {
-        background: var(--ore); color: var(--ink);
-    }
-
-    /* ── DATA TABLE ── */
-    .data-table {
-        width: 100%; border-collapse: collapse;
-        font-size: 0.78rem;
-    }
-
-    .data-table thead th {
-        padding: 10px 14px;
-        font-size: 0.6rem; font-weight: 700;
-        letter-spacing: 0.14em; text-transform: uppercase;
-        color: var(--mist);
-        border-bottom: 1px solid rgba(200,169,110,0.1);
-        background: rgba(200,169,110,0.04);
-        white-space: nowrap;
-    }
-
-    .data-table tbody td {
-        padding: 10px 14px;
-        border-bottom: 1px solid rgba(255,255,255,0.04);
-        color: var(--cloud);
-        vertical-align: middle;
-    }
-
-    .data-table tbody tr:hover td {
-        background: rgba(200,169,110,0.04);
-    }
-
-    .data-table tbody tr:last-child td { border-bottom: none; }
-
-    /* ── BADGE ── */
-    .badge {
-        display: inline-flex; align-items: center; gap: 4px;
-        padding: 3px 8px; border-radius: 20px;
-        font-size: 0.62rem; font-weight: 700;
-        letter-spacing: 0.06em; text-transform: uppercase;
-        white-space: nowrap;
-    }
-
-    .badge.success { background: rgba(61,171,106,0.15); color: #6FD4A0; border: 1px solid rgba(61,171,106,0.25); }
-    .badge.danger  { background: rgba(217,79,79,0.15);  color: #F4A0A0; border: 1px solid rgba(217,79,79,0.25); }
-    .badge.warning { background: rgba(232,168,56,0.15); color: #F0C874; border: 1px solid rgba(232,168,56,0.25); }
-    .badge.info    { background: rgba(74,144,217,0.15); color: #90C0F0; border: 1px solid rgba(74,144,217,0.25); }
-    .badge.ore     { background: rgba(200,169,110,0.15); color: var(--ore); border: 1px solid rgba(200,169,110,0.25); }
-    .badge.neutral { background: rgba(136,153,170,0.12); color: var(--mist); border: 1px solid rgba(136,153,170,0.2); }
-
-    /* ── GRID UTILITIES ── */
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3,1fr); gap: 1.25rem; }
-    .grid-auto { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 1.25rem; }
-
-    .mb-1 { margin-bottom: 0.5rem; }
-    .mb-2 { margin-bottom: 1rem; }
-    .mb-3 { margin-bottom: 1.5rem; }
-    .text-ore   { color: var(--ore); }
-    .text-muted { color: var(--mist); }
-    .text-white { color: var(--white); }
-    .fw-bold    { font-weight: 600; }
-
-    /* ── BICOS ESPINHA ── */
-    #container-espinha {
-        display: flex; gap: 6px; padding: 20px;
-        background: var(--steel); border-radius: 10px;
-        justify-content: center; width: fit-content; margin: 0 auto;
-    }
-
-    .bico-mapa {
-        width: 14px; height: 14px;
-        background: rgba(200,169,110,0.12);
-        border: 1px solid rgba(200,169,110,0.2);
-        border-radius: 2px;
-    }
-
-    .bico-mapa.obstruido {
-        background: var(--danger) !important;
-        border-color: #900 !important;
-        box-shadow: 0 0 6px rgba(217,79,79,0.6);
-    }
-
-    /* ── MODAL ── */
-    .modal-overlay {
-        position: fixed; inset: 0;
-        background: rgba(0,0,0,0.75); backdrop-filter: blur(4px);
-        z-index: 2000; display: none;
-        align-items: center; justify-content: center;
-    }
-
-    .modal-overlay.active { display: flex; }
-
-    .modal-box {
-        background: var(--slate);
-        border: 1px solid rgba(200,169,110,0.2);
-        border-radius: var(--radius-lg);
-        width: 90%; max-width: 820px;
-        overflow: hidden;
-    }
-
-    .modal-head {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 1rem 1.25rem;
-        background: rgba(217,79,79,0.1);
-        border-bottom: 1px solid rgba(217,79,79,0.2);
-    }
-
-    .modal-head h5 { font-size: 0.9rem; font-weight: 600; color: #F4A0A0; }
-
-    .modal-body { padding: 1.5rem; overflow-x: auto; }
-
-    .btn-close-modal {
-        background: none; border: none; color: var(--mist);
-        font-size: 1.2rem; cursor: pointer; line-height: 1;
-        transition: color 0.15s;
-    }
-    .btn-close-modal:hover { color: var(--white); }
-
-    /* ── INSIGHT STRIP ── */
-    .insight-strip {
-        display: flex; align-items: center; gap: 8px;
-        padding: 8px 12px; border-radius: var(--radius);
-        background: rgba(200,169,110,0.06);
-        border: 1px solid rgba(200,169,110,0.12);
-        font-size: 0.75rem; color: var(--mist);
-        margin-top: 1rem;
-    }
-
-    .insight-strip i { color: var(--ore); flex-shrink: 0; }
-
-    /* ── PRODUCTIVITY HERO ── */
-    .hero-productivity {
-        background: linear-gradient(135deg, var(--steel) 0%, rgba(200,169,110,0.08) 100%);
-        border: 1px solid rgba(200,169,110,0.15);
-        border-radius: var(--radius-lg);
-        padding: 1.5rem;
-        text-align: center;
-        display: flex; flex-direction: column;
-        align-items: center; justify-content: center;
-    }
-
-    .hero-label { font-size: 0.65rem; letter-spacing: 0.15em; text-transform: uppercase; color: var(--mist); }
-
-    .hero-value {
-        font-family: 'Barlow Condensed', sans-serif;
-        font-size: 3.5rem; font-weight: 700;
-        color: var(--ore); line-height: 1; margin: 0.5rem 0;
-    }
-
-    .hero-unit { font-size: 0.8rem; color: var(--mist); }
-
-    .hero-divider {
-        width: 100%; height: 1px;
-        background: rgba(200,169,110,0.12);
-        margin: 1rem 0;
-    }
-
-    .hero-stats { display: flex; justify-content: space-between; width: 100%; font-size: 0.78rem; }
-    .hero-stats span { color: var(--mist); }
-    .hero-stats strong { color: var(--white); }
-    .hero-stats strong.good { color: var(--success); }
-    .hero-stats strong.bad  { color: var(--danger); }
-
-    /* ── ANIMATIONS ── */
-    @keyframes fadeUp {
-        from { opacity: 0; transform: translateY(12px); }
-        to   { opacity: 1; transform: translateY(0); }
-    }
-
-    .card, .kpi-row, .alert-box, .hero-productivity {
-        animation: fadeUp 0.4s ease both;
-    }
-
-    /* ── RESPONSIVE ── */
-    @media (max-width: 992px) {
-        .topbar-mobile { display: flex; }
-        .sidebar { transform: translateX(-100%); }
-        #main { margin-left: 0; }
-        .grid-2, .grid-3 { grid-template-columns: 1fr; }
-        .kpi-row { grid-template-columns: repeat(2,1fr); }
-    }
+        /* ---- ALERT ASSINATURAS ---- */
+        .sig-alert {
+            background: var(--slate);
+            border: 1px solid rgba(99, 140, 230, 0.25);
+            border-left: 3px solid #638ce6;
+            border-radius: 6px;
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 2rem;
+            animation: fadeUp 0.5s 0.1s ease both;
+        }
+
+        .sig-alert-header {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .sig-alert-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: rgba(99, 140, 230, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #638ce6;
+            font-size: 1.1rem;
+            flex-shrink: 0;
+        }
+
+        .sig-alert-title {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 1rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--white);
+        }
+
+        .sig-alert-sub {
+            font-size: 0.78rem;
+            color: var(--mist);
+        }
+
+        /* Container de Alerta Sigma */
+.sig-alert {
+    background: var(--slate);
+    border-left: 4px solid var(--ore);
+    border-radius: 4px;
+    padding: 1.25rem;
+    margin-bottom: 1.5rem;
+    border-top: 1px solid var(--steel);
+    border-right: 1px solid var(--steel);
+    border-bottom: 1px solid var(--steel);
+}
+
+.sig-alert-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.sig-alert-icon {
+    width: 40px;
+    height: 40px;
+    background: rgba(200, 169, 110, 0.1);
+    color: var(--ore);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    border: 1px solid rgba(200, 169, 110, 0.2);
+}
+
+.sig-alert-title {
+    font-family: 'Barlow Condensed', sans-serif;
+    color: var(--ore);
+    font-size: 1.1rem;
+    text-transform: uppercase;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.sig-alert-sub {
+    color: var(--mist);
+    font-size: 0.85rem;
+}
+
+/* Grid de Itens */
+.sig-pending-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 0.75rem;
+}
+
+.sig-pending-item {
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid var(--steel);
+    padding: 0.75rem;
+    border-radius: 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: 0.2s;
+}
+
+.sig-pending-item:hover {
+    border-color: var(--ore-dk);
+    background: rgba(200, 169, 110, 0.05);
+}
+
+.sig-pending-mat {
+    display: block;
+    font-size: 0.65rem;
+    color: var(--ore);
+    font-weight: 700;
+}
+
+.sig-pending-name {
+    font-size: 0.9rem;
+    color: var(--white);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 150px;
+}
+
+/* Badge de Pendência */
+.sig-badge-pending {
+    background: rgba(217, 79, 79, 0.1);
+    color: var(--danger);
+    border: 1px solid var(--danger);
+    font-size: 0.7rem;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-weight: 700;
+}
+
+/* Botão Customizado */
+.btn-sigma-outline {
+    border: 1px solid var(--ore);
+    color: var(--ore);
+    background: transparent;
+    font-family: 'Barlow Condensed', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    transition: 0.3s;
+}
+
+.btn-sigma-outline:hover {
+    background: var(--ore);
+    color: var(--ink);
+}
+
+        .sig-badge {
+            background: var(--danger-bg);
+            border: 1px solid rgba(217,79,79,0.25);
+            color: #f09090;
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            padding: 0.15rem 0.5rem;
+            border-radius: 20px;
+            white-space: nowrap;
+        }
+        
+        /* ── ALERT BANNER ── */
+        .alert-banner {
+            background: var(--slate);
+            border: 1px solid rgba(224,168,79,0.3);
+            border-left: 3px solid var(--warn);
+            border-radius: 6px;
+            padding: 1.1rem 1.4rem;
+            margin-bottom: 1.5rem;
+            animation: fadeUp 0.4s 0.15s ease both;
+        }
+        .alert-banner .alert-head {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            margin-bottom: 0.75rem;
+        }
+        .alert-banner .alert-head i {
+            color: var(--warn);
+            font-size: 1.1rem;
+        }
+        .alert-banner .alert-head strong {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--warn);
+        }
+        .alert-banner p {
+            font-size: 0.8rem;
+            color: var(--mist);
+            margin-bottom: 0.5rem;
+        }
+        .alert-banner ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+        .alert-banner ul li {
+            background: var(--warn-bg);
+            border: 1px solid rgba(224,168,79,0.2);
+            border-radius: 4px;
+            padding: 0.35rem 0.75rem;
+            font-size: 0.78rem;
+            color: var(--cloud);
+        }
+        .alert-banner ul li strong { color: var(--warn); }
+
+        /* ── MSG ALERTS ── */
+        .msg-alert {
+            padding: 0.75rem 1rem;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .msg-success { background: var(--success-bg); border: 1px solid rgba(76,175,80,0.25); color: #8FD493; }
+        .msg-danger  { background: var(--danger-bg);  border: 1px solid rgba(217,79,79,0.25);  color: #F4A0A0; }
     </style>
-    <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
@@ -640,6 +361,7 @@ $df_valor = $df_valor ?? 0;
         <?php if ($is_seguranca || in_array($cargo_usuario, $acesso_seguranca)): ?>
         <div class="nav-section" style="margin-top:0.5rem;">Segurança</div>
         <a href="seguranca/seguranca_dashboard.php" class="nav-item"><i class="bi bi-shield-shaded"></i> SSMA</a>
+		<a href="treinamentos/index.php" class="nav-item"><i class="bi bi-shield-shaded"></i> Treinamentos</a>
         <?php endif; ?>
 
         <?php if ($is_logistico || in_array($cargo_usuario, $acesso_logistico)): ?>
@@ -667,6 +389,12 @@ $df_valor = $df_valor ?? 0;
         <a href="admin/admin_usuarios.php" class="nav-item" style="color:rgba(244,160,160,0.7)"><i class="bi bi-shield-lock-fill" style="color:var(--danger)"></i> Gerenciar Usuários</a>
         <a href="admin/logs_sistema.php" class="nav-item" style="color:rgba(244,160,160,0.7)"><i class="bi bi-terminal" style="color:var(--danger)"></i> Logs de Erros</a>
         <?php endif; ?>
+
+        <div class="nav-section" style="margin-top:0.5rem;">Canais</div>
+        <a href="https://plusmineral.com.br/canaldedenuncias/" target="_blank" class="nav-item">
+            <i class="bi bi-megaphone"></i> Canal de Denúncias
+            <span class="badge-nav" style="background:rgba(200,169,110,0.15);color:var(--ore);font-size:0.55rem;">EXTERNO</span>
+        </a>
     </div>
 
     <div class="sidebar-footer">
@@ -742,6 +470,64 @@ $df_valor = $df_valor ?? 0;
     </div>
 
     <!-- ── ALERTS ── -->
+    
+    <?php if (($is_dp || $is_master) && $exibir_alerta_assinaturas_geral): ?>
+    <section class="sig-alert">
+        <div class="sig-alert-header">
+            <div class="sig-alert-icon">
+                <i class="bi bi-pen-fill"></i>
+            </div>
+            <div>
+                <div class="sig-alert-title">Assinaturas Pendentes</div>
+                <div class="sig-alert-sub">Colaboradores aguardando regularização de cautelas</div>
+            </div>
+        </div>
+
+        <div class="sig-pending-grid">
+            <?php foreach($lista_pendencias_geral as $p): ?>
+                <div class="sig-pending-item">
+                    <div>
+                        <span class="sig-pending-mat">MAT: <?= htmlspecialchars($p['matricula']) ?></span>
+                        <div class="sig-pending-name"><?= htmlspecialchars($p['nome_completo']) ?></div>
+                    </div>
+                    <span class="sig-badge-pending">
+                        <?= $p['total_pendente'] ?> <small>ITENS</small>
+                    </span>
+                </div>
+            <?php endforeach; ?>
+        </div>
+
+        <div class="mt-4 pt-3 border-top border-secondary d-flex justify-content-center justify-content-md-end">
+            <a href="almoxarifado/relatorio_pendencias.php" class="btn btn-sm btn-sigma-outline px-4 fw-bold">
+                <i class="bi bi-file-earmark-text me-2"></i>Ver Relatório Detalhado
+            </a> 
+        </div>
+    </section>
+<?php endif; ?>
+
+
+<!-- ── CREDENTIAL ALERT ── -->
+    <?php if (($is_dp || $is_master) &&!empty($alertas_credencial)): ?>
+    <div class="alert-banner">
+        <div class="alert-head">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <strong>Credenciais próximas do vencimento</strong>
+        </div>
+        <p>Os colaboradores abaixo vencerão nos próximos 30 dias:</p>
+        <ul>
+            <?php foreach($alertas_credencial as $alerta): ?>
+            <li>
+                <strong><?= htmlspecialchars($alerta['nome_completo']) ?></strong>
+                &nbsp;·&nbsp; Mat: <?= htmlspecialchars($alerta['matricula']) ?>
+                &nbsp;·&nbsp; Vence em <strong><?= date('d/m/Y', strtotime($alerta['venc_credencial'])) ?></strong>
+                (<?= $alerta['dias_restantes'] ?> dias)
+            </li>
+            <?php endforeach; ?>
+        </ul>
+    </div>
+    <?php endif; ?>
+    
+    
     <?php if ($tem_obstrucao): ?>
     <div class="alert-box danger mb-2">
         <i class="bi bi-exclamation-octagon-fill alert-icon"></i>
@@ -770,7 +556,7 @@ $df_valor = $df_valor ?? 0;
                 Você possui <strong><?= $pendentes_count ?></strong> entrega(s) de EPI aguardando conferência e assinatura digital.
             </div>
         </div>
-        <a href="perfil.php" class="btn-alert warning">Assinar</a>
+        <a href="../perfil/perfil.php" class="btn-alert warning">Assinar</a>
     </div>
     <?php endif; ?>
 
@@ -799,6 +585,49 @@ $df_valor = $df_valor ?? 0;
         <a href="frota.php" class="btn-alert <?= $box_type ?>">Ver Frota</a>
     </div>
     <?php endif; ?>
+    
+    <?php if (($is_dp || $is_master) && $exibir_alerta): ?>
+<div class="container mt-4 px-2 px-md-3"> <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="d-flex flex-column flex-sm-row"> <div style="width: 10px; min-height: 10px; background: #b08d57;" class="d-none d-sm-block"></div>
+            <div style="height: 10px; background: #b08d57;" class="d-block d-sm-none w-100"></div> 
+            
+            <div class="card-body bg-white p-3 p-md-4"> <div class="d-flex align-items-center mb-3">
+                    <div class="rounded-circle bg-warning bg-opacity-10 p-2 me-3">
+                        <i class="bi bi-exclamation-triangle-fill text-warning fs-4"></i>
+                    </div>
+                    <div>
+                        <h5 class="fw-bold mb-0 text-dark" style="font-size: 1.1rem;">Atenção DP: Contratos de Experiência</h5>
+                        <p class="text-muted small mb-0">Pendências de efetivação para os próximos 7 dias:</p>
+                    </div>
+                </div>
+
+                <div class="row g-2 g-md-3"> <?php foreach($lista_alertas as $f): 
+                        $cor_vencido = ($f['dias_para_vencer'] < 0) ? 'text-danger' : 'text-dark';
+                        $bg_badge = ($f['dias_para_vencer'] < 0) ? 'bg-danger' : 'bg-warning text-dark';
+                    ?>
+                    <div class="col-12 col-sm-6 col-md-4"> <div class="p-3 border rounded-3 bg-light bg-opacity-50 h-100">
+                            <div class="fw-bold <?= $cor_vencido ?> text-truncate"><?= $f['nome_completo'] ?></div>
+                            <div class="d-flex justify-content-between align-items-center mt-2">
+                                <small class="text-muted"><i class="bi bi-calendar-check me-1"></i> <?= date('d/m/Y', strtotime($f['data_vencimento'])) ?></small>
+                                <span class="badge <?= $bg_badge ?> rounded-pill" style="font-size: 0.65rem;">
+                                    <?= ($f['dias_para_vencer'] < 0) ? 'Vencido' : 'Em ' . $f['dias_para_vencer'] . ' dias' ?>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                
+                <div class="mt-3 pt-3 border-top text-center text-md-end"> <a href="dp/gestao_dp.php" class="btn btn-sm btn-outline-dark rounded-pill px-4 fw-bold w-100 w-md-auto">
+                        Tratar no Painel de RH <i class="bi bi-arrow-right ms-1"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+<br>
 
     <!-- ── PERIOD SELECTOR ── -->
     <div style="display:flex;justify-content:flex-end;margin-bottom:1rem;">
