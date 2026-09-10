@@ -62,17 +62,80 @@ $kpis = [
 ];
 
 if ($colaborador) {
-    // ── Catálogo de treinamentos ativos ──
-    $catalogo = $conn->query(
-        "SELECT * FROM matriz_treinamentos_catalogo WHERE ativo = 1 ORDER BY categoria, codigo_nr, nome_treinamento"
-    )->fetch_all(MYSQLI_ASSOC);
+    $conn->query(
+        "UPDATE seguranca_treinamentos st
+         INNER JOIN matriz_treinamentos_catalogo mtc ON mtc.id = st.catalogo_id
+         SET st.data_vencimento = CASE
+                 WHEN mtc.validade_anos >= 99 THEN NULL
+                 ELSE DATE_ADD(st.data_treinamento, INTERVAL mtc.validade_anos YEAR)
+             END
+         WHERE st.matricula = '" . $conn->real_escape_string($selected_matricula) . "'
+           AND st.tipo_registro = 'R'
+           AND st.data_treinamento IS NOT NULL
+           AND mtc.ativo = 1"
+    );
+
+    // ── Obter GES do colaborador (pode estar em múltiplos grupos) ──
+    $stmt_ges = $conn->prepare("SELECT DISTINCT grupo_id FROM colaborador_grupo WHERE colaborador_id = (SELECT id FROM usuarios WHERE matricula = ?) LIMIT 10");
+    $stmt_ges->bind_param('s', $selected_matricula);
+    $stmt_ges->execute();
+    $ges_result = $stmt_ges->get_result();
+    $colaborador_ges = [];
+    while ($row = $ges_result->fetch_assoc()) {
+        $colaborador_ges[] = (int)$row['grupo_id'];
+    }
+    $stmt_ges->close();
+
+    // ── Catálogo: treinamentos previstos + qualquer um já realizado (válido) fora do previsto ──
+    if (!empty($colaborador_ges)) {
+        $ges_placeholders = implode(',', $colaborador_ges);
+        $catalogo = $conn->query(
+            "SELECT DISTINCT mtc.*
+             FROM matriz_treinamentos_catalogo mtc
+             WHERE mtc.ativo = 1 AND (
+                 -- Treinamentos previstos para o GES
+                 mtc.id IN (
+                     SELECT catalogo_id FROM matriz_treinamentos_ges WHERE ges_id IN ($ges_placeholders)
+                 )
+                 OR
+                 -- Treinamentos já realizados e válidos, mesmo que não estejam previstos
+                 mtc.id IN (
+                     SELECT DISTINCT st.catalogo_id FROM seguranca_treinamentos st
+                     WHERE st.matricula = '$selected_matricula'
+                     AND st.tipo_registro = 'R'
+                     AND (st.data_vencimento IS NULL OR st.data_vencimento >= CURDATE())
+                 )
+             )
+             ORDER BY mtc.categoria, mtc.codigo_nr, mtc.nome_treinamento"
+        )->fetch_all(MYSQLI_ASSOC);
+    } else {
+        // Fallback: se não tem GES atribuído, mostrar catálogo completo + cursos já realizados válidos
+        $catalogo = $conn->query(
+            "SELECT DISTINCT mtc.*
+             FROM matriz_treinamentos_catalogo mtc
+             WHERE mtc.ativo = 1 OR mtc.id IN (
+                 SELECT DISTINCT st.catalogo_id FROM seguranca_treinamentos st
+                 WHERE st.matricula = '$selected_matricula'
+                 AND st.tipo_registro = 'R'
+                 AND (st.data_vencimento IS NULL OR st.data_vencimento >= CURDATE())
+             )
+             ORDER BY mtc.categoria, mtc.codigo_nr, mtc.nome_treinamento"
+        )->fetch_all(MYSQLI_ASSOC);
+    }
     $kpis['total'] = count($catalogo);
 
-    // ── Execuções do colaborador no período ──
+    // ── Execuções do colaborador (válidas + período) ──
+    // Recupera:
+    // 1. Treinamentos REALIZADOS (R) que ainda são válidos hoje, independente do período filtrado
+    // 2. Treinamentos PLANEJADOS (P) dentro do período filtrado
     $stmt = $conn->prepare(
         "SELECT * FROM seguranca_treinamentos 
          WHERE matricula = ? 
-         AND data_treinamento BETWEEN ? AND ?
+         AND (
+             (tipo_registro = 'R' AND (data_vencimento IS NULL OR data_vencimento >= CURDATE()))
+             OR
+             (tipo_registro = 'P' AND data_treinamento BETWEEN ? AND ?)
+         )
          ORDER BY data_treinamento DESC"
     );
     $stmt->bind_param('sss', $selected_matricula, $data_ini_sql, $data_fim_sql);

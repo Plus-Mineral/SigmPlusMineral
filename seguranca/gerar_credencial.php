@@ -5,6 +5,10 @@ require_once(__DIR__ . '/../cfg/seguranca_config.php');
 
 $matricula = $_GET['matricula'] ?? '';
 
+if (!function_exists('dividirTreinosEmPaginas')) {
+    require_once __DIR__ . '/../cfg/seguranca_config.php';
+}
+
 // 1. BUSCA DADOS BÁSICOS DO COLABORADOR
 $sql_user = "SELECT * FROM usuarios WHERE matricula = ? LIMIT 1";
 $stmt = $conn->prepare($sql_user);
@@ -20,8 +24,8 @@ list($treinos_ativos, $dados_extras) = buscarTreinamentosAtivos($conn, $matricul
 // 3. PROCESSAMENTO DA FILA ÚNICA (Frente e Verso)
 $treinos_habilitados = processarTreinamentosHabilitados($treinos_ativos, $icones_map, $todos_possiveis);
 
-// Separação dinâmica: 6 para a frente, o restante para o verso
-list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados, 6);
+// Separação dinâmica em páginas de até 12 itens: 6 na frente e 6 no verso
+$paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
 ?>
 
 <!DOCTYPE html>
@@ -78,6 +82,15 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
         flex-wrap: wrap; 
         gap: 40px; 
         justify-content: center; 
+    }
+
+    .pagina-credencial {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 40px;
+        justify-content: center;
+        margin-bottom: 30px;
+        page-break-after: always;
     }
     
     .cartao { 
@@ -262,13 +275,18 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
         } 
         
         /* Ajusta o container para exibir LADO A LADO */
-        .container-credenciais { 
+        .container-credenciais, .pagina-credencial {
             display: flex !important; 
             flex-direction: row !important; 
             flex-wrap: nowrap !important;
             gap: 15px; /* Pequeno espaço entre frente e verso para o corte */
             justify-content: center;
-        } 
+        }
+
+        .pagina-credencial {
+            page-break-after: always;
+            margin-bottom: 0;
+        }
         
         /* Configurações do cartão para impressão */
         .cartao { 
@@ -308,96 +326,98 @@ list($treinos_frente, $treinos_verso) = separarFrenteVerso($treinos_habilitados,
 
 
 <div class="container-credenciais">
-    
-    <div class="cartao">
-        <div class="furo-cordao"></div><br>
-        <div class="header-logos">
-            <div></div>
-            <div class="logo-box"><img src="../img/logo_itaminas.png" style="max-width: 100%;"></div>
-            <div class="logo-box"><img src="../img/logo_plus.png" style="max-width: 170%;"></div>
-            <div class="foto-box">
-                <?php if(!empty($user['foto_perfil'])): ?>
-                    <img src="../perfil/img/<?= $user['foto_perfil'] ?>" style="max-width: 70%; object-fit: cover;">
-                <?php else: ?>
-                    <span style="font-size: 12px; color: #ccc;">FOTO</span>
-                <?php endif; ?>
+    <?php foreach ($paginas_credenciais as $paginaIndex => $pagina): ?>
+        <div class="pagina-credencial">
+            <div class="cartao">
+                <div class="furo-cordao"></div><br>
+                <div class="header-logos">
+                    <div></div>
+                    <div class="logo-box"><img src="../img/logo_itaminas.png" style="max-width: 100%;"></div>
+                    <div class="logo-box"><img src="../img/logo_plus.png" style="max-width: 170%;"></div>
+                    <div class="foto-box">
+                        <?php if(!empty($user['foto_perfil'])): ?>
+                            <img src="../perfil/img/<?= $user['foto_perfil'] ?>" style="max-width: 70%; object-fit: cover;">
+                        <?php else: ?>
+                            <span style="font-size: 12px; color: #ccc;">FOTO</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                
+                <div class="barra-titulo">Crachá Funcional<?php if (count($paginas_credenciais) > 1): ?> - Página <?= $paginaIndex + 1 ?><?php endif; ?></div>
+                
+                <div class="info-container">
+                    <div class="campo-info"><strong>Nome Completo</strong><span><?= mb_strtoupper($user['nome_completo']) ?></span></div>
+                    <div style="display: flex; gap: 6px;">
+                        <div class="campo-info" style="flex: 1;"><strong>Matrícula</strong><span><?= $user['matricula'] ?></span></div>
+                        <div class="campo-info" style="flex: 1;"><strong>Setor</strong><span><?= mb_strtoupper($user['setor']) ?></span></div>
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <div class="campo-info" style="flex: 1;"><strong>Função</strong><span><?= mb_strtoupper($user['funcao'] ?? '---') ?></span></div>
+                        <?php $corAso = getCorStatus($dados_extras['aso']); ?>
+                        <div class="status-badge" style="color: <?= $corAso ?>; border: 1px solid <?= $corAso ?>;">
+                            <strong>VENCIMENTO ASO</strong>
+                            <span><?= $dados_extras['aso'] ?></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="secao-titulo">Autorizações</div>
+                
+                <div class="grid-treinos">
+                    <?php foreach ($pagina['frente'] as $item): ?>
+                        <div class="item-treino" style="border-color: <?= $item['cor'] ?>;">
+                            <div class="treino-icon">
+                                <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
+                            </div>
+                            <div class="treino-nome"><?= $item['nome'] ?></div>
+                            <div class="treino-val" style="color: <?= $item['cor'] ?>;">
+                                <?= $item['validade'] ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
             </div>
-        </div>
-        
-        <div class="barra-titulo">Crachá Funcional</div>
-        
-        <div class="info-container">
-            <div class="campo-info"><strong>Nome Completo</strong><span><?= mb_strtoupper($user['nome_completo']) ?></span></div>
-            <div style="display: flex; gap: 6px;">
-                <div class="campo-info" style="flex: 1;"><strong>Matrícula</strong><span><?= $user['matricula'] ?></span></div>
-                <div class="campo-info" style="flex: 1;"><strong>Setor</strong><span><?= mb_strtoupper($user['setor']) ?></span></div>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-                <div class="campo-info" style="flex: 1;"><strong>Função</strong><span><?= mb_strtoupper($user['funcao'] ?? '---') ?></span></div>
-                <?php $corAso = getCorStatus($dados_extras['aso']); ?>
-                <div class="status-badge" style="color: <?= $corAso ?>; border: 1px solid <?= $corAso ?>;">
-                    <strong>VENCIMENTO ASO</strong>
-                    <span><?= $dados_extras['aso'] ?></span>
+
+            <div class="cartao">
+                <div class="furo-cordao"></div><br><br>
+                <div class="secao-titulo" style="background: #444;">Treinamentos Adicionais</div>
+                
+                <div class="grid-treinos">
+                    <?php if (empty($pagina['verso'])): ?>
+                        <div style="text-align: center; color: #ccc; margin-top: 20px; font-size: 12px;">Nenhum treinamento adicional habilitado.</div>
+                    <?php else: ?>
+                        <?php foreach ($pagina['verso'] as $item): ?>
+                            <div class="item-treino" style="border-color: <?= $item['cor'] ?>;">
+                                <div class="treino-icon">
+                                    <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
+                                </div>
+                                <div class="treino-nome"><?= $item['nome'] ?></div>
+                                <div class="treino-val" style="color: <?= $item['cor'] ?>;">
+                                    <?= $item['validade'] ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+
+                <div class="footer-emergencia">RAMAIS DE EMERGÊNCIA</div>
+                <div style="text-align: center; font-size: 10px; padding: 8px; background: #f8f9fa; line-height: 1.4;">
+                    <strong>SESMT Itaminas: (31) 99539-2538</strong><br>
+                    Portaria: 200 | Ambulatório: 202
+                </div>
+                <div class="footer-emergencia">Contato SSO Plus Mineral</div>
+                <div style="text-align: center; font-size: 10px; padding: 8px; background: #f8f9fa; line-height: 1.4;">
+                    <strong>(16) 99111-6040</strong>
+                </div>
+                
+                <div style="text-align: center; padding: 25px; margin-top: auto;">
+                    <div style="border-top: 1px solid #000; width: 80%; margin: 0 auto; font-size: 9px; font-weight: bold; padding-top: 5px; text-transform: uppercase;">
+                        Responsável Técnico SSMA Plus Mineral
+                    </div>
                 </div>
             </div>
         </div>
-
-        <div class="secao-titulo">Autorizações</div>
-        
-        <div class="grid-treinos">
-            <?php foreach ($treinos_frente as $item): ?>
-                <div class="item-treino" style="border-color: <?= $item['cor'] ?>;">
-                    <div class="treino-icon">
-                        <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
-                    </div>
-                    <div class="treino-nome"><?= $item['nome'] ?></div>
-                    <div class="treino-val" style="color: <?= $item['cor'] ?>;">
-                        <?= $item['validade'] ?>
-                    </div>
-                </div>
-            <?php endforeach; ?>
-        </div>
-    </div>
-
-    <div class="cartao">
-        <div class="furo-cordao"></div><br><br>
-        <div class="secao-titulo" style="background: #444;">Treinamentos Adicionais</div>
-        
-        <div class="grid-treinos">
-            <?php if (empty($treinos_verso)): ?>
-                <div style="text-align: center; color: #ccc; margin-top: 20px; font-size: 12px;">Nenhum treinamento adicional habilitado.</div>
-            <?php else: ?>
-                <?php foreach ($treinos_verso as $item): ?>
-                    <div class="item-treino" style="border-color: <?= $item['cor'] ?>;">
-                        <div class="treino-icon">
-                            <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
-                        </div>
-                        <div class="treino-nome"><?= $item['nome'] ?></div>
-                        <div class="treino-val" style="color: <?= $item['cor'] ?>;">
-                            <?= $item['validade'] ?>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-            <?php endif; ?>
-        </div>
-
-        <div class="footer-emergencia">RAMAIS DE EMERGÊNCIA</div>
-        <div style="text-align: center; font-size: 10px; padding: 8px; background: #f8f9fa; line-height: 1.4;">
-            <strong>SESMT Itaminas: (31) 99539-2538</strong><br>
-            Portaria: 200 | Ambulatório: 202
-        </div>
-        <div class="footer-emergencia">Contato SSO Plus Mineral</div>
-        <div style="text-align: center; font-size: 10px; padding: 8px; background: #f8f9fa; line-height: 1.4;">
-            <strong>(16) 99111-6040</strong>
-        </div>
-        
-        <div style="text-align: center; padding: 25px; margin-top: auto;">
-            <div style="border-top: 1px solid #000; width: 80%; margin: 0 auto; font-size: 9px; font-weight: bold; padding-top: 5px; text-transform: uppercase;">
-                Responsável Técnico SSMA Plus Mineral
-            </div>
-        </div>
-    </div>
-
+    <?php endforeach; ?>
 </div>
 
 </body>

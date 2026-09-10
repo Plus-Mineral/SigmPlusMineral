@@ -7,6 +7,8 @@
 require_once('../auth.php');
 checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/matriz_helpers.php');
+garantirMatrizTreinamentos($conn);
 
 // ── Vigência Configurável ────────────────────────────────────────────────────
 $vig_mes_cur = (int)date('n');
@@ -37,16 +39,36 @@ $total_catalogo = $conn->query(
     "SELECT COUNT(*) FROM matriz_treinamentos_catalogo WHERE ativo = 1"
 )->fetch_row()[0] ?? 0;
 
-// Treinamentos realizados no ciclo
-$sql_realizados = "SELECT COUNT(*) FROM seguranca_treinamentos
-                   WHERE tipo_registro = 'R'
-                   AND data_treinamento BETWEEN '$data_ini_sql' AND '$data_fim_sql'";
+// Treinamentos realizados no ciclo (somente colaboradores ativos)
+$sql_realizados = "SELECT COUNT(*)
+                   FROM seguranca_treinamentos t
+                   INNER JOIN usuarios u ON u.matricula = t.matricula
+                   WHERE t.tipo_registro = 'R'
+                     AND u.status_conta = 'Ativo'
+                     AND u.visibilidade != 'fantasma'
+                     AND t.data_treinamento BETWEEN '$data_ini_sql' AND '$data_fim_sql'";
 $total_realizados = $conn->query($sql_realizados)->fetch_row()[0] ?? 0;
 
-// Treinamentos planejados no ciclo
-$sql_planejados = "SELECT COUNT(*) FROM seguranca_treinamentos
-                   WHERE tipo_registro = 'P'
-                   AND data_treinamento BETWEEN '$data_ini_sql' AND '$data_fim_sql'";
+// Treinamentos planejados no ciclo (somente colaboradores ativos)
+// O planejado deve corresponder ao treinamento realizado com vencimento em 7 dias
+$sql_planejados = "SELECT COUNT(*)
+                   FROM seguranca_treinamentos t
+                   INNER JOIN usuarios u ON u.matricula = t.matricula
+                   WHERE t.tipo_registro = 'P'
+                     AND u.status_conta = 'Ativo'
+                     AND u.visibilidade != 'fantasma'
+                     AND t.data_treinamento BETWEEN '$data_ini_sql' AND '$data_fim_sql'
+                     AND EXISTS (
+                         SELECT 1
+                         FROM seguranca_treinamentos r
+                         INNER JOIN usuarios ur ON ur.matricula = r.matricula
+                         WHERE r.tipo_registro = 'R'
+                           AND ur.status_conta = 'Ativo'
+                           AND ur.visibilidade != 'fantasma'
+                           AND r.matricula = t.matricula
+                           AND r.catalogo_id = t.catalogo_id
+                           AND DATE_SUB(r.data_vencimento, INTERVAL 7 DAY) = t.data_treinamento
+                     )";
 $total_planejados = $conn->query($sql_planejados)->fetch_row()[0] ?? 0;
 
 // Conformidade: realizados / (planejados + realizados)
@@ -55,17 +77,30 @@ $pct_conformidade = $total_executados > 0
     ? round(($total_realizados / $total_executados) * 100)
     : 0;
 
-// Treinamentos vencidos (colaboradores ativos)
+// Treinamentos vencidos (colaboradores ativos com a última realização 'R' vencida)
 $sql_vencidos = "SELECT COUNT(DISTINCT t.matricula) as total
                  FROM seguranca_treinamentos t
                  INNER JOIN usuarios u ON u.matricula = t.matricula
                  WHERE u.status_conta = 'Ativo'
-                 AND u.visibilidade != 'fantasma'
-                 AND t.bloqueia_credencial = 1
-                 AND t.data_vencimento < CURDATE()";
+                   AND u.visibilidade != 'fantasma'
+                   AND t.tipo_registro = 'R'
+                   AND t.data_vencimento IS NOT NULL
+                   AND t.data_vencimento < CURDATE()
+                   AND t.id = (
+                       SELECT r2.id
+                       FROM seguranca_treinamentos r2
+                       WHERE r2.matricula = t.matricula
+                         AND (
+                             (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                             OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+                         )
+                         AND r2.tipo_registro = 'R'
+                       ORDER BY r2.data_treinamento DESC, r2.id DESC
+                       LIMIT 1
+                   )";
 $total_vencidos = $conn->query($sql_vencidos)->fetch_row()[0] ?? 0;
 
-// Treinamentos que vencem nos próximos 30 dias
+// Treinamentos que vencem nos próximos 30 dias (somente última realização 'R')
 $sql_alertas = "SELECT u.matricula, u.nome_completo, u.setor,
                        t.nome_treinamento,
                        t.data_vencimento,
@@ -73,20 +108,36 @@ $sql_alertas = "SELECT u.matricula, u.nome_completo, u.setor,
                 FROM seguranca_treinamentos t
                 INNER JOIN usuarios u ON u.matricula = t.matricula
                 WHERE u.status_conta = 'Ativo'
-                AND u.visibilidade != 'fantasma'
-                AND t.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                  AND u.visibilidade != 'fantasma'
+                  AND t.tipo_registro = 'R'
+                  AND t.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                  AND t.id = (
+                      SELECT r2.id
+                      FROM seguranca_treinamentos r2
+                      WHERE r2.matricula = t.matricula
+                        AND (
+                            (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                            OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+                        )
+                        AND r2.tipo_registro = 'R'
+                      ORDER BY r2.data_treinamento DESC, r2.id DESC
+                      LIMIT 1
+                  )
                 ORDER BY t.data_vencimento ASC
                 LIMIT 20";
 $stmt_alertas = $conn->prepare($sql_alertas);
 $stmt_alertas->execute();
 $alertas = $stmt_alertas->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// Realizados por mês (últimos 12 meses para o gráfico)
-$sql_graf = "SELECT DATE_FORMAT(data_treinamento, '%Y-%m') as mes,
+// Realizados por mês (últimos 12 meses para o gráfico, somente ativos)
+$sql_graf = "SELECT DATE_FORMAT(t.data_treinamento, '%Y-%m') as mes,
                     COUNT(*) as total
-             FROM seguranca_treinamentos
-             WHERE tipo_registro = 'R'
-             AND data_treinamento >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)
+             FROM seguranca_treinamentos t
+             INNER JOIN usuarios u ON u.matricula = t.matricula
+             WHERE t.tipo_registro = 'R'
+               AND u.status_conta = 'Ativo'
+               AND u.visibilidade != 'fantasma'
+               AND t.data_treinamento >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)
              GROUP BY mes ORDER BY mes ASC";
 $res_graf = $conn->query($sql_graf);
 $graf_labels = [];
@@ -96,11 +147,13 @@ while ($r = $res_graf->fetch_assoc()) {
     $graf_values[] = (int)$r['total'];
 }
 
-// Últimas execuções registradas
+// Últimas execuções registradas (somente colaboradores ativos)
 $sql_ultimas = "SELECT t.nome_treinamento, t.data_treinamento, t.tipo_registro,
                        t.carga_horaria, u.nome_completo, u.setor
                 FROM seguranca_treinamentos t
-                LEFT JOIN usuarios u ON u.matricula = t.matricula
+                INNER JOIN usuarios u ON u.matricula = t.matricula
+                WHERE u.status_conta = 'Ativo'
+                  AND u.visibilidade != 'fantasma'
                 ORDER BY t.data_registro DESC LIMIT 10";
 $ultimas = $conn->query($sql_ultimas)->fetch_all(MYSQLI_ASSOC);
 
@@ -116,10 +169,22 @@ foreach ($hist_anos as $ha) {
         $hdt_fim = date('Y-m-t', mktime(0,0,0,$hfim,1,$ha));
         if ($hdt_fim >= date('Y-m-01')) continue; // só passado
         $hreal = $conn->query(
-            "SELECT COUNT(*) FROM seguranca_treinamentos WHERE tipo_registro='R' AND data_treinamento BETWEEN '$hdt_ini' AND '$hdt_fim'"
+            "SELECT COUNT(*)
+             FROM seguranca_treinamentos t
+             INNER JOIN usuarios u ON u.matricula = t.matricula
+             WHERE t.tipo_registro='R'
+               AND u.status_conta = 'Ativo'
+               AND u.visibilidade != 'fantasma'
+               AND t.data_treinamento BETWEEN '$hdt_ini' AND '$hdt_fim'"
         )->fetch_row()[0] ?? 0;
         $hplan = $conn->query(
-            "SELECT COUNT(*) FROM seguranca_treinamentos WHERE tipo_registro='P' AND data_treinamento BETWEEN '$hdt_ini' AND '$hdt_fim'"
+            "SELECT COUNT(*)
+             FROM seguranca_treinamentos t
+             INNER JOIN usuarios u ON u.matricula = t.matricula
+             WHERE t.tipo_registro='P'
+               AND u.status_conta = 'Ativo'
+               AND u.visibilidade != 'fantasma'
+               AND t.data_treinamento BETWEEN '$hdt_ini' AND '$hdt_fim'"
         )->fetch_row()[0] ?? 0;
         $historico_periodos[] = [
             'label' => "$hl/$ha",
@@ -432,9 +497,9 @@ $historico_periodos = array_reverse($historico_periodos);
     <div class="alert-strip danger">
         <i class="bi bi-exclamation-triangle-fill"></i>
         <div>
-            <strong><?= $total_vencidos ?> colaborador(es)</strong> com treinamentos que bloqueiam credencial
+            <strong><?= $total_vencidos ?> colaborador(es)</strong> com treinamentos
             <strong>vencidos</strong>. Regularize imediatamente.
-            <a href="../seguranca/seguranca_dashboard.php" style="color:var(--danger); margin-left:0.5rem;">Ver detalhes →</a>
+            <a href="matriz.php" style="color:var(--danger); margin-left:0.5rem;">Ver detalhes →</a>
         </div>
     </div>
     <?php endif; ?>
@@ -497,10 +562,10 @@ $historico_periodos = array_reverse($historico_periodos);
                 <div class="kpi-sub"><?= $total_realizados ?> de <?= $total_executados ?> concluídos</div>
             </div>
         </div>
-        <div class="kpi-card" onclick="openKpiModal('vencidos', 'Credenciais Vencidas')" style="animation-delay:0.24s">
+        <div class="kpi-card" onclick="openKpiModal('vencidos', 'Treinamentos Vencidos')" style="animation-delay:0.24s">
             <div class="kpi-icon <?= $total_vencidos > 0 ? 'danger' : 'success' ?>"><i class="bi bi-shield-<?= $total_vencidos > 0 ? 'x' : 'check' ?>"></i></div>
             <div class="kpi-body">
-                <div class="kpi-label">Credenciais Vencidas</div>
+                <div class="kpi-label">Treinamentos Vencidos</div>
                 <div class="kpi-value" style="color:var(--<?= $total_vencidos > 0 ? 'danger' : 'success' ?>)"><?= $total_vencidos ?></div>
                 <div class="kpi-sub">Colaboradores afetados</div>
             </div>
@@ -513,7 +578,6 @@ $historico_periodos = array_reverse($historico_periodos);
                 <div class="kpi-sub">Treinamentos</div>
             </div>
         </div>
-    </div>
     </div>
 
     <!-- GRÁFICO + ALERTAS -->

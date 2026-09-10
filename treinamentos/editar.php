@@ -9,8 +9,6 @@ checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/cursos_segurança.php');
 
-syncCatalogoSeguranca($conn);
-
 $mensagem = '';
 $msg_tipo = '';
 
@@ -55,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $observacoes      = sanitizeInput($_POST['observacoes'] ?? '');
         $data_vencimento  = sanitizeInput($_POST['data_vencimento'] ?? '') ?: null;
         $carga_horaria    = (int)($_POST['carga_horaria'] ?? 0);
-        $bloqueia         = isset($_POST['bloqueia_credencial']) ? 1 : 0;
+        $bloqueia         = 0; // Determinado no gerenciamento de vínculos do GES
 
         // Validações
         $erros = [];
@@ -348,9 +346,6 @@ $csrf = generateCsrfToken();
             </div>
             <div style="margin-top:.75rem;">
                 <label class="checkbox-wrapper">
-                    <input type="checkbox" name="bloqueia_credencial" value="1"
-                           <?= !empty($registro['bloqueia_credencial']) ? 'checked' : '' ?>>
-                    <span>Bloqueia credencial se vencido</span>
                 </label>
             </div>
         </div>

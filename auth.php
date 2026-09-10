@@ -153,34 +153,36 @@ if ($cargos_data && $cargos_data->num_rows > 0) {
 
 // 4. MAPEAMENTO DE VARIÁVEIS BOOLEANAS (USO EM DASHBOARDS E ELEMENTOS DE UI)
 // Captura a função de forma segura
-$funcao_atual = isset($_SESSION['funcao']) ? $_SESSION['funcao'] : 'Restrito';
+$funcao_atual = isset($_SESSION['funcao']) ? trim((string)$_SESSION['funcao']) : 'Restrito';
 
-$is_master      = in_array($funcao_atual, $acesso_master);
-$is_gerente     = in_array($funcao_atual, $acesso_gerencial);
-$is_admin       = in_array($funcao_atual, $acesso_administrativo);
-$is_dp          = in_array($funcao_atual, $acesso_dp); 
-$is_qualidade   = in_array($funcao_atual, $acesso_qualidade);
-$is_supervisor  = in_array($funcao_atual, $acesso_supervisao);
-$is_seguranca  = in_array($funcao_atual, $acesso_seguranca);
-$is_lider       = in_array($funcao_atual, $acesso_lideranca);
-$is_operacional = in_array($funcao_atual, $acesso_operacional);
-$is_logistico   = in_array($funcao_atual, $acesso_logistico);
-$is_tecnico     = in_array($funcao_atual, $acesso_tecnico);
-$is_mecanica     = in_array($funcao_atual, $acesso_mecanica);
-$is_eletrica     = in_array($funcao_atual,$acesso_eletrica);
-$is_almoxarife     = in_array($funcao_atual, $acesso_almoxarife);
-$is_restrito    = in_array($funcao_atual, $acesso_restrito);
-$is_treinamentos = in_array($funcao_atual, $acesso_treinamentos);
+$is_master      = is_array($acesso_master) ? in_array($funcao_atual, $acesso_master, true) : false;
+$is_gerente     = is_array($acesso_gerencial) ? in_array($funcao_atual, $acesso_gerencial, true) : false;
+$is_admin       = is_array($acesso_administrativo) ? in_array($funcao_atual, $acesso_administrativo, true) : false;
+$is_dp          = is_array($acesso_dp) ? in_array($funcao_atual, $acesso_dp, true) : false;
+$is_qualidade   = is_array($acesso_qualidade) ? in_array($funcao_atual, $acesso_qualidade, true) : false;
+$is_supervisor  = is_array($acesso_supervisao) ? in_array($funcao_atual, $acesso_supervisao, true) : false;
+$is_seguranca   = is_array($acesso_seguranca) ? in_array($funcao_atual, $acesso_seguranca, true) : false;
+$is_lider       = is_array($acesso_lideranca) ? in_array($funcao_atual, $acesso_lideranca, true) : false;
+$is_operacional = is_array($acesso_operacional) ? in_array($funcao_atual, $acesso_operacional, true) : false;
+$is_logistico   = is_array($acesso_logistico) ? in_array($funcao_atual, $acesso_logistico, true) : false;
+$is_tecnico     = is_array($acesso_tecnico) ? in_array($funcao_atual, $acesso_tecnico, true) : false;
+$is_mecanica    = is_array($acesso_mecanica) ? in_array($funcao_atual, $acesso_mecanica, true) : false;
+$is_eletrica    = is_array($acesso_eletrica) ? in_array($funcao_atual, $acesso_eletrica, true) : false;
+$is_almoxarife  = is_array($acesso_almoxarife) ? in_array($funcao_atual, $acesso_almoxarife, true) : false;
+$is_restrito    = is_array($acesso_restrito) ? in_array($funcao_atual, $acesso_restrito, true) : false;
+$is_treinamentos = is_array($acesso_treinamentos) ? in_array($funcao_atual, $acesso_treinamentos, true) : false;
 
 /**
  * 5. FUNÇÃO DE VALIDAÇÃO DE ACESSO A PÁGINAS
  */
 function checkPageAccess($grupo_autorizado) {
     // Acessa a função da sessão de forma segura
-    $funcao_usuario = isset($_SESSION['funcao']) ? $_SESSION['funcao'] : 'Restrito';
-    
-    if (!in_array($funcao_usuario, $grupo_autorizado)) {
+    $funcao_usuario = isset($_SESSION['funcao']) ? trim((string)$_SESSION['funcao']) : 'Restrito';
+    $permissoes = is_array($grupo_autorizado) ? $grupo_autorizado : [];
+
+    if (!in_array($funcao_usuario, $permissoes, true)) {
         // Log de tentativa de acesso (opcional)
+        error_log('Acesso negado para funcao: ' . $funcao_usuario . ' em ' . ($_SERVER['REQUEST_URI'] ?? 'unknown'));
         header("Location: dashboard.php?erro=acesso_negado");
         exit();
     }

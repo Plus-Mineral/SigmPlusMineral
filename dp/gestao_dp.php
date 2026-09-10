@@ -380,6 +380,9 @@ $usuarios = $conn->query($sql_listagem);
             <a href="../dp/rh_analise_ia.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
                 <i class="bi bi-robot me-2"></i> Triagem com IA
             </a>
+            <a href="aprd/index.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
+                <i class="bi bi-shield-check me-2"></i> Análise APRD
+            </a>
             <a href="rh_ranking.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
                 <i class="bi bi-robot me-2"></i> Currículos analizados
             </a>

@@ -41,9 +41,16 @@ $curlError = curl_error($ch);
 curl_close($ch);
 
 if ($response === false) {
+    error_log('[IA] Falha cURL: ' . $curlError);
     http_response_code(502);
     echo json_encode(['success' => false, 'error' => 'Falha na comunicação com OpenAI.', 'details' => $curlError]);
     exit();
+}
+
+if (($httpCode ?: 200) >= 400) {
+    $erroApi = json_decode($response, true);
+    $failedGeneration = $erroApi['error']['failed_generation'] ?? $erroApi['failed_generation'] ?? null;
+    error_log('[IA] HTTP ' . ($httpCode ?: 200) . ' | model=' . ($payload['model'] ?? 'não informado') . ' | message=' . ($erroApi['error']['message'] ?? 'sem mensagem') . ' | failed_generation=' . ($failedGeneration ?: 'não informado'));
 }
 
 http_response_code($httpCode ?: 200);

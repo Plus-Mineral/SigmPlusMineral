@@ -7,6 +7,9 @@
 require_once('../auth.php');
 checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/matriz_helpers.php');
+garantirMatrizTreinamentos($conn);
+sincronizarMatrizTreinamentos($conn);
 
 // ── Vigência Configurável ────────────────────────────────────────────
 $vig_mes_cur = (int)date('n');
@@ -76,19 +79,30 @@ if ($params_cat) {
 $stmt_cat->execute();
 $catalogo = $stmt_cat->get_result()->fetch_all(MYSQLI_ASSOC);
 
-// Execuções no período — agrupadas por catalogo_id + mes + tipo
-$sql_exec = "SELECT t.catalogo_id,
-                    DATE_FORMAT(t.data_treinamento, '%Y-%m') as mes,
+// Execuções no período — usa mes_referencia para garantir que todos R e P do período apareçam
+// (mes_referencia = YYYY-MM-01, sempre preenchido ao cadastrar/sincronizar)
+$mes_ini_sql = date('Y-m-01', $dt_ini);
+$mes_fim_sql = date('Y-m-01', $dt_fim);
+
+$sql_exec = "SELECT t.id,
+                    t.catalogo_id,
+                    t.data_treinamento,
+                    t.data_vencimento,
+                    COALESCE(DATE_FORMAT(t.mes_referencia, '%Y-%m'), DATE_FORMAT(t.data_treinamento, '%Y-%m')) as mes,
                     t.tipo_registro,
                     t.matricula,
                     u.nome_completo
              FROM seguranca_treinamentos t
              LEFT JOIN usuarios u ON u.matricula = t.matricula
-             WHERE t.data_treinamento BETWEEN ? AND ?
-             AND t.catalogo_id IS NOT NULL";
+             WHERE (
+                 (t.mes_referencia IS NOT NULL AND t.mes_referencia BETWEEN ? AND ?)
+                 OR (t.mes_referencia IS NULL AND t.data_treinamento BETWEEN ? AND ?)
+             )
+             AND t.catalogo_id IS NOT NULL
+             AND t.catalogo_id > 0";
 
-$exec_params = [$data_ini_sql, $data_fim_sql];
-$exec_types  = 'ss';
+$exec_params = [$mes_ini_sql, $mes_fim_sql, $data_ini_sql, $data_fim_sql];
+$exec_types  = 'ssss';
 
 if ($filtro_matricula) {
     $sql_exec   .= " AND t.matricula = ?";
@@ -102,9 +116,73 @@ $stmt_exec->bind_param($exec_types, ...$exec_params);
 $stmt_exec->execute();
 $execucoes_raw = $stmt_exec->get_result()->fetch_all(MYSQLI_ASSOC);
 
+// Sobreposição na Matriz:
+// Se houver um treinamento TIPO R registrado em data anterior ao TIPO P gerado automaticamente,
+// esse TIPO R sobrepõe o P antigo e move o agendamento P para a nova data planejada do TIPO R.
+
+// 1. Identificar o último 'R' para cada colaborador e catálogo
+$ultimo_r_por_colab = [];
+foreach ($execucoes_raw as $e) {
+    if (($e['tipo_registro'] ?? '') === 'R') {
+        $key = $e['matricula'] . '_' . ($e['catalogo_id'] ?? 0);
+        if (!isset($ultimo_r_por_colab[$key]) || $e['data_treinamento'] > $ultimo_r_por_colab[$key]['data_treinamento']) {
+            $ultimo_r_por_colab[$key] = $e;
+        }
+    }
+}
+
+// 2. Filtrar e reposicionar execuções
+$execucoes_ajustadas = [];
+$p_adicionados = [];
+
+foreach ($execucoes_raw as $e) {
+    $cid = $e['catalogo_id'] ?? 0;
+    $tipo = $e['tipo_registro'] ?? 'R';
+    $mat = $e['matricula'];
+    $key = $mat . '_' . $cid;
+
+    if ($tipo === 'R') {
+        $execucoes_ajustadas[] = $e;
+
+        // Ao realizar o R, garantir que o P seja posicionado na nova data planejada derivada do R
+        if (!empty($e['data_vencimento'])) {
+            $nova_data_p = date('Y-m-d', strtotime($e['data_vencimento'] . ' -7 days'));
+            $novo_mes_p = date('Y-m', strtotime($nova_data_p));
+
+            // Verifica se a nova data cai na vigência exibida
+            if ($nova_data_p >= $data_ini_sql && $nova_data_p <= $data_fim_sql && !isset($p_adicionados[$key][$novo_mes_p])) {
+                $execucoes_ajustadas[] = [
+                    'id' => 0,
+                    'catalogo_id' => $cid,
+                    'data_treinamento' => $nova_data_p,
+                    'data_vencimento' => $e['data_vencimento'],
+                    'mes' => $novo_mes_p,
+                    'tipo_registro' => 'P',
+                    'matricula' => $mat,
+                    'nome_completo' => $e['nome_completo']
+                ];
+                $p_adicionados[$key][$novo_mes_p] = true;
+            }
+        }
+    } elseif ($tipo === 'P') {
+        // Se existe um R para o mesmo colaborador e treinamento:
+        if (isset($ultimo_r_por_colab[$key])) {
+            $ur = $ultimo_r_por_colab[$key];
+            // Se o P tem data <= data do R (R foi antecipado ou ocorreu depois do P),
+            // ou se o P é anterior à nova data planejada do R, ele foi sobreposto e não deve aparecer na data antiga
+            $nova_data_p = !empty($ur['data_vencimento']) ? date('Y-m-d', strtotime($ur['data_vencimento'] . ' -7 days')) : null;
+            if ($e['data_treinamento'] <= $ur['data_treinamento'] || ($nova_data_p && $e['data_treinamento'] < $nova_data_p)) {
+                // Sobreposto pelo novo R: desconsidera da data antiga
+                continue;
+            }
+        }
+        $execucoes_ajustadas[] = $e;
+    }
+}
+
 // Indexar execuções: [catalogo_id][mes] => [tipo] => array de colaboradores ['matricula', 'nome_completo']
 $grid = [];
-foreach ($execucoes_raw as $e) {
+foreach ($execucoes_ajustadas as $e) {
     $cid  = $e['catalogo_id'] ?? 0;
     $mes  = $e['mes'];
     $tipo = $e['tipo_registro'] ?? 'R';
@@ -114,7 +192,10 @@ foreach ($execucoes_raw as $e) {
     if (!isset($grid[$cid][$mes][$tipo])) {
         $grid[$cid][$mes][$tipo] = [];
     }
-    $grid[$cid][$mes][$tipo][] = $e['nome_completo'] . ' (' . $e['matricula'] . ')';
+    $label_colab = $e['nome_completo'] . ' (' . $e['matricula'] . ')';
+    if (!in_array($label_colab, $grid[$cid][$mes][$tipo], true)) {
+        $grid[$cid][$mes][$tipo][] = $label_colab;
+    }
 }
 
 // Execuções sem catalogo_id (registros legados)
@@ -253,11 +334,16 @@ $ano_max = (int)date('Y') + 3;
         .cell-mes { text-align:center; vertical-align:middle; min-width:56px; }
         .cell-chip {
             display:inline-flex; align-items:center; justify-content:center;
-            width:28px; height:28px; border-radius:5px;
+            min-width:28px; width:28px; height:28px; border-radius:5px;
+            padding:0.15rem 0.2rem;
             font-family:'Barlow Condensed',sans-serif; font-size:0.8rem; font-weight:700;
-            cursor:pointer; transition:transform 0.15s;
+            cursor:pointer; transition:transform 0.15s; white-space:nowrap;
         }
         .cell-chip:hover { transform:scale(1.2); }
+        .cell-chip.counts {
+            width:auto; min-width:64px; height:auto; min-height:28px; padding:0.25rem 0.45rem;
+            font-size:0.72rem; letter-spacing:0.02em;
+        }
         .chip-R  { background:var(--success-bg); color:var(--success); border:1px solid rgba(76,175,80,0.3); }
         .chip-P  { background:var(--info-bg); color:var(--info); border:1px solid rgba(91,155,213,0.3); }
         .chip-PR { background:rgba(200,169,110,0.2); color:var(--ore); border:1px solid var(--border); }
@@ -269,15 +355,97 @@ $ano_max = (int)date('Y') + 3;
 
         /* Print styles */
         @media print {
+            @page {
+                size: A4 landscape;
+                margin: 8mm;
+            }
+
+            html, body {
+                background: #ffffff !important;
+                color: #111111 !important;
+                overflow: visible !important;
+            }
+
             .topbar, .toolbar, .btn-nav, .legend { display:none!important; }
-            body, main { background:white!important; color:black!important; }
-            .matriz-table { font-size:9px!important; }
+            main {
+                padding: 0 !important;
+                overflow: visible !important;
+                max-width: none !important;
+            }
+
+            body, main, .matriz-wrap, .matriz-table, .matriz-table thead, .matriz-table tbody, .matriz-table tr, .matriz-table th, .matriz-table td {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+
+            .matriz-wrap {
+                overflow: visible !important;
+                border: 1px solid rgba(0,0,0,0.15) !important;
+                box-shadow: none !important;
+            }
+
+            .matriz-table {
+                width: max-content !important;
+                min-width: 100% !important;
+                font-size: 9px !important;
+                border-collapse: separate !important;
+                border-spacing: 0 !important;
+                background: #ffffff !important;
+                color: #111111 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+
             .matriz-table thead tr.row-title th,
-            .matriz-table thead tr.row-months th.month-header { background:#f0f0f0!important; color:#333!important; }
-            .chip-R  { background:#d4edda!important; color:#155724!important; }
-            .chip-P  { background:#cce5ff!important; color:#004085!important; }
-            .chip-PR { background:#fff3cd!important; color:#856404!important; }
-            .chip-empty { opacity:0!important; }
+            .matriz-table thead tr.row-months th.month-header,
+            .group-header td {
+                background: #f3f1eb !important;
+                color: #1f1f1f !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+
+            .matriz-table td,
+            .matriz-table th {
+                padding: 4px 6px !important;
+                font-size: 8.6px !important;
+                color: #111111 !important;
+                border-color: rgba(0,0,0,0.1) !important;
+            }
+
+            .matriz-table td.cell-nome,
+            .matriz-table td.cell-text,
+            .matriz-table td {
+                background: #ffffff !important;
+                color: #111111 !important;
+            }
+
+            .cell-chip {
+                display:inline-flex !important;
+                min-width: 70px !important;
+                width: auto !important;
+                min-height: 24px !important;
+                height: auto !important;
+                padding: 3px 6px !important;
+                font-size: 9px !important;
+                line-height: 1.2 !important;
+                text-align:center !important;
+            }
+
+            .cell-chip.counts {
+                min-width: 78px !important;
+                width: auto !important;
+            }
+
+            .chip-R  { background:#d4edda !important; color:#155724 !important; border:1px solid rgba(21,87,36,0.35) !important; }
+            .chip-P  { background:#cce5ff !important; color:#004085 !important; border:1px solid rgba(0,64,133,0.3) !important; }
+            .chip-PR { background:#fff3cd !important; color:#856404 !important; border:1px solid rgba(133,100,4,0.35) !important; }
+            .chip-empty { background:rgba(0,0,0,0.02) !important; color:rgba(0,0,0,0.35) !important; border:1px solid rgba(0,0,0,0.08) !important; }
+
+            .cat-SSO        { background:rgba(200,169,110,0.18) !important; color:#8a6b2d !important; }
+            .cat-SAUDE      { background:rgba(76,175,80,0.12) !important; color:#2d7d32 !important; }
+            .cat-AMBIENTAL  { background:rgba(91,155,213,0.12) !important; color:#1d5d9a !important; }
+            .cat-OPERACIONAL{ background:rgba(224,168,79,0.12) !important; color:#9a6a12 !important; }
         }
     </style>
 </head>
@@ -296,7 +464,7 @@ $ano_max = (int)date('Y') + 3;
         <a href="treinamentos_previstos.php" class="btn-nav"><i class="bi bi-diagram-3"></i> Previstos p/ GES</a>
         <a href="cadastrar.php" class="btn-nav primary"><i class="bi bi-plus-lg"></i> Registrar</a>
         <a href="exportar.php"  class="btn-nav"><i class="bi bi-download"></i> Exportar</a>
-        <button onclick="window.print()" class="btn-nav"><i class="bi bi-printer"></i> Imprimir</button>
+        <button type="button" onclick="window.print()" class="btn-nav"><i class="bi bi-file-earmark-pdf"></i> Gerar PDF</button>
         <a href="../dashboard.php" class="btn-nav"><i class="bi bi-house"></i></a>
     </nav>
 </header>
@@ -372,7 +540,8 @@ $ano_max = (int)date('Y') + 3;
     <?php if ($filtro_categoria || $filtro_matricula || $filtro_setor || $vig_mes_ini !== $vig_mes_cur || $vig_ano_ini !== $vig_ano_cur || $vig_mes_fim !== $vig_mes_cur || $vig_ano_fim !== $vig_ano_cur + 1): ?>
         <a href="matriz.php" class="btn-nav"><i class="bi bi-x-circle"></i> Limpar</a>
     <?php endif; ?>
-    <span style="margin-left:auto; color:var(--mist); font-size:0.8rem;">
+    <button type="button" onclick="window.print()" class="btn-nav" style="margin-left:auto;"><i class="bi bi-file-earmark-pdf"></i> Gerar PDF</button>
+    <span style="color:var(--mist); font-size:0.8rem;">
         <i class="bi bi-calendar-range"></i>
         <?= count($meses) ?> meses &nbsp;|&nbsp; <?= htmlspecialchars($label_vigencia) ?>
     </span>
@@ -478,36 +647,37 @@ $ano_max = (int)date('Y') + 3;
             </td>
             <?php foreach ($meses as $ym => $label):
                 $tipos = $grid[$cid][$ym] ?? [];
-                $hasP = isset($tipos['P']);
-                $hasR = isset($tipos['R']);
-                
-                $colabsP = $hasP ? implode("\n• ", $tipos['P']) : '';
-                $colabsR = $hasR ? implode("\n• ", $tipos['R']) : '';
+                $qtdeP = isset($tipos['P']) ? count($tipos['P']) : 0;
+                $qtdeR = isset($tipos['R']) ? count($tipos['R']) : 0;
 
-                if ($hasR && $hasP) { 
-                    $cls = 'chip-PR'; 
-                    $txt = 'PR'; 
-                    $title = "Planejado:\n• " . $colabsP . "\n\nRealizado:\n• " . $colabsR; 
+                $colabsP = isset($tipos['P']) ? implode("\n• ", $tipos['P']) : '';
+                $colabsR = isset($tipos['R']) ? implode("\n• ", $tipos['R']) : '';
+
+                if ($qtdeR > 0 && $qtdeP > 0) {
+                    $cls = 'chip-PR';
+                    $txt = 'P(' . $qtdeP . ')/R(' . $qtdeR . ')';
+                    $title = "Planejado (" . $qtdeP . "):\n• " . $colabsP . "\n\nRealizado (" . $qtdeR . "):\n• " . $colabsR;
                 }
-                elseif ($hasR) { 
-                    $cls = 'chip-R';  
-                    $txt = 'R';  
-                    $title = "Realizado:\n• " . $colabsR; 
+                elseif ($qtdeR > 0) {
+                    $cls = 'chip-R';
+                    $txt = 'P(0)/R(' . $qtdeR . ')';
+                    $title = "Planejado (0):\n• Nenhum\n\nRealizado (" . $qtdeR . "):\n• " . $colabsR;
                 }
-                elseif ($hasP) { 
-                    $cls = 'chip-P';  
-                    $txt = 'P';  
-                    $title = "Planejado:\n• " . $colabsP; 
+                elseif ($qtdeP > 0) {
+                    $cls = 'chip-P';
+                    $txt = 'P(' . $qtdeP . ')/R(0)';
+                    $title = "Planejado (" . $qtdeP . "):\n• " . $colabsP . "\n\nRealizado (0):\n• Nenhum";
                 }
-                else { 
-                    $cls = 'chip-empty'; 
-                    $txt = '·'; 
-                    $title = 'Sem registro'; 
+                else {
+                    $cls = 'chip-empty';
+                    $txt = 'P(0)/R(0)';
+                    $title = 'Sem registro';
                 }
             ?>
             <td class="cell-mes">
                 <a href="cadastrar.php?catalogo_id=<?= $cid ?>&mes=<?= $ym ?>"
-                   class="cell-chip <?= $cls ?>" title="<?= htmlspecialchars($title) ?> — <?= $label ?>">
+                   class="cell-chip <?= $cls ?> <?= ($qtdeP > 0 || $qtdeR > 0) ? 'counts' : '' ?>"
+                   title="<?= htmlspecialchars($title) ?> — <?= $label ?>">
                     <?= $txt ?>
                 </a>
             </td>

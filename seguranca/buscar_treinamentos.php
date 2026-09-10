@@ -13,7 +13,7 @@ try {
     $sql = "SELECT id, nome_treinamento, DATE_FORMAT(data_treinamento, '%Y-%m-%d') as data_treinamento, 
                    DATE_FORMAT(data_vencimento, '%Y-%m-%d') as data_vencimento, carga_horaria, bloqueia_credencial
             FROM seguranca_treinamentos 
-            WHERE matricula = ? 
+            WHERE matricula = ? AND tipo_registro = 'R'
             ORDER BY data_vencimento ASC";
     $stmt = $conn->prepare($sql);
     $stmt->bind_param('s', $matricula);

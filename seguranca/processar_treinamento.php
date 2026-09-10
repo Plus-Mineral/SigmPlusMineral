@@ -74,6 +74,25 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['editar'])) {
             );
             
             $stmt->execute();
+
+            if (!empty($data_r) && !empty($data_v) && !empty($nome_treino)) {
+                $data_planejada = date('Y-m-d', strtotime($data_v . ' -7 days'));
+                if ($data_planejada !== false && $data_planejada !== '1970-01-01') {
+                    $check_planejado = $conn->prepare("SELECT id FROM seguranca_treinamentos WHERE matricula = ? AND nome_treinamento = ? AND tipo_registro = 'P' AND data_treinamento = ? LIMIT 1");
+                    $check_planejado->bind_param('sss', $matricula, $nome_treino, $data_planejada);
+                    $check_planejado->execute();
+                    $ja_existe = $check_planejado->get_result()->fetch_assoc();
+                    $check_planejado->close();
+
+                    if (!$ja_existe) {
+                        $stmt_planejado = $conn->prepare("INSERT INTO seguranca_treinamentos (matricula, nome_treinamento, carga_horaria, data_treinamento, data_vencimento, cnh_categoria, venc_cnh, venc_credencial, instrutor, local_treinamento, observacoes, bloqueia_credencial, tipo_registro, mes_referencia) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', 0, 'P', ?)");
+                        $mes_planejado = date('Y-m-01', strtotime($data_planejada));
+                        $stmt_planejado->bind_param('sssssssss', $matricula, $nome_treino, $carga, $data_planejada, $data_v, $cnh_categoria, $venc_cnh, $venc_credencial, $mes_planejado);
+                        $stmt_planejado->execute();
+                        $stmt_planejado->close();
+                    }
+                }
+            }
         }
 
         $conn->commit();
@@ -147,6 +166,25 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             );
             
             $stmt->execute();
+
+            if (!empty($data_r) && !empty($data_v) && !empty($nome_treino)) {
+                $data_planejada = date('Y-m-d', strtotime($data_v . ' -7 days'));
+                if ($data_planejada !== false && $data_planejada !== '1970-01-01') {
+                    $check_planejado = $conn->prepare("SELECT id FROM seguranca_treinamentos WHERE matricula = ? AND nome_treinamento = ? AND tipo_registro = 'P' AND data_treinamento = ? LIMIT 1");
+                    $check_planejado->bind_param('sss', $matricula, $nome_treino, $data_planejada);
+                    $check_planejado->execute();
+                    $ja_existe = $check_planejado->get_result()->fetch_assoc();
+                    $check_planejado->close();
+
+                    if (!$ja_existe) {
+                        $stmt_planejado = $conn->prepare("INSERT INTO seguranca_treinamentos (matricula, nome_treinamento, carga_horaria, data_treinamento, data_vencimento, cnh_categoria, venc_cnh, venc_credencial, instrutor, local_treinamento, observacoes, bloqueia_credencial, tipo_registro, mes_referencia) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', 0, 'P', ?)");
+                        $mes_planejado = date('Y-m-01', strtotime($data_planejada));
+                        $stmt_planejado->bind_param('sssssssss', $matricula, $nome_treino, $carga, $data_planejada, $data_v, $cnh_categoria, $venc_cnh, $venc_credencial, $mes_planejado);
+                        $stmt_planejado->execute();
+                        $stmt_planejado->close();
+                    }
+                }
+            }
         }
 
         // Se tudo deu certo, confirma no banco

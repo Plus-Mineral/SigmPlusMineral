@@ -2,6 +2,44 @@
 require_once('../auth.php');
 checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/matriz_helpers.php');
+
+garantirMatrizTreinamentos($conn);
+$ges_id = isset($_GET['ges_id']) ? (int)$_GET['ges_id'] : 0;
+$csrf = generateCsrfToken();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_catalogo') {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
+    $catalogo_id = (int)($_POST['catalogo_id'] ?? 0);
+    $codigo = trim($_POST['codigo_nr'] ?? '');
+    $nome = trim($_POST['nome_treinamento'] ?? '');
+    $categoria = in_array($_POST['categoria'] ?? '', ['SSO', 'SAUDE', 'AMBIENTAL', 'OPERACIONAL'], true) ? $_POST['categoria'] : 'SSO';
+    $validade_anos = max(1, min(99, (int)($_POST['validade_anos'] ?? 1)));
+    $programacao = trim($_POST['programacao'] ?? '');
+    $meio_captacao = trim($_POST['meio_captacao'] ?? 'Plus Mineral');
+    $objetivo = trim($_POST['objetivo'] ?? '');
+    $carga_horaria = trim($_POST['carga_horaria'] ?? '');
+    $periodicidade = trim($_POST['periodicidade'] ?? '');
+    $publico_alvo = trim($_POST['publico_alvo'] ?? '');
+
+    if ($codigo !== '' && $nome !== '') {
+        $stmt_catalogo = $catalogo_id > 0
+            ? $conn->prepare("UPDATE matriz_treinamentos_catalogo SET codigo_nr=?, nome_treinamento=?, programacao=?, meio_captacao=?, objetivo=?, carga_horaria=?, periodicidade=?, publico_alvo=?, categoria=?, validade_anos=? WHERE id=?")
+            : $conn->prepare("INSERT INTO matriz_treinamentos_catalogo (codigo_nr, nome_treinamento, programacao, meio_captacao, objetivo, carga_horaria, periodicidade, publico_alvo, categoria, validade_anos, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)");
+        if ($catalogo_id > 0) {
+            $stmt_catalogo->bind_param('sssssssssii', $codigo, $nome, $programacao, $meio_captacao, $objetivo, $carga_horaria, $periodicidade, $publico_alvo, $categoria, $validade_anos, $catalogo_id);
+        } else {
+            $stmt_catalogo->bind_param('sssssssssi', $codigo, $nome, $programacao, $meio_captacao, $objetivo, $carga_horaria, $periodicidade, $publico_alvo, $categoria, $validade_anos);
+        }
+        $stmt_catalogo->execute();
+        $stmt_catalogo->close();
+    }
+    header('Location: treinamentos_previstos.php' . ($ges_id > 0 ? '?ges_id=' . $ges_id : ''));
+    exit;
+}
 
 // Garantir tabela de vínculo
 $conn->query("CREATE TABLE IF NOT EXISTS matriz_treinamentos_ges (
@@ -13,6 +51,11 @@ $conn->query("CREATE TABLE IF NOT EXISTS matriz_treinamentos_ges (
     FOREIGN KEY (catalogo_id) REFERENCES matriz_treinamentos_catalogo(id) ON DELETE CASCADE,
     FOREIGN KEY (ges_id) REFERENCES setores_grupos(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+$check_icone_col = $conn->query("SHOW COLUMNS FROM matriz_treinamentos_catalogo LIKE 'icone'");
+if (!$check_icone_col || $check_icone_col->num_rows === 0) {
+    $conn->query("ALTER TABLE matriz_treinamentos_catalogo ADD COLUMN icone VARCHAR(255) NULL AFTER categoria");
+}
 
 // Seed se vazio
 $check_vinculo = $conn->query("SELECT COUNT(*) AS cnt FROM matriz_treinamentos_ges");
@@ -53,10 +96,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $ges_id_post = (int)($_POST['ges_id'] ?? 0);
     $selected = isset($_POST['catalogo_ids']) && is_array($_POST['catalogo_ids']) ? $_POST['catalogo_ids'] : [];
     $obrigatorio_ids = isset($_POST['obrigatorio']) && is_array($_POST['obrigatorio']) ? $_POST['obrigatorio'] : [];
+
+    if (!empty($_FILES['icone_upload']['name']) && is_array($_FILES['icone_upload']['name'])) {
+        foreach ($_FILES['icone_upload']['name'] as $catalogo_id_raw => $nome_arquivo) {
+            if (empty($nome_arquivo) || !isset($_FILES['icone_upload']['tmp_name'][$catalogo_id_raw])) {
+                continue;
+            }
+            if ($_FILES['icone_upload']['error'][$catalogo_id_raw] !== UPLOAD_ERR_OK) {
+                continue;
+            }
+
+            $ext = strtolower(pathinfo($nome_arquivo, PATHINFO_EXTENSION));
+            $exts_permitidas = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
+            if (!in_array($ext, $exts_permitidas, true)) {
+                continue;
+            }
+
+            $catalogo_id = (int)$catalogo_id_raw;
+            $nome_base = preg_replace('/[^a-zA-Z0-9_\-]+/', '_', pathinfo($nome_arquivo, PATHINFO_FILENAME));
+            $nome_base = $nome_base !== '' ? $nome_base : 'curso';
+            $nome_final = $nome_base . '_' . $catalogo_id . '_' . time() . '.' . $ext;
+            $destino = __DIR__ . '/../img/' . $nome_final;
+
+            if (move_uploaded_file($_FILES['icone_upload']['tmp_name'][$catalogo_id_raw], $destino)) {
+                $stmt_icon = $conn->prepare("UPDATE matriz_treinamentos_catalogo SET icone = ? WHERE id = ?");
+                if ($stmt_icon) {
+                    $stmt_icon->bind_param('si', $nome_final, $catalogo_id);
+                    $stmt_icon->execute();
+                    $stmt_icon->close();
+                }
+            }
+        }
+    }
+
     if ($ges_id_post > 0) {
         $conn->begin_transaction();
         $conn->query("DELETE FROM matriz_treinamentos_ges WHERE ges_id = $ges_id_post");
         $stmt_ins = $conn->prepare("INSERT INTO matriz_treinamentos_ges (catalogo_id, ges_id, obrigatorio) VALUES (?, ?, ?)");
+        $stmt_validade = $conn->prepare("UPDATE matriz_treinamentos_catalogo SET validade_anos = ? WHERE id = ?");
+        foreach (($_POST['validade_anos'] ?? []) as $cid_raw => $anos_raw) {
+            $cid_validade = (int)$cid_raw;
+            $validade = max(1, min(99, (int)$anos_raw));
+            if ($cid_validade > 0) {
+                $stmt_validade->bind_param('ii', $validade, $cid_validade);
+                $stmt_validade->execute();
+            }
+        }
         foreach ($selected as $cid) {
             $cid = (int)$cid;
             $obrig = in_array($cid, $obrigatorio_ids) ? 1 : 0;
@@ -64,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             $stmt_ins->execute();
         }
         $stmt_ins->close();
+        $stmt_validade->close();
         $conn->commit();
     }
     $redirect = 'treinamentos_previstos.php' . ($ges_id_post > 0 ? "?ges_id=$ges_id_post" : '');
@@ -76,16 +162,19 @@ $catalogo_all = $conn->query(
     "SELECT id, codigo_nr, nome_treinamento, categoria FROM matriz_treinamentos_catalogo WHERE ativo = 1 ORDER BY categoria, codigo_nr, nome_treinamento"
 )->fetch_all(MYSQLI_ASSOC);
 
-// Filtrar por GES
-$ges_id = isset($_GET['ges_id']) ? (int)$_GET['ges_id'] : 0;
-
 // Listar grupos
 $grupos = $conn->query("SELECT * FROM setores_grupos WHERE ativo = 1 ORDER BY ges_numero");
 
-// Query treinamentos
-$sql = "SELECT mtc.*, mtg.obrigatorio, mtg.ges_id
-        FROM matriz_treinamentos_catalogo mtc
-        INNER JOIN matriz_treinamentos_ges mtg ON mtg.catalogo_id = mtc.id";
+$select_treinamentos = $ges_id > 0
+    ? 'mtc.*, mtg.obrigatorio, mtg.ges_id'
+    : 'mtc.*';
+$sql = $ges_id > 0
+    ? "SELECT $select_treinamentos
+       FROM matriz_treinamentos_catalogo mtc
+       INNER JOIN matriz_treinamentos_ges mtg ON mtg.catalogo_id = mtc.id"
+    : "SELECT $select_treinamentos
+       FROM matriz_treinamentos_catalogo mtc
+       WHERE mtc.ativo = 1";
 $params = [];
 $types = '';
 if ($ges_id > 0) {
@@ -216,6 +305,15 @@ while ($rg = $r_ges->fetch_assoc()) {
         .vinculo-table input[type="checkbox"] { width:18px; height:18px; cursor:pointer; accent-color:var(--ore); }
         .modal-select { background:var(--steel); color:var(--cloud); border:1px solid var(--border); border-radius:4px; padding:0.4rem 0.7rem; font-family:'Barlow',sans-serif; font-size:0.9rem; cursor:pointer; min-width:260px; }
         .modal-select:focus { outline:none; border-color:var(--ore); }
+        .catalogo-modal-box { max-width:760px; }
+        .catalogo-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+        .catalogo-field { display:flex; flex-direction:column; gap:.35rem; }
+        .catalogo-field.full { grid-column:1 / -1; }
+        .catalogo-field label { color:var(--mist); font:600 .7rem 'Barlow Condensed',sans-serif; letter-spacing:.12em; text-transform:uppercase; }
+        .catalogo-field input, .catalogo-field select, .catalogo-field textarea { width:100%; padding:.65rem .75rem; color:var(--white); background:var(--steel); border:1px solid var(--border); border-radius:4px; font:400 .88rem 'Barlow',sans-serif; }
+        .catalogo-field textarea { min-height:76px; resize:vertical; }
+        .catalogo-field input:focus, .catalogo-field select:focus, .catalogo-field textarea:focus { outline:none; border-color:var(--ore); box-shadow:0 0 0 2px var(--ore-lt); }
+        @media (max-width:700px) { .catalogo-form-grid { grid-template-columns:1fr; } .catalogo-field.full { grid-column:auto; } }
         @keyframes spin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
         .animate-spin { display:inline-block; animation:spin 1.2s linear infinite; }
     </style>
@@ -233,7 +331,8 @@ while ($rg = $r_ges->fetch_assoc()) {
         <a href="matriz.php" class="btn-nav"><i class="bi bi-table"></i> Matriz</a>
         <a href="matriz_individual.php" class="btn-nav"><i class="bi bi-person-badge"></i> Individual</a>
         <a href="cadastrar.php" class="btn-nav primary"><i class="bi bi-plus-lg"></i> Registrar</a>
-        <button onclick="openModal()" class="btn-nav"><i class="bi bi-pencil-square"></i> Gerenciar Vínculos</button>
+        <button type="button" onclick="openCatalogoModal()" class="btn-nav"><i class="bi bi-plus-circle"></i> Novo curso</button>
+        <button type="button" onclick="openModal()" class="btn-nav"><i class="bi bi-pencil-square"></i> Gerenciar Vínculos</button>
         <a href="../dashboard.php" class="btn-nav"><i class="bi bi-house"></i></a>
     </nav>
 </header>
@@ -309,6 +408,81 @@ while ($rg = $r_ges->fetch_assoc()) {
     <?php endforeach; ?>
 </div>
 
+<!-- MODAL NOVO CURSO -->
+<div id="modalCatalogo" class="modal-backdrop" onclick="closeCatalogoModal(event)">
+    <div class="modal-box catalogo-modal-box" onclick="event.stopPropagation()">
+        <div class="modal-header">
+            <div>
+                <h3><i class="bi bi-mortarboard"></i>&nbsp; Novo curso</h3>
+                <p style="margin-top:.35rem;color:var(--mist);font-size:.78rem;">Cadastre o curso no catálogo global da matriz.</p>
+            </div>
+            <button type="button" class="modal-close" onclick="closeCatalogoModal()" aria-label="Fechar">&times;</button>
+        </div>
+        <form method="POST" id="formCatalogo">
+            <input type="hidden" name="action" value="save_catalogo">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+            <div class="modal-body">
+                <div class="catalogo-form-grid">
+                    <div class="catalogo-field">
+                        <label for="catalogo_codigo">Código / NR *</label>
+                        <input id="catalogo_codigo" name="codigo_nr" required maxlength="30" placeholder="Ex.: NR 35">
+                    </div>
+                    <div class="catalogo-field">
+                        <label for="catalogo_categoria">Categoria *</label>
+                        <select id="catalogo_categoria" name="categoria">
+                            <option value="SSO">SSO</option>
+                            <option value="SAUDE">Saúde</option>
+                            <option value="AMBIENTAL">Ambiental</option>
+                            <option value="OPERACIONAL">Operacional</option>
+                        </select>
+                    </div>
+                    <div class="catalogo-field full">
+                        <label for="catalogo_nome">Nome do curso *</label>
+                        <input id="catalogo_nome" name="nome_treinamento" required maxlength="200" placeholder="Nome completo do treinamento">
+                    </div>
+                    <div class="catalogo-field">
+                        <label for="catalogo_validade">Validade global</label>
+                        <select id="catalogo_validade" name="validade_anos">
+                            <option value="1">1 ano</option>
+                            <option value="2">2 anos</option>
+                            <option value="3">3 anos</option>
+                            <option value="5">5 anos</option>
+                            <option value="99">Sem limite definido</option>
+                        </select>
+                    </div>
+                    <div class="catalogo-field">
+                        <label for="catalogo_periodicidade">Periodicidade</label>
+                        <input id="catalogo_periodicidade" name="periodicidade" maxlength="100" placeholder="Ex.: Anual">
+                    </div>
+                    <div class="catalogo-field">
+                        <label for="catalogo_carga">Carga horária</label>
+                        <input id="catalogo_carga" name="carga_horaria" maxlength="20" placeholder="Ex.: 8 horas">
+                    </div>
+                    <div class="catalogo-field">
+                        <label for="catalogo_meio">Meio de captação</label>
+                        <select id="catalogo_meio" name="meio_captacao">
+                            <option value="Plus Mineral">Plus Mineral</option>
+                            <option value="Externo">Externo</option>
+                        </select>
+                    </div>
+                    <div class="catalogo-field full">
+                        <label for="catalogo_publico">Público alvo</label>
+                        <input id="catalogo_publico" name="publico_alvo" maxlength="500" placeholder="Colaboradores abrangidos">
+                    </div>
+                    <div class="catalogo-field full">
+                        <label for="catalogo_objetivo">Objetivo</label>
+                        <textarea id="catalogo_objetivo" name="objetivo" placeholder="Objetivo e escopo do treinamento"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" onclick="closeCatalogoModal()" class="btn-nav">Cancelar</button>
+                <button type="submit" class="btn-nav primary"><i class="bi bi-check2"></i> Cadastrar curso</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- MODAL GERENCIAR VÍNCULOS -->
 <div id="modalVinculos" class="modal-backdrop" onclick="closeModal(event)">
     <div class="modal-box" onclick="event.stopPropagation()">
@@ -316,7 +490,7 @@ while ($rg = $r_ges->fetch_assoc()) {
             <h3><i class="bi bi-diagram-3"></i>&nbsp; Gerenciar Treinamentos por GES</h3>
             <button class="modal-close" onclick="closeModal()">&times;</button>
         </div>
-        <form method="POST" id="formVinculos">
+        <form method="POST" id="formVinculos" enctype="multipart/form-data">
             <input type="hidden" name="action" value="save_vinculos">
             <div class="modal-body">
                 <div style="margin-bottom:1rem; display:flex; align-items:center; gap:1rem;">
@@ -342,6 +516,18 @@ while ($rg = $r_ges->fetch_assoc()) {
 </div>
 
 <script>
+function openCatalogoModal() {
+    document.getElementById('modalCatalogo').classList.add('show');
+    document.getElementById('catalogo_codigo').focus();
+}
+
+function closeCatalogoModal(event) {
+    const modal = document.getElementById('modalCatalogo');
+    if (!event || event.target === modal || event.target.classList.contains('modal-close')) {
+        modal.classList.remove('show');
+    }
+}
+
 // Carregar vínculos via AJAX
 function carregarVinculos(gesId) {
     const container = document.getElementById('vinculosContainer');

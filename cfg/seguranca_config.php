@@ -87,10 +87,92 @@ function processarUploadIconeCurso(array $arquivo, string $nomeCurso): ?string {
 $cursosSeguranca = getCursosSeguranca();
 $todos_possiveis = $cursosSeguranca['lista'];
 
+function carregarIconesCatalogoSeguranca($conn): array {
+    $mapa = [];
+    if (!$conn || !method_exists($conn, 'query')) {
+        return $mapa;
+    }
+
+    $res = $conn->query("SELECT nome_treinamento, icone FROM matriz_treinamentos_catalogo WHERE ativo = 1 AND icone IS NOT NULL AND TRIM(icone) <> ''");
+    if (!$res) {
+        return $mapa;
+    }
+
+    while ($row = $res->fetch_assoc()) {
+        $nome = trim((string)($row['nome_treinamento'] ?? ''));
+        $icone = trim((string)($row['icone'] ?? ''));
+        if ($nome !== '' && $icone !== '') {
+            $mapa[$nome] = $icone;
+        }
+    }
+
+    return $mapa;
+}
+
+function carregarTodosTreinamentosPossiveis($conn): array {
+    $lista = getCursosSeguranca()['lista'];
+
+    if ($conn && method_exists($conn, 'prepare')) {
+        $sql = "SELECT DISTINCT mtc.nome_treinamento
+                FROM matriz_treinamentos_catalogo mtc
+                WHERE mtc.ativo = 1
+                ORDER BY mtc.nome_treinamento";
+        $res = $conn->query($sql);
+        if ($res) {
+            while ($row = $res->fetch_assoc()) {
+                $nome = trim((string)($row['nome_treinamento'] ?? ''));
+                if ($nome !== '') {
+                    $lista[] = $nome;
+                }
+            }
+        }
+    }
+
+    $lista = array_values(array_unique(array_filter(array_map('trim', $lista), fn($item) => $item !== '')));
+    sort($lista, SORT_STRING);
+    return $lista;
+}
+
+function buscarTreinamentosPrevistosPorMatricula($conn, $matricula) {
+    $matricula = trim((string) $matricula);
+    if ($matricula === '' || !$conn || !method_exists($conn, 'prepare')) {
+        return [];
+    }
+
+    $sql = "SELECT DISTINCT mtc.nome_treinamento
+            FROM usuarios u
+            INNER JOIN colaborador_grupo cg ON cg.colaborador_id = u.id
+            INNER JOIN matriz_treinamentos_ges mtg ON mtg.ges_id = cg.grupo_id
+            INNER JOIN matriz_treinamentos_catalogo mtc ON mtc.id = mtg.catalogo_id
+            WHERE u.matricula = ? AND mtc.ativo = 1
+            ORDER BY mtc.nome_treinamento";
+
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+
+    $stmt->bind_param('s', $matricula);
+    $stmt->execute();
+    $res = $stmt->get_result();
+
+    $treinos = [];
+    while ($row = $res->fetch_assoc()) {
+        $nome = trim((string)($row['nome_treinamento'] ?? ''));
+        if ($nome !== '') {
+            $treinos[] = $nome;
+        }
+    }
+
+    $stmt->close();
+    return array_values(array_unique($treinos));
+}
+
 // Função para buscar treinamentos ativos de um colaborador
 function buscarTreinamentosAtivos($conn, $matricula) {
     $sql_treinos = "SELECT nome_treinamento, data_vencimento, cnh_categoria FROM seguranca_treinamentos
-                    WHERE matricula = ? AND data_vencimento >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)";
+                    WHERE matricula = ? AND tipo_registro = 'R'
+                    AND data_vencimento >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)";
     $stmt_t = $conn->prepare($sql_treinos);
     $stmt_t->bind_param("s", $matricula);
     $stmt_t->execute();
@@ -113,6 +195,18 @@ function buscarTreinamentosAtivos($conn, $matricula) {
         }
     }
 
+    $treinos_previstos = buscarTreinamentosPrevistosPorMatricula($conn, $matricula);
+    foreach ($treinos_previstos as $nome_previsto) {
+        $nome_previsto = trim((string) $nome_previsto);
+        if ($nome_previsto === '') {
+            continue;
+        }
+
+        if (!isset($treinos_ativos[$nome_previsto])) {
+            $treinos_ativos[$nome_previsto] = '___/___/___';
+        }
+    }
+
     return [$treinos_ativos, $dados_extras];
 }
 
@@ -120,24 +214,76 @@ function buscarTreinamentosAtivos($conn, $matricula) {
 function processarTreinamentosHabilitados($treinos_ativos, $icones_map, $todos_possiveis) {
     $treinos_habilitados = [];
     foreach ($todos_possiveis as $nome) {
+        $nome = trim((string) $nome);
+        if ($nome === '') {
+            continue;
+        }
+
+        $valor = null;
         if (isset($treinos_ativos[$nome])) {
-            $val = $treinos_ativos[$nome];
+            $valor = $treinos_ativos[$nome];
+        } else {
+            $normalizado = normalizeCursoSeguranca($nome);
+            foreach ($treinos_ativos as $nome_original => $data) {
+                if (normalizeCursoSeguranca($nome_original) === $normalizado) {
+                    $valor = $data;
+                    $nome = $nome_original;
+                    break;
+                }
+            }
+        }
+
+        if ($valor !== null) {
             $treinos_habilitados[] = [
                 'nome' => $nome,
-                'validade' => $val,
-                'icone' => $icones_map[$nome] ?? "",
-                'cor' => getCorStatus($val)
+                'validade' => $valor,
+                'icone' => $icones_map[$nome] ?? ($icones_map[normalizeCursoSeguranca($nome)] ?? ""),
+                'cor' => getCorStatus($valor)
             ];
         }
     }
     return $treinos_habilitados;
 }
 
+$GLOBALS['todos_possiveis'] = carregarTodosTreinamentosPossiveis($conn);
+$todos_possiveis = $GLOBALS['todos_possiveis'];
+
+if (isset($conn) && method_exists($conn, 'query')) {
+    $db_icones = carregarIconesCatalogoSeguranca($conn);
+    foreach ($db_icones as $nome => $icone) {
+        $icones_map[$nome] = $icone;
+    }
+}
+
 // Função para separar treinamentos em frente e verso
-function separarFrenteVerso($treinos_habilitados, $limite_frente = 6) {
-    $treinos_frente = array_slice($treinos_habilitados, 0, $limite_frente);
-    $treinos_verso = array_slice($treinos_habilitados, $limite_frente);
-    return [$treinos_frente, $treinos_verso];
+if (!function_exists('separarFrenteVerso')) {
+    function separarFrenteVerso($treinos_habilitados, $limite_frente = 6) {
+        $treinos_frente = array_slice($treinos_habilitados, 0, $limite_frente);
+        $treinos_verso = array_slice($treinos_habilitados, $limite_frente);
+        return [$treinos_frente, $treinos_verso];
+    }
+}
+
+if (!function_exists('dividirTreinosEmPaginas')) {
+    function dividirTreinosEmPaginas($treinos_habilitados, $itens_por_pagina = 12) {
+        $paginas = [];
+        $total = count($treinos_habilitados);
+
+        if ($total === 0) {
+            return [[ 'frente' => [], 'verso' => [] ]];
+        }
+
+        for ($i = 0; $i < $total; $i += $itens_por_pagina) {
+            $pagina_itens = array_slice($treinos_habilitados, $i, $itens_por_pagina);
+            list($frente, $verso) = separarFrenteVerso($pagina_itens, 6);
+            $paginas[] = [
+                'frente' => $frente,
+                'verso' => $verso,
+            ];
+        }
+
+        return $paginas;
+    }
 }
 
 // Função para buscar todos os EPIs do setor Segurança do Trabalho

@@ -104,7 +104,15 @@ switch ($kpi) {
                 FROM seguranca_treinamentos t 
                 LEFT JOIN usuarios u ON u.matricula = t.matricula 
                 WHERE t.tipo_registro = 'P' 
-                AND t.data_treinamento BETWEEN ? AND ? 
+                  AND t.data_treinamento BETWEEN ? AND ?
+                  AND EXISTS (
+                      SELECT 1
+                      FROM seguranca_treinamentos r
+                      WHERE r.tipo_registro = 'R'
+                        AND r.matricula = t.matricula
+                        AND r.nome_treinamento = t.nome_treinamento
+                        AND DATE_SUB(r.data_vencimento, INTERVAL 7 DAY) = t.data_treinamento
+                  )
                 ORDER BY t.data_treinamento DESC";
         $stmt = $conn->prepare($sql);
         $stmt->bind_param('ss', $data_ini, $data_fim);
@@ -186,9 +194,22 @@ switch ($kpi) {
                 FROM seguranca_treinamentos t 
                 INNER JOIN usuarios u ON u.matricula = t.matricula 
                 WHERE u.status_conta = 'Ativo' 
-                AND u.visibilidade != 'fantasma' 
-                AND t.bloqueia_credencial = 1 
-                AND t.data_vencimento < CURDATE() 
+                  AND u.visibilidade != 'fantasma' 
+                  AND t.tipo_registro = 'R'
+                  AND t.data_vencimento IS NOT NULL
+                  AND t.data_vencimento < CURDATE() 
+                  AND t.id = (
+                      SELECT r2.id
+                      FROM seguranca_treinamentos r2
+                      WHERE r2.matricula = t.matricula
+                        AND (
+                            (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                            OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+                        )
+                        AND r2.tipo_registro = 'R'
+                      ORDER BY r2.data_treinamento DESC, r2.id DESC
+                      LIMIT 1
+                  )
                 ORDER BY t.data_vencimento ASC";
         $res = $conn->query($sql);
 
@@ -212,7 +233,7 @@ switch ($kpi) {
                       </tr>';
             }
         } else {
-            echo '<tr><td colspan="4" style="text-align:center; color:var(--success); padding:1.5rem;"><i class="bi bi-check-circle-fill"></i> Nenhuma credencial vencida!</td></tr>';
+            echo '<tr><td colspan="4" style="text-align:center; color:var(--success); padding:1.5rem;"><i class="bi bi-check-circle-fill"></i> Nenhum treinamento vencido!</td></tr>';
         }
         echo '</tbody></table>';
         break;
@@ -223,8 +244,21 @@ switch ($kpi) {
                 FROM seguranca_treinamentos t 
                 INNER JOIN usuarios u ON u.matricula = t.matricula 
                 WHERE u.status_conta = 'Ativo' 
-                AND u.visibilidade != 'fantasma' 
-                AND t.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) 
+                  AND u.visibilidade != 'fantasma' 
+                  AND t.tipo_registro = 'R'
+                  AND t.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) 
+                  AND t.id = (
+                      SELECT r2.id
+                      FROM seguranca_treinamentos r2
+                      WHERE r2.matricula = t.matricula
+                        AND (
+                            (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                            OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+                        )
+                        AND r2.tipo_registro = 'R'
+                      ORDER BY r2.data_treinamento DESC, r2.id DESC
+                      LIMIT 1
+                  )
                 ORDER BY t.data_vencimento ASC";
         $res = $conn->query($sql);
 

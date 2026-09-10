@@ -63,7 +63,8 @@ $mov_ativo = $conn->query("
            COALESCE(u.nome_completo, 'N/I') AS colaborador_nome
     FROM almoxarifado_movimentacao m
     JOIN almoxarifado_produtos p ON p.id = m.produto_id
-    LEFT JOIN usuarios u ON u.matricula COLLATE utf8mb4_general_ci = m.usuario_matricula
+    JOIN usuarios u ON u.matricula COLLATE utf8mb4_general_ci = m.usuario_matricula
+        AND u.status_conta = 'Ativo'
     WHERE m.tipo = 'Saida'
       AND m.data_devolucao IS NULL
       AND p.local_setor = 'Segurança do Trabalho'
@@ -95,6 +96,11 @@ $mov_ativo = $conn->query("
         .badge-valido { background: rgba(61,171,106,0.15); color: #6FD4A0; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
         .badge-semdata { background: rgba(136,153,170,0.12); color: #8899AA; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
         .readonly-date { padding: 0.45rem 0.7rem; background: rgba(0,0,0,0.15); border: 1px solid rgba(200,169,110,0.1); border-radius: 4px; color: #CDD5E0; font-size: 0.82rem; display: inline-block; min-width: 130px; text-align: center; }
+        .modal-content { background: #1A2233; border: 1px solid #263248; color: #F0F4F8; }
+        .modal-header, .modal-footer { border-color: #263248; }
+        .modal-title { color: #C8A96E; font-family: 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: 1px; }
+        .btn-close { filter: invert(1); }
+        .modal-body { max-height: calc(100vh - 220px); overflow-y: auto; }
     </style>
     <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -105,53 +111,71 @@ $mov_ativo = $conn->query("
         <h2 style="font-family:'Barlow Condensed',sans-serif;color:#C8A96E;text-transform:uppercase;letter-spacing:1px;margin:0;">
             <i class="bi bi-calendar-range me-2"></i>Gerenciar Validade EPI
         </h2>
-        <a href="seguranca_dashboard.php" class="btn btn-outline-secondary btn-sm">Voltar</a>
+        <div class="d-flex gap-2">
+            <?php if ($epis && $epis->num_rows > 0): ?>
+            <button type="button" class="btn-ore" data-bs-toggle="modal" data-bs-target="#modalValidadeEpi">
+                <i class="bi bi-sliders me-2"></i>Configurar validade
+            </button>
+            <?php endif; ?>
+            <a href="seguranca_dashboard.php" class="btn btn-outline-secondary btn-sm">Voltar</a>
+        </div>
     </div>
 
     <?= $msg ?>
 
-    <div class="panel">
-        <h2><i class="bi bi-sliders me-2"></i>Configurar Validade (meses) por EPI</h2>
-        <p class="text-mist small mb-3">Defina em <strong>meses</strong> a validade de cada EPI. Ao salvar, o sistema recalcula automaticamente a data de vencimento de <strong>todos os EPIs ativos</strong> com os funcionários.</p>
-        <form method="POST">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
-            <div class="table-responsive">
-                <table>
-                    <thead>
-                        <tr>
-                            <th style="width:60px;">#</th>
-                            <th>EPI</th>
-                            <th style="width:140px;">Validade (meses)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if ($epis && $epis->num_rows > 0): ?>
-                            <?php $i = 1; while ($epi = $epis->fetch_assoc()): ?>
-                            <tr>
-                                <td><?= $i++ ?></td>
-                                <td><?= htmlspecialchars($epi['nome']) ?></td>
-                                <td>
-                                    <input type="number" name="validade_meses[<?= $epi['id'] ?>]" class="form-control qtd-input" value="<?= htmlspecialchars($epi['validade_dias'] ?? '') ?>" min="1" placeholder="meses">
-                                </td>
-                            </tr>
-                            <?php endwhile; ?>
-                        <?php else: ?>
-                            <tr><td colspan="3" class="text-center text-mist">Nenhum EPI cadastrado no setor Segurança do Trabalho.</td></tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
+    <div class="modal fade" id="modalValidadeEpi" tabindex="-1" aria-labelledby="modalValidadeEpiLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="modalValidadeEpiLabel"><i class="bi bi-sliders me-2"></i>Configurar validade (meses) por EPI</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <form method="POST">
+                    <div class="modal-body">
+                        <p class="text-mist small mb-3">Defina em <strong>meses</strong> a validade de cada EPI. Ao salvar, o sistema recalcula automaticamente a data de vencimento de <strong>todos os EPIs ativos</strong> com os funcionários.</p>
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
+                        <div class="table-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th style="width:60px;">#</th>
+                                        <th>EPI</th>
+                                        <th style="width:140px;">Validade (meses)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php $i = 1; while ($epi = $epis->fetch_assoc()): ?>
+                                    <tr>
+                                        <td><?= $i++ ?></td>
+                                        <td><?= htmlspecialchars($epi['nome']) ?></td>
+                                        <td>
+                                            <input type="number" name="validade_meses[<?= $epi['id'] ?>]" class="form-control qtd-input" value="<?= htmlspecialchars($epi['validade_dias'] ?? '') ?>" min="1" placeholder="meses">
+                                        </td>
+                                    </tr>
+                                    <?php endwhile; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" name="salvar" class="btn-ore"><i class="bi bi-save me-2"></i>Salvar e recalcular</button>
+                    </div>
+                </form>
             </div>
-            <?php if ($epis && $epis->num_rows > 0): ?>
-            <div class="mt-3">
-                <button type="submit" name="salvar" class="btn-ore"><i class="bi bi-save me-2"></i>Salvar e Recalcular</button>
-            </div>
-            <?php endif; ?>
-        </form>
+        </div>
     </div>
 
     <div class="panel">
         <h2><i class="bi bi-people me-2"></i>EPIs ativos com funcionários</h2>
         <p class="text-mist small mb-3">Tabela consultiva — as datas de validade são calculadas automaticamente com base na configuração acima.</p>
+		<div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+            <div class="search-wrap">
+                <i class="bi bi-search"></i>
+                <input type="text" id="filtroMatricula" placeholder="Filtrar por matrícula ou nome..." onkeyup="filtrarTabela()" style="width:100%;background:#263248;border:1px solid rgba(200,169,110,0.15);border-radius:4px;padding:0.5rem 1rem 0.5rem 2rem;font-family:'Barlow',sans-serif;font-size:0.85rem;color:#F0F4F8;outline:none;">
+            </div>
+            <span class="text-mist small" id="contadorRegistros"></span>
+        </div>
         <div class="d-flex justify-content-end mb-2">
             <button class="btn-ore" style="padding:0.35rem 1rem;font-size:0.75rem;" onclick="exportarExcel()"><i class="bi bi-file-earmark-spreadsheet me-1"></i> Exportar XLS</button>
         </div>
@@ -181,14 +205,16 @@ $mov_ativo = $conn->query("
                                 $status_html = '<span class="badge-semdata"><i class="bi bi-dash-circle"></i> Sem validade</span>';
                             endif;
                             $meses_label = !empty($mov['validade_dias']) ? $mov['validade_dias'] . ' meses' : '—';
+							$mat_esc = htmlspecialchars($mov['usuario_matricula'], ENT_QUOTES);
+                            $nome_esc = htmlspecialchars($mov['colaborador_nome'], ENT_QUOTES);
                         ?>
-                        <tr>
+                        <tr data-matricula="<?= strtolower($mat_esc) ?>" data-nome="<?= strtolower($nome_esc) ?>">
                             <td><?= $i++ ?></td>
-                            <td><strong><?= htmlspecialchars($mov['colaborador_nome']) ?></strong><br><small class="text-mist">Mat: <?= htmlspecialchars($mov['usuario_matricula']) ?></small></td>
+                            <td><strong><?= $nome_esc ?></strong><br><small class="text-mist">Mat: <?= $mat_esc ?></small></td>
                             <td><?= htmlspecialchars($mov['produto_nome']) ?></td>
                             <td><?= date('d/m/Y', strtotime($mov['data_movimento'])) ?></td>
                             <td><?= $meses_label ?></td>
-                            <td><span class="readonly-date"><?= !empty($validade) ? date('d/m/Y', strtotime($validade)) : '—' ?></span></td>
+                            <td><?= !empty($validade) ? date('d/m/Y', strtotime($validade)) : '—' ?></td>
                             <td><?= $status_html ?></td>
                         </tr>
                         <?php endwhile; ?>
@@ -203,6 +229,8 @@ $mov_ativo = $conn->query("
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script>
 function exportarExcel() {
     var tabela = document.getElementById('tabelaEPIs').cloneNode(true);
@@ -214,6 +242,22 @@ function exportarExcel() {
     });
     var wb = XLSX.utils.table_to_book(tabela, { sheet: 'EPIs Ativos' });
     XLSX.writeFile(wb, 'epis_ativos_' + new Date().toISOString().slice(0,10) + '.xlsx');
+}
+function filtrarTabela() {
+    var termo = document.getElementById('filtroMatricula').value.toLowerCase().trim();
+    var linhas = document.querySelectorAll('#tabelaInspecao tbody tr');
+    var visiveis = 0;
+    linhas.forEach(function(tr) {
+        var mat = (tr.dataset.matricula || '').toLowerCase();
+        var nome = (tr.dataset.nome || '').toLowerCase();
+        if (!termo || mat.indexOf(termo) !== -1 || nome.indexOf(termo) !== -1) {
+            tr.style.display = '';
+            visiveis++;
+        } else {
+            tr.style.display = 'none';
+        }
+    });
+    document.getElementById('contadorRegistros').textContent = visiveis + ' registro(s) exibido(s)';
 }
 </script>
 
