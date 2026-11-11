@@ -48,8 +48,17 @@ ensureColumnExists($conn, 'usuarios', 'data_ultima_mudanca_cargo', '`data_ultima
 ensureColumnExists($conn, 'usuarios', 'setor_anterior', '`setor_anterior` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL');
 
 if ($matricula) {
-    // 1. Busca os dados do funcionário
-    $stmt_f = $conn->prepare("SELECT * FROM usuarios WHERE matricula = ?");
+    // 1. Busca os dados do funcionário com setor do grupo
+    $stmt_f = $conn->prepare("
+        SELECT u.*,
+               sg.nome   AS grupo_nome,
+               sg.ges_numero AS grupo_ges_numero
+        FROM usuarios u
+        LEFT JOIN colaborador_grupo cg ON cg.colaborador_id = u.id
+        LEFT JOIN setores_grupos sg    ON sg.id = cg.grupo_id
+        WHERE u.matricula = ?
+        LIMIT 1
+    ");
     $stmt_f->bind_param("s", $matricula);
     $stmt_f->execute();
     $funcionario = $stmt_f->get_result()->fetch_assoc();
@@ -97,12 +106,22 @@ $url_validacao = "http://" . $dominio . "/seguranca/validar_epi.php?matricula=" 
 $qr_code_url = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" . urlencode($url_validacao);
 
 $cargo_efetivo = $funcionario['funcao'] ?? 'Não Informado';
-$setor_efetivo = $funcionario['setor'] ?? 'Não Informado';
+
+// Setor: busca no grupo de setor (setores_grupos); fallback para campo setor do usuário
+if (!empty($funcionario['grupo_nome'])) {
+    $setor_efetivo = 'GES ' . $funcionario['grupo_ges_numero'] . ' - ' . $funcionario['grupo_nome'];
+} else {
+    $setor_efetivo = $funcionario['setor'] ?? 'Não Informado';
+}
+
 if ($usar_cargo_a_partir_data && $funcionario) {
     foreach (array_reverse($historico_cargos) as $mudanca) {
         if (!empty($mudanca['data_mudanca']) && $mudanca['data_mudanca'] <= $data_inicio) {
             $cargo_efetivo = $mudanca['cargo_novo'] ?? $cargo_efetivo;
-            $setor_efetivo = $mudanca['setor_novo'] ?? $setor_efetivo;
+            // Mantém o setor do grupo; só substitui se o histórico tiver setor_novo preenchido
+            if (!empty($mudanca['setor_novo'])) {
+                $setor_efetivo = $mudanca['setor_novo'];
+            }
             break;
         }
     }
@@ -396,7 +415,6 @@ conhecer os termos do Parágrafo Único do art. 158 da CLT:
         <th width="100" class="text-center" style="border: 1px solid #000 !important; font-weight: bold; vertical-align: middle;">CA</th>
         <th width="60" class="text-center" style="border: 1px solid #000 !important; font-weight: bold; vertical-align: middle;">QUANT.</th>
         <th width="120" class="text-center" style="border: 1px solid #000 !important; font-weight: bold; vertical-align: middle;">DATA DE ENTREGA</th>
-        <th width="120" class="text-center" style="border: 1px solid #000 !important; font-weight: bold; vertical-align: middle;">VALIDADE</th>
         <th width="120" class="text-center" style="border: 1px solid #000 !important; font-weight: bold; vertical-align: middle;">DATA DE DEVOLUÇÃO</th>
         <th width="220" class="text-center" style="border: 1px solid #000 !important; font-weight: bold; vertical-align: middle;">ASSINATURA</th>
     </tr>
@@ -414,9 +432,7 @@ conhecer os termos do Parágrafo Único do art. 158 da CLT:
                 <td class="fw-bold"><?= htmlspecialchars($row['codigo_ca'] ?: 'N/A') ?></td>
                 <td><?= $row['quantidade'] ?></td>
                 <td><?= date('d/m/Y', strtotime($row['data_movimento'])) ?></td>
-                <td class="fw-bold" style="color: <?= (!empty($row['data_validade_epi']) && strtotime($row['data_validade_epi']) < time()) ? '#d00' : '#0a0' ?>;">
-                    <?= !empty($row['data_validade_epi']) ? date('d/m/Y', strtotime($row['data_validade_epi'])) : '---' ?>
-                </td>
+                
                 <td>
                     <?= (!empty($row['data_devolucao']) && $row['data_devolucao'] != '0000-00-00') ? date('d/m/Y', strtotime($row['data_devolucao'])) : '--/--/--' ?>
                 </td>
