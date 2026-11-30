@@ -61,7 +61,7 @@ if (isset($_POST['devolver_veiculo'])) {
     $km_final = (int)$_POST['km_final'];
     $prefixo = sanitizeInput($_POST['prefixo_hidden']);
 
-    $stmt = $conn->prepare("UPDATE frota_alugada SET status_veiculo = 'Devolvido', km_atual = ?, responsavel_atual = 'LOCADORA' WHERE id = ?");
+    $stmt = $conn->prepare("UPDATE frota_alugada SET status_veiculo = 'Devolvido', km_atual = ?, responsavel_atual = 'LOCADORA', data_devolucao_locadora = CURRENT_TIMESTAMP WHERE id = ?");
     $stmt->bind_param("ii", $km_final, $id);
     
     if($stmt->execute()) {
@@ -82,7 +82,7 @@ $usuarios_res = $conn->query("SELECT nome_completo FROM usuarios WHERE status_co
 $lista_nomes = [];
 while($u = $usuarios_res->fetch_assoc()) $lista_nomes[] = $u['nome_completo'];
 
-$sql_veiculos = "SELECT f.*, (SELECT u.nome_completo FROM vistorias_veiculos v LEFT JOIN usuarios u ON v.usuario_id = u.id WHERE v.veiculo_id = f.id ORDER BY v.data_hora DESC, v.id DESC LIMIT 1) as ultimo_responsavel_checklist FROM frota_alugada f ORDER BY f.prefixo ASC";
+$sql_veiculos = "SELECT f.*, (SELECT u.nome_completo FROM vistorias_veiculos v LEFT JOIN usuarios u ON v.usuario_id = u.id WHERE v.veiculo_id = f.id ORDER BY v.data_hora DESC, v.id DESC LIMIT 1) as ultimo_responsavel_checklist FROM frota_alugada f WHERE COALESCE(f.status_veiculo, '') <> 'Devolvido' ORDER BY f.prefixo ASC";
 $veiculos = $conn->query($sql_veiculos);
 
 ?>

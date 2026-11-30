@@ -33,6 +33,23 @@ class Usuario {
         return $this->funcao === 'Developer';
     }
 
+    public function hasMasterAccess() {
+        $stmt = $this->db->prepare("SELECT acesso_master FROM cargos WHERE nome = ? AND ativo = 1");
+        if (!$stmt) {
+            error_log('Falha ao consultar permissão mestre do cargo: ' . $this->db->error);
+            throw new RuntimeException('Não foi possível consultar as permissões do cargo.');
+        }
+
+        $stmt->bind_param("s", $this->funcao);
+        if (!$stmt->execute()) {
+            error_log('Falha ao consultar permissão mestre do cargo: ' . $stmt->error);
+            throw new RuntimeException('Não foi possível consultar as permissões do cargo.');
+        }
+
+        $cargo = $stmt->get_result()->fetch_assoc();
+        return $cargo !== null && (int)$cargo['acesso_master'] === 1;
+    }
+
     public function formatarAmplitude($valor) {
         return number_format($valor, 2, ',', '.') . " mm";
     }
@@ -43,9 +60,9 @@ class Usuario {
         return "Operação Normal";
     }
 
-    // Método para buscar todos os logs do sistema (Exclusivo Developer)
+    // Método para buscar todos os logs do sistema (acesso mestre)
     public function getSystemLogs() {
-        if (!$this->isDeveloper()) return "Acesso negado.";
+        if (!$this->hasMasterAccess()) return "Acesso negado.";
         // Lógica para buscar logs de erros ou acessos
         return $this->db->query("SELECT * FROM logs_sistema ORDER BY data DESC");
     }

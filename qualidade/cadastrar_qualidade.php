@@ -2,36 +2,53 @@
 require_once('../auth.php');
 checkPageAccess($acesso_qualidade); 
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/qualidade.php');
 
 $mensagem = "";
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
         $mensagem = "error:Requisição inválida. Atualize a página e tente novamente.";
     } else {
-        $data = sanitizeInput($_POST['data_amostra']);
-        $hora = sanitizeInput($_POST['hora_amostra']);
-
-        function limparValor($valor) {
-            $valor = str_replace(',', '.', $valor);
-            return (float)filter_var($valor, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
+        $data = is_string($_POST['data_amostra'] ?? null) ? trim($_POST['data_amostra']) : '';
+        $hora = is_string($_POST['hora_amostra'] ?? null) ? trim($_POST['hora_amostra']) : '';
+        $dataPartes = explode('-', $data);
+        $dataValida = count($dataPartes) === 3
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) === 1
+            && checkdate((int)$dataPartes[1], (int)$dataPartes[2], (int)$dataPartes[0]);
+        $horaValida = preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $hora) === 1;
+        $campos = camposQualidadePlanos();
+        $valores = [];
+        $dadosValidos = $dataValida && $horaValida;
+        foreach ($campos as $campo => $definicao) {
+            $valor = interpretarPercentualQualidade($_POST[$campo] ?? '');
+            if ($valor === false || ($definicao['required'] && $valor === null)) {
+                $dadosValidos = false;
+            }
+            $valores[$campo] = $valor === null || $valor === false
+                ? null
+                : number_format($valor, 3, '.', '');
         }
-
-        $fe  = limparValor($_POST['concentrado_fe']);
-        $si  = limparValor($_POST['concentrado_si']);
-        $ali = limparValor($_POST['alimentacao_fe']);
-        $rej = limparValor($_POST['rejeito_fe']);
-
         $operador_id = $_SESSION['usuario_id'] ?? 0;
-
-        $sql = "INSERT INTO qualidade (data_amostra, hora_amostra, concentrado_fe, concentrado_si, alimentacao_fe, rejeito_fe, operador_id) 
-                VALUES (?, ?, ?, ?, ?, ?, ?)";
-        $stmt = $conn->prepare($sql);
-        $stmt->bind_param("ssddddi", $data, $hora, $fe, $si, $ali, $rej, $operador_id);
-
-        if ($stmt->execute()) {
-            $mensagem = "success:Análise registrada com sucesso! (Teor Fe: {$fe}%)";
+        if (!$dadosValidos) {
+            $mensagem = 'error:Informe data, horário e os teores obrigatórios com valores entre 0 e 100%.';
         } else {
-            $mensagem = "error:Erro ao salvar: " . $conn->error;
+            $colunas = array_keys($valores);
+            $sql = 'INSERT INTO qualidade (`data_amostra`, `hora_amostra`, `operador_id`, `'
+                . implode('`, `', $colunas) . '`) VALUES ('
+                . implode(', ', array_fill(0, count($colunas) + 3, '?')) . ')';
+            $stmt = $conn->prepare($sql);
+            $parametros = [$data, $hora, (int)$operador_id];
+            foreach ($valores as $valor) {
+                $parametros[] = $valor;
+            }
+            ligarParametrosQualidade($stmt, 'ssi' . str_repeat('s', count($colunas)), $parametros);
+
+            if ($stmt->execute()) {
+                $mensagem = "success:Análise registrada com sucesso! (Teor Fe: {$valores['concentrado_fe']}%)";
+            } else {
+                $mensagem = "error:Erro ao salvar: " . $stmt->error;
+            }
+            $stmt->close();
         }
     }
 }
@@ -294,40 +311,23 @@ if ($mensagem) {
                     </div>
                 </div>
 
-                <!-- TEORES -->
-                <div class="form-section">
-                    <div class="form-section-title">Resultados Laboratoriais</div>
-                    <div class="form-grid-2x2">
-                        <div class="field">
-                            <label>Concentrado — Teor Fe (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#7ecf9a"><i class="bi bi-droplet-fill"></i></span>
-                                <input type="text" name="concentrado_fe" class="mask-decimal" placeholder="Ex: 62,50" required>
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>Concentrado — Sílica Si (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#8eb0f0"><i class="bi bi-gem"></i></span>
-                                <input type="text" name="concentrado_si" class="mask-decimal" placeholder="Ex: 1,80" required>
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>Alimentação — Teor Fe (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#dba96a"><i class="bi bi-funnel-fill"></i></span>
-                                <input type="text" name="alimentacao_fe" class="mask-decimal" placeholder="Ex: 45,20" required>
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>Rejeito — Teor Fe (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#f09090"><i class="bi bi-trash3-fill"></i></span>
-                                <input type="text" name="rejeito_fe" class="mask-decimal" placeholder="Ex: 12,10" required>
-                            </div>
+                <?php foreach (camposQualidadePorFluxo() as $fluxo): ?>
+                    <div class="form-section">
+                        <div class="form-section-title"><?= htmlspecialchars($fluxo['label']) ?></div>
+                        <div class="form-grid-2x2">
+                            <?php foreach ($fluxo['fields'] as $campo => $definicao): ?>
+                                <div class="field">
+                                    <label for="<?= htmlspecialchars($campo) ?>"><?= htmlspecialchars($definicao['label']) ?></label>
+                                    <div class="input-wrap">
+                                        <input id="<?= htmlspecialchars($campo) ?>" type="text" inputmode="decimal"
+                                               name="<?= htmlspecialchars($campo) ?>" class="mask-decimal"
+                                               placeholder="Ex.: 1,25" <?= $definicao['required'] ? 'required' : '' ?>>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
                         </div>
                     </div>
-                </div>
+                <?php endforeach; ?>
 
                 <button type="submit" class="submit-btn">
                     <i class="bi bi-check-lg"></i> Finalizar e Salvar Análise

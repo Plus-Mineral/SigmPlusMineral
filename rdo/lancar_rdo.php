@@ -1,7 +1,9 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/bicos_pato.php');
 $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
+$mapaPadraoBicosPato = obterUltimoMapaBicosPato($conn);
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -231,7 +233,8 @@ $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
     .bico:hover { border-color: var(--ore); background: var(--ore-lt); }
     .bico.selected { background: var(--danger); border-color: #900; box-shadow: 0 0 5px rgba(217,79,79,0.5); }
     .col-lbl { font-size: 8px; color: var(--mist); margin-top: 4px; letter-spacing: 0.04em; }
-    .espinha-eixo { width: 4px; background: var(--ore); border-radius: 4px; flex-shrink: 0; align-self: stretch; margin: 0 6px; }
+    .espinha-eixo { width: 4px; min-height: 220px; background: var(--ore); border-radius: 4px; flex-shrink: 0; align-self: stretch; margin: 0 6px; position: relative; }
+    .espinha-eixo::after { content: 'COLUNA CENTRAL'; position: absolute; top: 50%; left: 8px; writing-mode: vertical-rl; color: var(--ore); font-size: 8px; font-weight: 700; letter-spacing: .08em; }
 
     /* ── UPLOAD AREA ── */
     .upload-area {
@@ -315,6 +318,16 @@ $meu_turno_inicial = $_SESSION['turno'] ?? 'A';
             </div>
             <a href="listar_rdos.php" class="btn btn-ghost"><i class="bi bi-arrow-left"></i> Voltar</a>
         </div>
+    </div>
+
+    <div class="page-sub" style="margin:-.75rem 0 1rem;">
+        <?php if ($mapaPadraoBicosPato['origem_global_versao'] !== null): ?>
+            <i class="bi bi-diagram-3"></i> O mapa global v<?= (int)$mapaPadraoBicosPato['origem_global_versao'] ?> será copiado automaticamente para este RDO.
+        <?php elseif (!empty($mapaPadraoBicosPato['origem_rdo_id'])): ?>
+            <i class="bi bi-diagram-3"></i> Sem mapa global publicado; será usada a última configuração do RDO #<?= (int)$mapaPadraoBicosPato['origem_rdo_id'] ?>.
+        <?php else: ?>
+            <i class="bi bi-exclamation-circle"></i> Ainda não existe mapa global. Configure-o no <a href="dashboard_bicos_pato.php">dashboard dos bicos de pato</a>.
+        <?php endif; ?>
     </div>
 
     <form action="processar_rdo.php" method="POST" enctype="multipart/form-data">
@@ -638,6 +651,7 @@ function gerarGrade() {
 
     const eixo = document.createElement('div');
     eixo.className = 'espinha-eixo';
+    eixo.setAttribute('aria-label', 'Coluna Central');
     grid.appendChild(eixo);
 
     for(let i=11;i>=1;i--) grid.appendChild(criarColuna(i,'R'));

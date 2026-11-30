@@ -1,6 +1,7 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/qualidade.php');
 
 $id = isset($_GET['id']) ? intval($_GET['id']) : 0;
 
@@ -24,22 +25,37 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $mensagem = 'Requisição inválida. Atualize a página e tente novamente.';
         $msg_type = 'error';
     } else {
-        $data_amostra   = sanitizeInput($_POST['data_amostra']);
-        $hora_amostra   = sanitizeInput($_POST['hora_amostra']);
-        $concentrado_fe = filter_var($_POST['concentrado_fe'], FILTER_VALIDATE_FLOAT);
-        $concentrado_si = filter_var($_POST['concentrado_si'], FILTER_VALIDATE_FLOAT);
-        $alimentacao_fe = filter_var($_POST['alimentacao_fe'], FILTER_VALIDATE_FLOAT);
-        $rejeito_fe     = filter_var($_POST['rejeito_fe'],     FILTER_VALIDATE_FLOAT);
+        $data_amostra = is_string($_POST['data_amostra'] ?? null) ? trim($_POST['data_amostra']) : '';
+        $hora_amostra = is_string($_POST['hora_amostra'] ?? null) ? trim($_POST['hora_amostra']) : '';
+        $dataPartes = explode('-', $data_amostra);
+        $dataValida = count($dataPartes) === 3
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $data_amostra) === 1
+            && checkdate((int)$dataPartes[1], (int)$dataPartes[2], (int)$dataPartes[0]);
+        $horaValida = preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $hora_amostra) === 1;
+        $campos = camposQualidadePlanos();
+        $valores = [];
+        $dadosValidos = $dataValida && $horaValida;
+        foreach ($campos as $campo => $definicao) {
+            $valor = interpretarPercentualQualidade($_POST[$campo] ?? '');
+            if ($valor === false || ($definicao['required'] && $valor === null)) {
+                $dadosValidos = false;
+            }
+            $valores[$campo] = $valor === null || $valor === false
+                ? null
+                : number_format($valor, 3, '.', '');
+        }
 
-        if ($concentrado_fe !== false && $concentrado_si !== false && $alimentacao_fe !== false && $rejeito_fe !== false) {
-            $sql_update = "UPDATE qualidade SET 
-                            data_amostra = ?, hora_amostra = ?,
-                            concentrado_fe = ?, concentrado_si = ?,
-                            alimentacao_fe = ?, rejeito_fe = ?
-                           WHERE id = ?";
+        if ($dadosValidos) {
+            $setters = array_map(static fn(string $campo): string => "`{$campo}` = ?", array_keys($valores));
+            $sql_update = 'UPDATE qualidade SET `data_amostra` = ?, `hora_amostra` = ?, '
+                . implode(', ', $setters) . ' WHERE `id` = ?';
             $stmt_up = $conn->prepare($sql_update);
-            $stmt_up->bind_param("ssddddi", $data_amostra, $hora_amostra, $concentrado_fe, $concentrado_si, $alimentacao_fe, $rejeito_fe, $id);
-
+            $parametros = [$data_amostra, $hora_amostra];
+            foreach ($valores as $valor) {
+                $parametros[] = $valor;
+            }
+            $parametros[] = $id;
+            ligarParametrosQualidade($stmt_up, 'ss' . str_repeat('s', count($valores)) . 'i', $parametros);
             if ($stmt_up->execute()) {
                 header("Location: listar_amostras.php?msg=success");
                 exit;
@@ -47,8 +63,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $mensagem = 'Erro ao atualizar: ' . $conn->error;
                 $msg_type = 'error';
             }
+            $stmt_up->close();
         } else {
-            $mensagem = 'Dados inválidos. Verifique os valores numéricos.';
+            $mensagem = 'Dados inválidos. Informe os teores obrigatórios e use valores entre 0 e 100%.';
             $msg_type = 'error';
         }
     }
@@ -302,44 +319,27 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     </div>
                 </div>
 
-                <!-- TEORES -->
-                <div class="form-section">
-                    <div class="form-section-title">Resultados Laboratoriais</div>
-                    <div class="form-grid-2x2">
-                        <div class="field">
-                            <label>Concentrado — Teor Fe (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#7ecf9a"><i class="bi bi-moisture"></i></span>
-                                <input type="number" step="0.01" name="concentrado_fe"
-                                       value="<?= htmlspecialchars($amostra['concentrado_fe']) ?>" required>
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>Sílica Si (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#8eb0f0"><i class="bi bi-gem"></i></span>
-                                <input type="number" step="0.01" name="concentrado_si"
-                                       value="<?= htmlspecialchars($amostra['concentrado_si']) ?>" required>
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>Alimentação Fe (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#dba96a"><i class="bi bi-truck"></i></span>
-                                <input type="number" step="0.01" name="alimentacao_fe"
-                                       value="<?= htmlspecialchars($amostra['alimentacao_fe']) ?>" required>
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label>Perda no Rejeito Fe (%)</label>
-                            <div class="input-wrap">
-                                <span class="input-icon" style="color:#f09090"><i class="bi bi-trash"></i></span>
-                                <input type="number" step="0.01" name="rejeito_fe"
-                                       value="<?= htmlspecialchars($amostra['rejeito_fe']) ?>" required>
-                            </div>
+                <?php foreach (camposQualidadePorFluxo() as $fluxo): ?>
+                    <div class="form-section">
+                        <div class="form-section-title"><?= htmlspecialchars($fluxo['label']) ?></div>
+                        <div class="form-grid-2x2">
+                            <?php foreach ($fluxo['fields'] as $campo => $definicao):
+                                $valorCampo = $_SERVER['REQUEST_METHOD'] === 'POST' && is_string($_POST[$campo] ?? null)
+                                    ? $_POST[$campo]
+                                    : ($amostra[$campo] ?? '');
+                            ?>
+                                <div class="field">
+                                    <label for="<?= htmlspecialchars($campo) ?>"><?= htmlspecialchars($definicao['label']) ?></label>
+                                    <div class="input-wrap">
+                                        <input id="<?= htmlspecialchars($campo) ?>" type="text" inputmode="decimal"
+                                               name="<?= htmlspecialchars($campo) ?>" value="<?= htmlspecialchars((string)$valorCampo) ?>"
+                                               placeholder="Ex.: 1,25" <?= $definicao['required'] ? 'required' : '' ?>>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
                         </div>
                     </div>
-                </div>
+                <?php endforeach; ?>
 
                 <!-- ACTIONS -->
                 <div class="form-actions">

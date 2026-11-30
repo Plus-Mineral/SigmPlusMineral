@@ -91,3 +91,19 @@ function sincronizarMatrizTreinamentos($conn): void {
           )
         ");
 }
+
+function expressaoDataVencimentoTreinamento(string $aliasTreinamento = 't', string $aliasCatalogo = 'c'): string {
+    foreach ([$aliasTreinamento, $aliasCatalogo] as $alias) {
+        if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $alias)) {
+            throw new InvalidArgumentException('Alias SQL inválido.');
+        }
+    }
+
+    return "CASE
+        WHEN {$aliasCatalogo}.id IS NULL THEN {$aliasTreinamento}.data_vencimento
+        WHEN {$aliasCatalogo}.validade_anos >= 99 THEN NULL
+        WHEN {$aliasTreinamento}.data_treinamento IS NOT NULL
+            THEN DATE_ADD({$aliasTreinamento}.data_treinamento, INTERVAL {$aliasCatalogo}.validade_anos YEAR)
+        ELSE {$aliasTreinamento}.data_vencimento
+    END";
+}

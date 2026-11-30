@@ -6,29 +6,8 @@
 require_once('../auth.php');
 checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
-
-// ── Vigência Configurável ──
-$vig_mes_cur = (int)date('n');
-$vig_ano_cur = (int)date('Y');
-$vig_ano_ini = isset($_GET['ano_ini']) ? (int)$_GET['ano_ini'] : $vig_ano_cur;
-$vig_mes_ini = isset($_GET['mes_ini']) ? max(1, min(12, (int)$_GET['mes_ini'])) : $vig_mes_cur;
-$vig_ano_fim = isset($_GET['ano_fim']) ? (int)$_GET['ano_fim'] : $vig_ano_cur + 1;
-$vig_mes_fim = isset($_GET['mes_fim']) ? max(1, min(12, (int)$_GET['mes_fim'])) : $vig_mes_cur;
-
-$dt_ini = mktime(0, 0, 0, $vig_mes_ini, 1, $vig_ano_ini);
-$dt_fim = mktime(0, 0, 0, $vig_mes_fim, 1, $vig_ano_fim);
-if ($dt_fim < $dt_ini) {
-    $dt_fim = $dt_ini;
-    $vig_ano_fim = $vig_ano_ini;
-    $vig_mes_fim = $vig_mes_ini;
-}
-$data_ini_sql = date('Y-m-01', $dt_ini);
-$data_fim_sql = date('Y-m-t', $dt_fim);
-$nomes_mes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-$label_vigencia = $nomes_mes[$vig_mes_ini - 1] . '/' . substr($vig_ano_ini, 2)
-    . ' – ' . $nomes_mes[$vig_mes_fim - 1] . '/' . substr($vig_ano_fim, 2);
-$ano_min = (int)date('Y') - 2;
-$ano_max = (int)date('Y') + 3;
+require_once(__DIR__ . '/matriz_helpers.php');
+garantirMatrizTreinamentos($conn);
 
 $selected_matricula = isset($_GET['matricula']) ? trim($_GET['matricula']) : '';
 
@@ -65,13 +44,11 @@ if ($colaborador) {
     $conn->query(
         "UPDATE seguranca_treinamentos st
          INNER JOIN matriz_treinamentos_catalogo mtc ON mtc.id = st.catalogo_id
-         SET st.data_vencimento = CASE
-                 WHEN mtc.validade_anos >= 99 THEN NULL
-                 ELSE DATE_ADD(st.data_treinamento, INTERVAL mtc.validade_anos YEAR)
-             END
+         SET st.data_vencimento = DATE_ADD(st.data_treinamento, INTERVAL mtc.validade_anos YEAR)
          WHERE st.matricula = '" . $conn->real_escape_string($selected_matricula) . "'
            AND st.tipo_registro = 'R'
            AND st.data_treinamento IS NOT NULL
+           AND mtc.validade_anos < 99
            AND mtc.ativo = 1"
     );
 
@@ -86,69 +63,87 @@ if ($colaborador) {
     }
     $stmt_ges->close();
 
-    // ── Catálogo: treinamentos previstos + qualquer um já realizado (válido) fora do previsto ──
+    // Include required courses and every course with records, even if inactive in the catalog.
     if (!empty($colaborador_ges)) {
         $ges_placeholders = implode(',', $colaborador_ges);
-        $catalogo = $conn->query(
+        $stmt_catalogo = $conn->prepare(
             "SELECT DISTINCT mtc.*
              FROM matriz_treinamentos_catalogo mtc
-             WHERE mtc.ativo = 1 AND (
-                 -- Treinamentos previstos para o GES
-                 mtc.id IN (
+             WHERE (
+                 (mtc.ativo = 1 AND mtc.id IN (
                      SELECT catalogo_id FROM matriz_treinamentos_ges WHERE ges_id IN ($ges_placeholders)
-                 )
-                 OR
-                 -- Treinamentos já realizados e válidos, mesmo que não estejam previstos
-                 mtc.id IN (
-                     SELECT DISTINCT st.catalogo_id FROM seguranca_treinamentos st
-                     WHERE st.matricula = '$selected_matricula'
-                     AND st.tipo_registro = 'R'
-                     AND (st.data_vencimento IS NULL OR st.data_vencimento >= CURDATE())
+                 ))
+                 OR EXISTS (
+                     SELECT 1 FROM seguranca_treinamentos st
+                     WHERE st.matricula = ? AND st.catalogo_id = mtc.id
                  )
              )
              ORDER BY mtc.categoria, mtc.codigo_nr, mtc.nome_treinamento"
-        )->fetch_all(MYSQLI_ASSOC);
+        );
+        $stmt_catalogo->bind_param('s', $selected_matricula);
     } else {
-        // Fallback: se não tem GES atribuído, mostrar catálogo completo + cursos já realizados válidos
-        $catalogo = $conn->query(
+        $stmt_catalogo = $conn->prepare(
             "SELECT DISTINCT mtc.*
              FROM matriz_treinamentos_catalogo mtc
-             WHERE mtc.ativo = 1 OR mtc.id IN (
-                 SELECT DISTINCT st.catalogo_id FROM seguranca_treinamentos st
-                 WHERE st.matricula = '$selected_matricula'
-                 AND st.tipo_registro = 'R'
-                 AND (st.data_vencimento IS NULL OR st.data_vencimento >= CURDATE())
+             WHERE mtc.ativo = 1 OR EXISTS (
+                 SELECT 1 FROM seguranca_treinamentos st
+                 WHERE st.matricula = ? AND st.catalogo_id = mtc.id
              )
              ORDER BY mtc.categoria, mtc.codigo_nr, mtc.nome_treinamento"
-        )->fetch_all(MYSQLI_ASSOC);
+        );
+        $stmt_catalogo->bind_param('s', $selected_matricula);
     }
+    $stmt_catalogo->execute();
+    $catalogo = $stmt_catalogo->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt_catalogo->close();
     $kpis['total'] = count($catalogo);
 
-    // ── Execuções do colaborador (válidas + período) ──
-    // Recupera:
-    // 1. Treinamentos REALIZADOS (R) que ainda são válidos hoje, independente do período filtrado
-    // 2. Treinamentos PLANEJADOS (P) dentro do período filtrado
+    // Load the employee's complete record history so expired and upcoming courses are visible.
+    $data_vencimento_sql = expressaoDataVencimentoTreinamento('st', 'mtc_venc');
     $stmt = $conn->prepare(
-        "SELECT * FROM seguranca_treinamentos 
-         WHERE matricula = ? 
-         AND (
-             (tipo_registro = 'R' AND (data_vencimento IS NULL OR data_vencimento >= CURDATE()))
-             OR
-             (tipo_registro = 'P' AND data_treinamento BETWEEN ? AND ?)
-         )
-         ORDER BY data_treinamento DESC"
+        "SELECT st.*, {$data_vencimento_sql} AS data_vencimento_calculada
+         FROM seguranca_treinamentos st
+         LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = st.catalogo_id
+         WHERE st.matricula = ? AND st.tipo_registro IN ('R', 'P')
+         ORDER BY st.data_treinamento DESC, st.id DESC"
     );
-    $stmt->bind_param('sss', $selected_matricula, $data_ini_sql, $data_fim_sql);
+    $stmt->bind_param('s', $selected_matricula);
     $stmt->execute();
     $execucoes_raw = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
+    foreach ($execucoes_raw as &$execucao) {
+        $execucao['data_vencimento'] = $execucao['data_vencimento_calculada'];
+        unset($execucao['data_vencimento_calculada']);
+    }
+    unset($execucao);
 
-    // Indexar execuções por catalogo_id
-    // Como o funcionário pode fazer o mesmo treinamento várias vezes, guardamos a execução mais recente (ou a válida)
+    $catalogoPorNome = [];
+    foreach ($catalogo as $item) {
+        $catalogoPorNome[strtolower(trim((string)$item['nome_treinamento']))] = (string)$item['id'];
+    }
+
+    // Index records by catalog ID, matching legacy records by name when possible.
     foreach ($execucoes_raw as $e) {
-        $cid = $e['catalogo_id'];
+        $catalogoId = (int)($e['catalogo_id'] ?? 0);
+        $nomeTreinamento = trim((string)$e['nome_treinamento']);
+        $nomeNormalizado = strtolower($nomeTreinamento);
+        $cid = $catalogoId > 0
+            ? (string)$catalogoId
+            : ($catalogoPorNome[$nomeNormalizado] ?? 'legacy:' . $nomeNormalizado);
         $tipo = $e['tipo_registro'] ?? 'R';
-        
+
+        if (strncmp($cid, 'legacy:', 7) === 0 && !isset($historico[$cid])) {
+            $catalogo[] = [
+                'id' => $cid,
+                'codigo_nr' => '—',
+                'nome_treinamento' => $nomeTreinamento,
+                'categoria' => 'SSO',
+                'carga_horaria' => $e['carga_horaria'] ?? null,
+                'periodicidade' => null,
+            ];
+            $kpis['total']++;
+        }
+
         if (!isset($historico[$cid])) {
             $historico[$cid] = [];
         }
@@ -165,7 +160,7 @@ if ($colaborador) {
             // Pegar o mais recente realizado
             $ultimo_r = $historico[$cid]['R'][0];
             $data_venc = $ultimo_r['data_vencimento'];
-            if (!empty($data_venc) && strtotime($data_venc) < time()) {
+            if (!empty($data_venc) && $data_venc < date('Y-m-d')) {
                 $kpis['vencidos']++;
             } else {
                 $kpis['realizados']++;
@@ -407,32 +402,7 @@ if ($colaborador) {
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div style="width:1px;height:24px;background:var(--border);"></div>
-            <label>Vigência:</label>
-            <select name="mes_ini" onchange="this.form.submit()" style="background:var(--steel);color:var(--cloud);border:1px solid var(--border);border-radius:4px;padding:0.35rem 0.5rem;font-size:0.85rem;cursor:pointer;">
-                <?php for ($m = 1; $m <= 12; $m++): ?>
-                <option value="<?= $m ?>" <?= $m === $vig_mes_ini ? 'selected' : '' ?>><?= $nomes_mes[$m - 1] ?></option>
-                <?php endfor; ?>
-            </select>
-            <select name="ano_ini" onchange="this.form.submit()" style="background:var(--steel);color:var(--cloud);border:1px solid var(--border);border-radius:4px;padding:0.35rem 0.5rem;font-size:0.85rem;cursor:pointer;">
-                <?php for ($a = $ano_min; $a <= $ano_max; $a++): ?>
-                <option value="<?= $a ?>" <?= $a === $vig_ano_ini ? 'selected' : '' ?>><?= $a ?></option>
-                <?php endfor; ?>
-            </select>
-            <span style="color:var(--mist);">→</span>
-            <select name="mes_fim" onchange="this.form.submit()" style="background:var(--steel);color:var(--cloud);border:1px solid var(--border);border-radius:4px;padding:0.35rem 0.5rem;font-size:0.85rem;cursor:pointer;">
-                <?php for ($m = 1; $m <= 12; $m++): ?>
-                <option value="<?= $m ?>" <?= $m === $vig_mes_fim ? 'selected' : '' ?>><?= $nomes_mes[$m - 1] ?></option>
-                <?php endfor; ?>
-            </select>
-            <select name="ano_fim" onchange="this.form.submit()" style="background:var(--steel);color:var(--cloud);border:1px solid var(--border);border-radius:4px;padding:0.35rem 0.5rem;font-size:0.85rem;cursor:pointer;">
-                <?php for ($a = $ano_min; $a <= $ano_max; $a++): ?>
-                <option value="<?= $a ?>" <?= $a === $vig_ano_fim ? 'selected' : '' ?>><?= $a ?></option>
-                <?php endfor; ?>
-            </select>
-            <?php if ($vig_mes_ini !== $vig_mes_cur || $vig_ano_ini !== $vig_ano_cur || $vig_mes_fim !== $vig_mes_cur || $vig_ano_fim !== $vig_ano_cur + 1): ?>
-                <a href="matriz_individual.php" class="btn-nav" style="font-size:0.8rem;padding:0.3rem 0.6rem;border-color:var(--border);"><i class="bi bi-x-circle"></i> Restaurar</a>
-            <?php endif; ?>
+            <span style="color:var(--mist);font-size:.82rem;">Exibindo todos os períodos</span>
         </form>
     </div>
 
@@ -515,6 +485,7 @@ if ($colaborador) {
                             <th>Periodicidade</th>
                             <th>Última Realização</th>
                             <th>Validade</th>
+                            <th>Data Planejada</th>
                             <th style="text-align: center;">Status</th>
                         </tr>
                     </thead>
@@ -530,10 +501,10 @@ if ($colaborador) {
                             // Determinar Status
                             if ($ultimo_realizado) {
                                 $data_venc = $ultimo_realizado['data_vencimento'];
-                                if (!empty($data_venc) && strtotime($data_venc) < time()) {
+                                if (!empty($data_venc) && $data_venc < date('Y-m-d')) {
                                     $status_cls = 'badge-vencido';
                                     $status_lbl = 'VENCIDO';
-                                } elseif (!empty($data_venc) && strtotime($data_venc) < strtotime('+30 days')) {
+                                } elseif (!empty($data_venc) && $data_venc <= date('Y-m-d', strtotime('+30 days'))) {
                                     $status_cls = 'badge-vencendo';
                                     $status_lbl = 'VENCENDO';
                                 } else {
@@ -546,13 +517,16 @@ if ($colaborador) {
                                 $status_cls = 'badge-planejado';
                                 $status_lbl = 'PLANEJADO';
                                 $ultima_data = '—';
-                                $validade_data = 'Previsto: ' . date('d/m/Y', strtotime($ultimo_planejado['data_treinamento']));
+                                $validade_data = '—';
                             } else {
                                 $status_cls = 'badge-pendente';
                                 $status_lbl = 'PENDENTE';
                                 $ultima_data = '—';
                                 $validade_data = '—';
                             }
+                            $data_planejada = !empty($ultimo_planejado['data_treinamento'])
+                                ? date('d/m/Y', strtotime($ultimo_planejado['data_treinamento']))
+                                : '—';
                         ?>
                             <tr>
                                 <td style="color: var(--ore); font-family: 'Barlow Condensed', sans-serif; font-weight: 700;"><?= htmlspecialchars($item['codigo_nr']) ?></td>
@@ -567,6 +541,7 @@ if ($colaborador) {
                                 <td><?= htmlspecialchars($item['periodicidade'] ?? '—') ?></td>
                                 <td><?= $ultima_data ?></td>
                                 <td><?= $validade_data ?></td>
+                                <td><?= $data_planejada ?></td>
                                 <td style="text-align: center;"><span class="badge <?= $status_cls ?>"><?= $status_lbl ?></span></td>
                             </tr>
                         <?php endforeach; ?>

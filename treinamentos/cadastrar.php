@@ -16,9 +16,8 @@ $mensagem = '';
 $msg_tipo = '';
 
 // ── PRÉ-CARREGA PARÂMETROS DA URL (vindo da Matriz) ─────────────────────────
-$pre_catalogo  = isset($_GET['catalogo_id']) ? (int)$_GET['catalogo_id'] : 0;
-$pre_mes       = isset($_GET['mes']) ? trim($_GET['mes']) : '';
-$pre_matricula = isset($_GET['matricula']) ? trim($_GET['matricula']) : '';
+$pre_catalogo = isset($_GET['catalogo_id']) ? (int)$_GET['catalogo_id'] : 0;
+$pre_mes      = isset($_GET['mes']) ? trim($_GET['mes']) : '';
 
 // ── PROCESSAMENTO POST ───────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -36,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $matriculas_post = [$matriculas_post];
         }
         $matriculas = array_values(array_unique(array_filter(array_map(
-            static fn($matricula) => sanitizeInput($matricula),
+            static fn($matricula) => is_scalar($matricula) ? sanitizeInput((string)$matricula) : '',
             $matriculas_post
         ))));
         $catalogo_id     = (int)($_POST['catalogo_id'] ?? 0);
@@ -55,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // 3. Validações básicas
         if (empty($matriculas) || empty($nome_treino) || empty($data_treino)) {
-            $mensagem = 'Preencha os campos obrigatórios: Colaborador(es), Treinamento e Data.';
+            $mensagem = 'Preencha os campos obrigatórios: Colaborador, Treinamento e Data.';
             $msg_tipo = 'error';
         } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data_treino)) {
             $mensagem = 'Data de realização inválida.';
@@ -74,13 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 if ($validade_anos < 99) {
                     $data_venc = date('Y-m-d', strtotime($data_treino . ' +' . $validade_anos . ' years'));
-                } else {
-                    // Sem vencimento definido: usa data sentinel (campo NOT NULL no banco)
-                    $data_venc = '9999-12-31';
                 }
-            } else {
-                // Tipo P: data_vencimento recebe a própria data do treinamento planejado (campo NOT NULL)
-                $data_venc = $data_treino;
             }
             if (empty($venc_credencial)) {
                 $venc_credencial = $data_venc;
@@ -103,11 +96,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  cnh_categoria, venc_cnh, venc_credencial, instrutor, local_treinamento,
                  observacoes, bloqueia_credencial, catalogo_id, tipo_registro, mes_referencia)
                 VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, 'P', ?)");
-            $stmt_del_planejado_obsoleto = $conn->prepare("DELETE FROM seguranca_treinamentos 
-                WHERE matricula = ? 
-                  AND catalogo_id = ? 
-                  AND tipo_registro = 'P' 
-                  AND data_treinamento <= ?");
             $stmt_check_planejado = $conn->prepare("SELECT id FROM seguranca_treinamentos WHERE matricula = ? AND catalogo_id = ? AND tipo_registro = 'P' AND data_treinamento = ? LIMIT 1");
 
             $conn->begin_transaction();
@@ -116,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt_ativo->bind_param('s', $matricula);
                     $stmt_ativo->execute();
                     if (!$stmt_ativo->get_result()->fetch_assoc()) {
-                        throw new RuntimeException("O colaborador $matricula não está ativo ou não foi encontrado.");
+                        throw new RuntimeException('Um ou mais colaboradores selecionados não estão ativos.');
                     }
 
                     $stmt_principal->bind_param(
@@ -131,12 +119,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     if ($tipo_registro === 'R' && !empty($data_venc)) {
                         $data_planejada = date('Y-m-d', strtotime($data_venc . ' -7 days'));
-
-                        // Remove qualquer 'P' antigo ou que estava agendado até a nova data de reciclagem,
-                        // pois a realização antecipada 'R' sobrepõe o agendamento anterior
-                        $stmt_del_planejado_obsoleto->bind_param('sis', $matricula, $catalogo_id, $data_planejada);
-                        $stmt_del_planejado_obsoleto->execute();
-
                         $stmt_check_planejado->bind_param('sis', $matricula, $catalogo_id, $data_planejada);
                         $stmt_check_planejado->execute();
                         if (!$stmt_check_planejado->get_result()->fetch_assoc()) {
@@ -183,12 +165,6 @@ $colaboradores = $conn->query(
      WHERE status_conta = 'Ativo' AND visibilidade != 'fantasma'
      ORDER BY nome_completo"
 )->fetch_all(MYSQLI_ASSOC);
-
-$setores = array_values(array_filter(array_unique(array_map(
-    static fn($c) => trim($c['setor'] ?? ''),
-    $colaboradores
-))));
-sort($setores);
 
 $csrf = generateCsrfToken();
 
@@ -277,79 +253,8 @@ foreach ($catalogo as $c) {
 
         .form-footer { padding:1.2rem 1.8rem; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.15); }
 
-        /* Seletor Múltiplo de Colaboradores */
-        .colab-multiselect { display:flex; flex-direction:column; gap:0.75rem; }
-        .colab-toolbar { display:grid; grid-template-columns:1fr minmax(160px, auto) auto auto; gap:0.6rem; align-items:center; }
-        .btn-action-colab {
-            background:var(--steel); border:1px solid var(--border); color:var(--cloud);
-            padding:0.52rem 0.8rem; border-radius:5px; font-family:'Barlow Condensed',sans-serif;
-            font-size:0.8rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em;
-            cursor:pointer; display:inline-flex; align-items:center; gap:0.35rem; transition:all 0.2s;
-            white-space:nowrap;
-        }
-        .btn-action-colab:hover { background:var(--ore-lt); border-color:var(--ore); color:var(--ore); }
-        .badge-counter {
-            font-family:'Barlow Condensed',sans-serif; font-size:0.85rem; font-weight:700;
-            letter-spacing:0.06em; padding:0.35rem 0.75rem; border-radius:4px;
-            background:var(--ore-lt); border:1px solid var(--border); color:var(--ore);
-            white-space:nowrap; text-align:center; transition:all 0.2s;
-        }
-        .badge-counter.has-selection {
-            background:rgba(200,169,110,0.25); border-color:var(--ore); color:var(--white); box-shadow:0 0 8px rgba(200,169,110,0.2);
-        }
-        .colab-list-box {
-            background:var(--steel); border:1px solid var(--border); border-radius:6px;
-            max-height:260px; overflow-y:auto; padding:0.4rem; display:flex; flex-direction:column; gap:0.25rem;
-        }
-        .colab-list-box::-webkit-scrollbar { width:6px; }
-        .colab-list-box::-webkit-scrollbar-track { background:transparent; }
-        .colab-list-box::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
-        .colab-list-box::-webkit-scrollbar-thumb:hover { background:var(--ore); }
-        .colab-item {
-            display:flex; align-items:center; justify-content:space-between; gap:0.75rem;
-            padding:0.45rem 0.75rem; border-radius:5px; border:1px solid transparent;
-            cursor:pointer; transition:background 0.15s, border-color 0.15s; user-select:none;
-        }
-        .colab-item:hover { background:rgba(255,255,255,0.04); }
-        .colab-item.selected { background:var(--ore-lt); border-color:var(--border); }
-        .colab-item-left { display:flex; align-items:center; gap:0.6rem; min-width:0; }
-        .colab-item input[type=checkbox] {
-            width:16px; height:16px; accent-color:var(--ore); cursor:pointer; flex-shrink:0;
-        }
-        .colab-mat { font-family:'Barlow Condensed',sans-serif; font-weight:700; color:var(--ore); font-size:0.88rem; letter-spacing:0.04em; }
-        .colab-nome { font-size:0.88rem; color:var(--white); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-        .colab-setor {
-            font-size:0.72rem; font-family:'Barlow Condensed',sans-serif; font-weight:600;
-            letter-spacing:0.05em; text-transform:uppercase; color:var(--mist);
-            background:rgba(0,0,0,0.25); border:1px solid rgba(255,255,255,0.06);
-            padding:0.15rem 0.5rem; border-radius:3px; white-space:nowrap; flex-shrink:0;
-        }
-        .colab-chips-container {
-            display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.4rem; max-height:100px;
-            overflow-y:auto; padding:0.2rem 0;
-        }
-        .colab-chip {
-            display:inline-flex; align-items:center; gap:0.45rem; padding:0.22rem 0.6rem;
-            background:var(--ore-lt); border:1px solid var(--border); border-radius:4px;
-            font-size:0.78rem; color:var(--cloud); animation:fadeUp 0.2s ease both;
-        }
-        .colab-chip .remove-chip {
-            cursor:pointer; color:var(--mist); display:inline-flex; align-items:center;
-            transition:color 0.15s; font-size:0.95rem; font-weight:bold; line-height:1;
-        }
-        .colab-chip .remove-chip:hover { color:var(--danger); }
-        .colab-empty-msg {
-            padding:1.5rem; text-align:center; color:var(--mist); font-size:0.85rem; font-style:italic;
-        }
-
         @keyframes fadeUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
-        @media(max-width:768px) {
-            .colab-toolbar { grid-template-columns:1fr 1fr; }
-        }
-        @media(max-width:640px) {
-            .form-grid, .form-grid-3 { grid-template-columns:1fr; }
-            .colab-toolbar { grid-template-columns:1fr; }
-        }
+        @media(max-width:640px) { .form-grid, .form-grid-3 { grid-template-columns:1fr; } }
     </style>
 </head>
 <body>
@@ -459,68 +364,28 @@ foreach ($catalogo as $c) {
 
                 <!-- SEÇÃO 2: COLABORADORES -->
                 <div class="form-section">
-                    <div class="form-section-title" style="justify-content:space-between;">
-                        <span style="display:flex; align-items:center; gap:0.4rem;">
-                            <i class="bi bi-people-fill"></i>&nbsp;Colaborador(es) <span class="req">*</span>
-                        </span>
-                        <span id="contadorSelecionados" class="badge-counter">0 selecionados</span>
-                    </div>
-
-                    <div class="colab-multiselect">
-                        <!-- Toolbar de filtros e seleção em massa -->
-                        <div class="colab-toolbar">
-                            <input type="text" id="buscaColaborador" placeholder="Buscar por nome, matrícula ou setor..." autocomplete="off">
-                            <select id="filtroSetor">
-                                <option value="">Todos os Setores (<?= count($colaboradores) ?>)</option>
-                                <?php foreach ($setores as $st): ?>
-                                    <option value="<?= htmlspecialchars($st) ?>"><?= htmlspecialchars($st) ?></option>
+                    <div class="form-section-title"><i class="bi bi-people"></i>&nbsp;Colaboradores</div>
+                    <div class="form-grid">
+                        <div class="form-group full">
+                            <label for="matricula">Colaboradores <span class="req">*</span></label>
+                            <select name="matricula[]" id="matricula" multiple size="8" required>
+                                <?php foreach ($colaboradores as $c): ?>
+                                <option value="<?= htmlspecialchars($c['matricula']) ?>">
+                                    [<?= htmlspecialchars($c['matricula']) ?>] <?= htmlspecialchars($c['nome_completo']) ?> — <?= htmlspecialchars($c['setor'] ?? '') ?>
+                                </option>
                                 <?php endforeach; ?>
                             </select>
-                            <button type="button" class="btn-action-colab" onclick="selecionarVisiveis()" title="Marcar todos os colaboradores visíveis na lista">
-                                <i class="bi bi-check-all"></i> Marcar Visíveis
-                            </button>
-                            <button type="button" class="btn-action-colab" onclick="limparSelecao()" title="Desmarcar todos os colaboradores">
-                                <i class="bi bi-x-circle"></i> Limpar
-                            </button>
+                            <small id="matriculasSelecionadas" style="color:var(--mist);">0 selecionados</small>
                         </div>
-
-                        <!-- Lista de colaboradores com checkboxes -->
-                        <div class="colab-list-box" id="colabListBox">
-                            <?php foreach ($colaboradores as $c):
-                                $is_pre_selected = (!empty($pre_matricula) && $pre_matricula === $c['matricula']);
-                            ?>
-                            <label class="colab-item <?= $is_pre_selected ? 'selected' : '' ?>"
-                                   data-matricula="<?= htmlspecialchars($c['matricula']) ?>"
-                                   data-nome="<?= htmlspecialchars(mb_strtolower($c['nome_completo'], 'UTF-8')) ?>"
-                                   data-setor="<?= htmlspecialchars(mb_strtolower($c['setor'] ?? '', 'UTF-8')) ?>">
-                                <div class="colab-item-left">
-                                    <input type="checkbox" name="matricula[]" value="<?= htmlspecialchars($c['matricula']) ?>"
-                                           class="colab-checkbox" <?= $is_pre_selected ? 'checked' : '' ?>
-                                           data-display-nome="<?= htmlspecialchars($c['nome_completo']) ?>"
-                                           onchange="atualizarItemColaborador(this)">
-                                    <span class="colab-mat">[<?= htmlspecialchars($c['matricula']) ?>]</span>
-                                    <span class="colab-nome"><?= htmlspecialchars($c['nome_completo']) ?></span>
-                                </div>
-                                <span class="colab-setor"><?= htmlspecialchars($c['setor'] ?? 'Geral') ?></span>
+                        <div class="form-group">
+                            <label for="venc_credencial">Vencimento da Credencial</label>
+                            <input type="date" name="venc_credencial" id="venc_credencial">
+                        </div>
+                        <div class="form-group" style="align-self:flex-end;">
+                            <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer;">
+                                <input type="checkbox" name="bloqueia_credencial" id="bloqueia_credencial" value="1" style="width:auto; accent-color:var(--ore);">
+                                Bloqueia credencial quando vencer
                             </label>
-                            <?php endforeach; ?>
-                            <div id="colabEmptyMsg" class="colab-empty-msg" style="display:none;">
-                                Nenhum colaborador encontrado para os filtros informados.
-                            </div>
-                        </div>
-
-                        <!-- Chips de selecionados -->
-                        <div id="colabChipsArea" style="display:none;">
-                            <label style="font-size:0.75rem; color:var(--mist); text-transform:uppercase; letter-spacing:0.06em;">Colaboradores Selecionados:</label>
-                            <div class="colab-chips-container" id="colabChips"></div>
-                        </div>
-
-                        <!-- Vencimento da Credencial (opcional) -->
-                        <div class="form-grid" style="margin-top:0.4rem;">
-                            <div class="form-group">
-                                <label for="venc_credencial">Vencimento da Credencial <span style="font-weight:normal; text-transform:none; color:var(--mist);">(opcional — padrão: validade do treinamento)</span></label>
-                                <input type="date" name="venc_credencial" id="venc_credencial">
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -564,125 +429,12 @@ function preencherCatalogo(id) {
     if (preMes) document.getElementById('mes_referencia').value = preMes;
 })();
 
-// Gestão da Seleção Múltipla de Colaboradores
-function atualizarItemColaborador(checkbox) {
-    const item = checkbox.closest('.colab-item');
-    if (item) {
-        item.classList.toggle('selected', checkbox.checked);
-    }
-    atualizarResumoSelecao();
-}
-
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
-function atualizarResumoSelecao() {
-    const checkboxes = document.querySelectorAll('.colab-checkbox:checked');
-    const total = checkboxes.length;
-    const contador = document.getElementById('contadorSelecionados');
-    const chipsArea = document.getElementById('colabChipsArea');
-    const chipsContainer = document.getElementById('colabChips');
-
-    contador.textContent = total + (total === 1 ? ' selecionado' : ' selecionados');
-    contador.classList.toggle('has-selection', total > 0);
-
-    if (total === 0) {
-        chipsArea.style.display = 'none';
-        chipsContainer.innerHTML = '';
-        return;
-    }
-
-    chipsArea.style.display = 'block';
-    chipsContainer.innerHTML = '';
-
-    checkboxes.forEach(cb => {
-        const mat = cb.value;
-        const nome = cb.getAttribute('data-display-nome') || mat;
-        const chip = document.createElement('span');
-        chip.className = 'colab-chip';
-        chip.innerHTML = `<span><strong>[${escapeHtml(mat)}]</strong> ${escapeHtml(nome)}</span>` +
-                         `<span class="remove-chip" onclick="removerSelecao('${mat}')" title="Remover">&times;</span>`;
-        chipsContainer.appendChild(chip);
-    });
-}
-
-function removerSelecao(matricula) {
-    const cb = document.querySelector(`.colab-checkbox[value="${matricula}"]`);
-    if (cb) {
-        cb.checked = false;
-        atualizarItemColaborador(cb);
-    }
-}
-
-function filtrarColaboradores() {
-    const termo = (document.getElementById('buscaColaborador').value || '').trim().toLowerCase();
-    const setor = (document.getElementById('filtroSetor').value || '').trim().toLowerCase();
-    const items = document.querySelectorAll('.colab-item');
-    let visiveis = 0;
-
-    items.forEach(item => {
-        const mat = (item.getAttribute('data-matricula') || '').toLowerCase();
-        const nome = (item.getAttribute('data-nome') || '').toLowerCase();
-        const itemSetor = (item.getAttribute('data-setor') || '').toLowerCase();
-
-        const matchTermo = !termo || mat.includes(termo) || nome.includes(termo) || itemSetor.includes(termo);
-        const matchSetor = !setor || itemSetor === setor;
-
-        if (matchTermo && matchSetor) {
-            item.style.display = 'flex';
-            visiveis++;
-        } else {
-            item.style.display = 'none';
-        }
-    });
-
-    const emptyMsg = document.getElementById('colabEmptyMsg');
-    if (emptyMsg) {
-        emptyMsg.style.display = (visiveis === 0) ? 'block' : 'none';
-    }
-}
-
-function selecionarVisiveis() {
-    const items = document.querySelectorAll('.colab-item');
-    items.forEach(item => {
-        if (item.style.display !== 'none') {
-            const cb = item.querySelector('.colab-checkbox');
-            if (cb && !cb.checked) {
-                cb.checked = true;
-                item.classList.add('selected');
-            }
-        }
-    });
-    atualizarResumoSelecao();
-}
-
-function limparSelecao() {
-    document.querySelectorAll('.colab-checkbox').forEach(cb => {
-        cb.checked = false;
-        const item = cb.closest('.colab-item');
-        if (item) item.classList.remove('selected');
-    });
-    atualizarResumoSelecao();
-}
-
-document.getElementById('buscaColaborador').addEventListener('input', filtrarColaboradores);
-document.getElementById('filtroSetor').addEventListener('change', filtrarColaboradores);
-
-// Validação no envio
-document.getElementById('formCadastro').addEventListener('submit', function(e) {
-    const checked = document.querySelectorAll('.colab-checkbox:checked');
-    if (checked.length === 0) {
-        e.preventDefault();
-        alert('Selecione ao menos um colaborador para registrar o treinamento.');
-        document.getElementById('buscaColaborador').focus();
-    }
+const seletorMatriculas = document.getElementById('matricula');
+const contadorMatriculas = document.getElementById('matriculasSelecionadas');
+seletorMatriculas.addEventListener('change', () => {
+    const total = seletorMatriculas.selectedOptions.length;
+    contadorMatriculas.textContent = `${total} selecionado${total === 1 ? '' : 's'}`;
 });
-
-// Inicialização de chips e contagem
-atualizarResumoSelecao();
 
 // Auto-dismiss flash
 setTimeout(() => {

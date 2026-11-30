@@ -34,7 +34,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
         } else {
             $stmt_catalogo->bind_param('sssssssssi', $codigo, $nome, $programacao, $meio_captacao, $objetivo, $carga_horaria, $periodicidade, $publico_alvo, $categoria, $validade_anos);
         }
-        $stmt_catalogo->execute();
+        if ($stmt_catalogo->execute()) {
+            sincronizarMatrizTreinamentos($conn);
+        }
         $stmt_catalogo->close();
     }
     header('Location: treinamentos_previstos.php' . ($ges_id > 0 ? '?ges_id=' . $ges_id : ''));
@@ -151,6 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $stmt_ins->close();
         $stmt_validade->close();
         $conn->commit();
+        sincronizarMatrizTreinamentos($conn);
     }
     $redirect = 'treinamentos_previstos.php' . ($ges_id_post > 0 ? "?ges_id=$ges_id_post" : '');
     header("Location: $redirect");

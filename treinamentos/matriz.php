@@ -83,17 +83,19 @@ $catalogo = $stmt_cat->get_result()->fetch_all(MYSQLI_ASSOC);
 // (mes_referencia = YYYY-MM-01, sempre preenchido ao cadastrar/sincronizar)
 $mes_ini_sql = date('Y-m-01', $dt_ini);
 $mes_fim_sql = date('Y-m-01', $dt_fim);
+$data_vencimento_sql = expressaoDataVencimentoTreinamento('t', 'mtc_venc');
 
 $sql_exec = "SELECT t.id,
                     t.catalogo_id,
                     t.data_treinamento,
-                    t.data_vencimento,
+                    {$data_vencimento_sql} AS data_vencimento,
                     COALESCE(DATE_FORMAT(t.mes_referencia, '%Y-%m'), DATE_FORMAT(t.data_treinamento, '%Y-%m')) as mes,
                     t.tipo_registro,
                     t.matricula,
                     u.nome_completo
              FROM seguranca_treinamentos t
              LEFT JOIN usuarios u ON u.matricula = t.matricula
+             LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
              WHERE (
                  (t.mes_referencia IS NOT NULL AND t.mes_referencia BETWEEN ? AND ?)
                  OR (t.mes_referencia IS NULL AND t.data_treinamento BETWEEN ? AND ?)

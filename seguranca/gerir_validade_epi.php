@@ -56,19 +56,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar'])) {
 // Produtos do setor
 $epis = $conn->query("SELECT id, nome, validade_dias FROM almoxarifado_produtos WHERE local_setor = 'Segurança do Trabalho' AND (status_produto IS NULL OR status_produto != 'excluido') ORDER BY nome ASC");
 
-// Movimentações ativas (apenas para exibição)
+// Histórico de saídas de funcionários ativos que não são fantasmas
 $mov_ativo = $conn->query("
-    SELECT m.id, m.usuario_matricula, m.data_movimento, m.data_validade_epi,
+    SELECT m.id, m.usuario_matricula, m.data_movimento, m.data_devolucao,
+           m.data_validade_epi,
            p.nome AS produto_nome, p.validade_dias,
            COALESCE(u.nome_completo, 'N/I') AS colaborador_nome
     FROM almoxarifado_movimentacao m
     JOIN almoxarifado_produtos p ON p.id = m.produto_id
     JOIN usuarios u ON u.matricula COLLATE utf8mb4_general_ci = m.usuario_matricula
         AND u.status_conta = 'Ativo'
+        AND (u.visibilidade IS NULL OR u.visibilidade <> 'fantasma')
     WHERE m.tipo = 'Saida'
-      AND m.data_devolucao IS NULL
       AND p.local_setor = 'Segurança do Trabalho'
-    ORDER BY m.data_validade_epi IS NULL, m.data_validade_epi ASC, p.nome ASC
+    ORDER BY m.data_movimento DESC, p.nome ASC
 ");
 ?>
 <!DOCTYPE html>
@@ -117,6 +118,9 @@ $mov_ativo = $conn->query("
                 <i class="bi bi-sliders me-2"></i>Configurar validade
             </button>
             <?php endif; ?>
+            <a href="inspecao_epi.php" class="btn-ore">
+        <i class="bi bi-clipboard2-check me-2"></i>Inspeção EPI
+    </a>
             <a href="seguranca_dashboard.php" class="btn btn-outline-secondary btn-sm">Voltar</a>
         </div>
     </div>
@@ -167,15 +171,8 @@ $mov_ativo = $conn->query("
     </div>
 
     <div class="panel">
-        <h2><i class="bi bi-people me-2"></i>EPIs ativos com funcionários</h2>
-        <p class="text-mist small mb-3">Tabela consultiva — as datas de validade são calculadas automaticamente com base na configuração acima.</p>
-		<div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
-            <div class="search-wrap">
-                <i class="bi bi-search"></i>
-                <input type="text" id="filtroMatricula" placeholder="Filtrar por matrícula ou nome..." onkeyup="filtrarTabela()" style="width:100%;background:#263248;border:1px solid rgba(200,169,110,0.15);border-radius:4px;padding:0.5rem 1rem 0.5rem 2rem;font-family:'Barlow',sans-serif;font-size:0.85rem;color:#F0F4F8;outline:none;">
-            </div>
-            <span class="text-mist small" id="contadorRegistros"></span>
-        </div>
+        <h2><i class="bi bi-people me-2"></i>Histórico de baixas de EPI</h2>
+        <p class="text-mist small mb-3">A situação indica se o EPI ainda está entregue ou já foi baixado. Para EPIs entregues, o status compara a validade com a data de hoje; para EPIs baixados, compara com a data da devolução.</p>
         <div class="d-flex justify-content-end mb-2">
             <button class="btn-ore" style="padding:0.35rem 1rem;font-size:0.75rem;" onclick="exportarExcel()"><i class="bi bi-file-earmark-spreadsheet me-1"></i> Exportar XLS</button>
         </div>
@@ -187,8 +184,10 @@ $mov_ativo = $conn->query("
                         <th>Funcionário</th>
                         <th>EPI</th>
                         <th>Data Entrega</th>
+                        <th>Data Devolução</th>
                         <th>Validade (meses)</th>
                         <th>Data Validade</th>
+                        <th>Situação atual</th>
                         <th>Status</th>
                     </tr>
                 </thead>
@@ -196,30 +195,36 @@ $mov_ativo = $conn->query("
                     <?php if ($mov_ativo && $mov_ativo->num_rows > 0): ?>
                         <?php $i = 1; while ($mov = $mov_ativo->fetch_assoc()): 
                             $validade = $mov['data_validade_epi'] ?? '';
-                            $hoje = date('Y-m-d');
-                            if (!empty($validade) && $validade < $hoje):
+                            $data_devolucao = $mov['data_devolucao'] ?? '';
+                            $devolvido = !empty($data_devolucao) && substr($data_devolucao, 0, 10) !== '0000-00-00';
+                            $data_referencia_status = $devolvido ? substr($data_devolucao, 0, 10) : date('Y-m-d');
+                            if (!empty($validade) && $validade < $data_referencia_status):
                                 $status_html = '<span class="badge-vencido"><i class="bi bi-exclamation-triangle"></i> Vencido</span>';
-                            elseif (!empty($validade)):
-                                $status_html = '<span class="badge-valido"><i class="bi bi-check-circle"></i> Válido</span>';
                             else:
-                                $status_html = '<span class="badge-semdata"><i class="bi bi-dash-circle"></i> Sem validade</span>';
+                                $status_html = '<span class="badge-valido"><i class="bi bi-check-circle"></i> Válido</span>';
+                            endif;
+
+                            if ($devolvido):
+                                $situacao_atual_html = '<span class="badge-semdata"><i class="bi bi-box-arrow-in-down"></i> Baixado</span>';
+                            else:
+                                $situacao_atual_html = '<span class="badge-valido"><i class="bi bi-box-arrow-up-right"></i> Entregue</span>';
                             endif;
                             $meses_label = !empty($mov['validade_dias']) ? $mov['validade_dias'] . ' meses' : '—';
-							$mat_esc = htmlspecialchars($mov['usuario_matricula'], ENT_QUOTES);
-                            $nome_esc = htmlspecialchars($mov['colaborador_nome'], ENT_QUOTES);
                         ?>
-                        <tr data-matricula="<?= strtolower($mat_esc) ?>" data-nome="<?= strtolower($nome_esc) ?>">
+                        <tr>
                             <td><?= $i++ ?></td>
-                            <td><strong><?= $nome_esc ?></strong><br><small class="text-mist">Mat: <?= $mat_esc ?></small></td>
+                            <td><strong><?= htmlspecialchars($mov['colaborador_nome']) ?></strong><br><small class="text-mist">Mat: <?= htmlspecialchars($mov['usuario_matricula']) ?></small></td>
                             <td><?= htmlspecialchars($mov['produto_nome']) ?></td>
                             <td><?= date('d/m/Y', strtotime($mov['data_movimento'])) ?></td>
+                            <td><?= $devolvido ? date('d/m/Y', strtotime($data_devolucao)) : '—' ?></td>
                             <td><?= $meses_label ?></td>
-                            <td><?= !empty($validade) ? date('d/m/Y', strtotime($validade)) : '—' ?></td>
+                            <td><span class="readonly-date"><?= !empty($validade) ? date('d/m/Y', strtotime($validade)) : '—' ?></span></td>
+                            <td><?= $situacao_atual_html ?></td>
                             <td><?= $status_html ?></td>
                         </tr>
                         <?php endwhile; ?>
                     <?php else: ?>
-                        <tr><td colspan="7" class="text-center text-mist">Nenhum EPI ativo com funcionários no momento.</td></tr>
+                        <tr><td colspan="9" class="text-center text-mist">Nenhuma baixa encontrada para funcionários ativos no momento.</td></tr>
                     <?php endif; ?>
                 </tbody>
             </table>
@@ -230,7 +235,6 @@ $mov_ativo = $conn->query("
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script>
 function exportarExcel() {
     var tabela = document.getElementById('tabelaEPIs').cloneNode(true);
@@ -240,24 +244,8 @@ function exportarExcel() {
         var cells = row.querySelectorAll('th, td');
         if (cells.length > 0) cells[0].remove();
     });
-    var wb = XLSX.utils.table_to_book(tabela, { sheet: 'EPIs Ativos' });
-    XLSX.writeFile(wb, 'epis_ativos_' + new Date().toISOString().slice(0,10) + '.xlsx');
-}
-function filtrarTabela() {
-    var termo = document.getElementById('filtroMatricula').value.toLowerCase().trim();
-    var linhas = document.querySelectorAll('#tabelaInspecao tbody tr');
-    var visiveis = 0;
-    linhas.forEach(function(tr) {
-        var mat = (tr.dataset.matricula || '').toLowerCase();
-        var nome = (tr.dataset.nome || '').toLowerCase();
-        if (!termo || mat.indexOf(termo) !== -1 || nome.indexOf(termo) !== -1) {
-            tr.style.display = '';
-            visiveis++;
-        } else {
-            tr.style.display = 'none';
-        }
-    });
-    document.getElementById('contadorRegistros').textContent = visiveis + ' registro(s) exibido(s)';
+    var wb = XLSX.utils.table_to_book(tabela, { sheet: 'Baixas de EPIs' });
+    XLSX.writeFile(wb, 'baixas_epis_' + new Date().toISOString().slice(0,10) + '.xlsx');
 }
 </script>
 

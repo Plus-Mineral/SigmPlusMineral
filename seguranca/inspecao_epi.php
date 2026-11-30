@@ -8,11 +8,12 @@ $mov_ativo = $conn->query("
            COALESCE(u.nome_completo, 'N/I') AS colaborador_nome
     FROM almoxarifado_movimentacao m
     JOIN almoxarifado_produtos p ON p.id = m.produto_id
-    LEFT JOIN usuarios u ON u.matricula COLLATE utf8mb4_general_ci = m.usuario_matricula
+    JOIN usuarios u ON u.matricula COLLATE utf8mb4_general_ci = m.usuario_matricula
+        AND u.status_conta = 'Ativo'
     WHERE m.tipo = 'Saida'
       AND m.data_devolucao IS NULL
       AND p.local_setor = 'Segurança do Trabalho'
-    ORDER BY u.nome_completo ASC, p.nome ASC
+    ORDER BY m.data_validade_epi IS NULL, m.data_validade_epi ASC, p.nome ASC
 ");
 ?>
 <!DOCTYPE html>
@@ -45,7 +46,7 @@ $mov_ativo = $conn->query("
         <h2 style="font-family:'Barlow Condensed',sans-serif;color:#C8A96E;text-transform:uppercase;letter-spacing:1px;margin:0;">
             <i class="bi bi-shield-check me-2"></i>Inspeção de EPI
         </h2>
-        <a href="seguranca_dashboard.php" class="btn btn-outline-secondary btn-sm">Voltar</a>
+        <a href="gerir_validade_epi.php" class="btn btn-outline-secondary btn-sm">Voltar</a>
     </div>
 
     <div class="panel">
@@ -67,7 +68,6 @@ $mov_ativo = $conn->query("
                         <th>Validade (meses)</th>
                         <th>Data Validade</th>
                         <th>Status</th>
-                        <th style="text-align:center;">Ação</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -94,11 +94,7 @@ $mov_ativo = $conn->query("
                             <td><?= $meses_label ?></td>
                             <td><?= !empty($validade) ? date('d/m/Y', strtotime($validade)) : '—' ?></td>
                             <td><?= $status_html ?></td>
-                            <td style="text-align:center;white-space:nowrap;">
-                                <button class="btn btn-sm btn-success" onclick="inspecionarEPI(<?= $mov['id'] ?>,'<?= $mat_esc ?>')">
-                                    <i class="bi bi-check-lg"></i> Inspecionar
-                                </button>
-                            </td>
+                            
                         </tr>
                         <?php endwhile; ?>
                     <?php else: ?>
@@ -137,24 +133,6 @@ function filtrarTabela() {
     document.getElementById('contadorRegistros').textContent = visiveis + ' registro(s) exibido(s)';
 }
 
-function inspecionarEPI(movId, matricula) {
-    if (!confirm('Confirmar inspeção: o EPI está em boas condições? A validade será estendida em +6 meses.')) return;
-    $.post('processar_epi_inspecao.php', {
-        movimentacao_id: movId,
-        resultado: 'boa',
-        comentario: 'Inspeção via Inspeção de EPI'
-    }, function(r) {
-        try { var json = typeof r === 'object' ? r : JSON.parse(r); } catch(e) { alert('Resposta inválida'); return; }
-        if (json.success) {
-            alert('Inspeção registrada! Nova validade: ' + formatDate(json.novo_vencimento));
-            location.reload();
-        } else {
-            alert('Falha: ' + (json.message || 'erro'));
-        }
-    }).fail(function() {
-        alert('Erro de conexão ao registrar inspeção.');
-    });
-}
 
 document.addEventListener('DOMContentLoaded', function() {
     var linhas = document.querySelectorAll('#tabelaInspecao tbody tr');

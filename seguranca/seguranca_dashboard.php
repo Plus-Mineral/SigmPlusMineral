@@ -668,7 +668,8 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
             </div><?php endif; ?>
         </section>
         <div class="eyebrow" style="margin:0 0 .8rem;">Módulos de segurança</div>
-        <section class="module-grid"><a href="../treinamentos/index.php" class="module"><i
+        <section class="module-grid"><a href="cartao_bloqueio.php" class="module"><i
+                    class="bi bi-person-vcard"></i><strong>Cartão de bloqueio</strong><small>Editar, identificar e imprimir o cartão do colaborador.</small></a><a href="../treinamentos/index.php" class="module"><i
                     class="bi bi-mortarboard"></i><strong>Matriz de treinamentos</strong><small>Catálogo, realizados,
                     planejados e conformidade.</small></a><a href="../relatorios.php" class="module"><i
                     class="bi bi-file-earmark-bar-graph"></i><strong>Relatórios</strong><small>Consultar relatórios

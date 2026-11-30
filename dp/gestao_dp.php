@@ -3,6 +3,9 @@ require_once('../auth.php');
 checkPageAccess($acesso_dp); 
 
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/saude_helpers.php');
+
+ensureDpHealthDocumentsTable($conn);
 
 function ensureColumnExists($conn, $table, $column, $definition) {
     $tableEsc = $conn->real_escape_string($table);
@@ -18,75 +21,6 @@ $cargos_result = $conn->query("SELECT nome FROM cargos WHERE ativo = 1 ORDER BY 
 if ($cargos_result) {
     while ($c = $cargos_result->fetch_assoc()) {
         $cargos_disponiveis[] = $c['nome'];
-    }
-}
-
-// Seed cargos se vazio
-$check_cargos = $conn->query("SELECT COUNT(*) AS cnt FROM cargos");
-$row_cargos = $check_cargos->fetch_assoc();
-if ((int)$row_cargos['cnt'] === 0) {
-    $defaults = [
-        ['Developer',1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
-        ['Analista de Sistemas',1,1,1,1,1,1,1,1,1,1,1,0,0,1,0,1],
-        ['Diretor',0,1,1,0,1,1,0,1,1,1,0,0,0,0,0,1],
-        ['Gestor de Contrato',0,1,1,0,1,1,0,1,1,1,0,0,0,0,0,1],
-        ['Consultor de Engenharia',0,1,0,0,1,1,0,1,1,1,1,0,0,0,0,0],
-        ['Engenheiro Mecânico',0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0],
-        ['Engenheiro de Segurança do Trabalho',0,1,0,0,0,0,1,0,0,1,1,0,0,1,0,1],
-        ['Cordenador Administrativo',0,1,1,1,1,1,1,1,1,1,1,0,0,1,0,1],
-        ['Supervisor de Produção',0,1,0,0,1,1,0,1,1,1,1,0,0,0,0,0],
-        ['Cordenador de Facilities',0,1,1,0,0,1,0,1,1,1,1,0,0,1,0,1],
-        ['Cordenador de Planejamento de Produção',0,1,1,0,0,1,0,1,1,1,1,0,0,1,0,1],
-        ['Cordenador de Processos',0,1,1,0,0,1,0,1,1,1,1,0,0,1,0,1],
-        ['Analista de Facilities',0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
-        ['Auxiliar Administrativo',0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,0],
-        ['Analista de Qualidade',0,0,0,0,1,1,0,0,1,1,1,0,0,0,0,0],
-        ['Líder de Produção',0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],
-        ['Controlador de Sala',0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0],
-        ['Operador de Produção',0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0],
-        ['Almoxarife',0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0],
-        ['Técnico Mecânico',0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0],
-        ['Mêcanico',0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0],
-        ['Eletricista',0,0,0,0,0,0,0,0,0,1,0,0,1,0,0,0],
-        ['Técnico Eletricista',0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0],
-        ['Terceiros',0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0],
-        ['Assistente de Segurança do trabalho',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Coordenador Administrativo',0,1,1,1,1,1,1,1,1,1,1,0,0,1,0,1],
-        ['Coordenador Facilities',0,1,1,0,0,1,0,1,1,1,1,0,0,1,0,1],
-        ['Coordenador de Planejamento de produção',0,1,1,0,0,1,0,1,1,1,1,0,0,1,0,1],
-        ['Coordenador de Processo',0,1,1,0,0,1,0,1,1,1,1,0,0,1,0,1],
-        ['Gestor do Contrato',0,1,1,0,1,1,0,1,1,1,0,0,0,0,0,1],
-        ['Analista de Sistema',1,1,1,1,1,1,1,1,1,1,1,0,0,1,0,1],
-        ['Coordenador de Segurança do Trabalho',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Coordenador de projetos e implantação',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Coordenador de Operações',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Técnico de Segurança do Trabalho',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Estagiário',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Técnico de Mineração',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Analista de Suprimentos',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Analista de controle de Produção',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Auxiliar de Produção',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Operador de sala de controle',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Auxiliar de Limpeza',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Encarregado Mecânica',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Mecânico de Manutenção',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Soldador',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Lubrificador',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Encarregado Elétrica',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        ['Auxiliar de Elétrica',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-    ];
-    $stmt = $conn->prepare("INSERT IGNORE INTO cargos (nome, acesso_master, acesso_gerencial, acesso_administrativo, acesso_dp, acesso_qualidade, acesso_supervisao, acesso_seguranca, acesso_lideranca, acesso_operacional, acesso_logistico, acesso_tecnico, acesso_mecanica, acesso_eletrica, acesso_almoxarife, acesso_restrito, acesso_treinamentos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-    foreach ($defaults as $d) {
-        $stmt->bind_param('siiiiiiiiiiiiiiii', $d[0], $d[1], $d[2], $d[3], $d[4], $d[5], $d[6], $d[7], $d[8], $d[9], $d[10], $d[11], $d[12], $d[13], $d[14], $d[15], $d[16]);
-        $stmt->execute();
-    }
-    // Re-carregar cargos_disponiveis
-    $cargos_disponiveis = [];
-    $cargos_result = $conn->query("SELECT nome FROM cargos WHERE ativo = 1 ORDER BY nome");
-    if ($cargos_result) {
-        while ($c = $cargos_result->fetch_assoc()) {
-            $cargos_disponiveis[] = $c['nome'];
-        }
     }
 }
 
@@ -316,6 +250,13 @@ if (isset($_GET['efetivar_id']) && $acesso_dp) {
 $sql_listagem = "SELECT u.*, 
     DATE_ADD(u.data_contratacao, INTERVAL 90 DAY) as fim_experiencia,
     DATEDIFF(DATE_ADD(u.data_contratacao, INTERVAL 90 DAY), CURDATE()) as dias_restantes,
+    (SELECT DATE_ADD(d.data_documento, INTERVAL 1 YEAR)
+        FROM dp_documentos_saude d
+        WHERE d.colaborador_id = u.id AND d.tipo = 'ASO'
+        ORDER BY d.data_documento DESC, d.id DESC LIMIT 1) AS aso_validade,
+    (SELECT COUNT(DISTINCT d.vacina)
+        FROM dp_documentos_saude d
+        WHERE d.colaborador_id = u.id AND d.tipo = 'VACINA') AS vacinas_registradas,
     sg.nome AS grupo_nome,
     sg.id AS grupo_id,
     sg.ges_numero AS grupo_ges
@@ -326,6 +267,16 @@ $sql_listagem = "SELECT u.*,
     ORDER BY u.status_conta ASC, u.nome_completo ASC";
 
 $usuarios = $conn->query($sql_listagem);
+$lista_usuarios = [];
+$total_ativos = 0;
+$total_asos_vencidos = 0;
+$total_vacinas_pendentes = 0;
+while ($usuario = $usuarios->fetch_assoc()) {
+    $lista_usuarios[] = $usuario;
+    $total_ativos += $usuario['status_conta'] === 'Ativo' ? 1 : 0;
+    $total_asos_vencidos += !empty($usuario['aso_validade']) && $usuario['aso_validade'] < date('Y-m-d') ? 1 : 0;
+    $total_vacinas_pendentes += (int)$usuario['vacinas_registradas'] < count(dpMandatoryVaccines()) ? 1 : 0;
+}
 ?>
 
 <!DOCTYPE html>
@@ -339,26 +290,66 @@ $usuarios = $conn->query($sql_listagem);
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <style>
         :root { 
-            --plus-dark: #073532; 
-            --plus-gold: #b08d57; 
-            --plus-light: #f4f7f6;
+            --plus-dark: #1A2233;
+            --plus-gold: #C8A96E;
+            --plus-light: #111827;
         }
-        body { background-color: var(--plus-light); font-family: 'Inter', sans-serif; color: #333; }
-        .page-header { background: #fff; border-bottom: 2px solid var(--plus-gold); padding: 1.5rem 0; margin-bottom: 2rem; }
-        .card-custom { border: none; border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); }
-        .table thead { background-color: #f8f9fa; border-bottom: 2px solid #eee; }
-        .table th { font-size: 0.75rem; letter-spacing: 0.5px; color: var(--plus-dark); }
+        body { background-color: var(--plus-light); font-family: 'Barlow', sans-serif; color: var(--cloud); }
+        .page-header { background: var(--plus-dark); border-bottom: 1px solid rgba(200,169,110,.25); padding: 1.25rem 0; color: var(--white); }
+        .page-header, body > .container { position: relative; z-index: 1; }
+        .dp-summary, .dp-filter-panel, .employee-card { background: var(--slate); border: 1px solid rgba(200,169,110,.14); color: var(--cloud); }
+        .dp-summary { border-radius: var(--radius-lg); padding: 1rem 1.25rem; height: 100%; }
+        .dp-summary-value { color: var(--white); font: 700 1.6rem 'Barlow Condensed', sans-serif; }
+        .dp-summary-label { color: var(--mist); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
+        
+        .dp-filter-panel {
+  border-radius: var(--radius-lg);
+  padding: 1rem;
+}
+
+/* Labels do filtro, caso existam */
+.dp-filter-panel label,
+.dp-filter-panel .form-label {
+  color: #e5e7eb;
+}
+
+/* Campos de texto e select */
+.dp-filter-panel .form-control,
+.dp-filter-panel .form-select {
+  background-color: #111827;
+  border-color: var(--steel);
+  color: #f9fafb; /* Branco/cinza bem claro para alta legibilidade */
+}
+
+/* Placeholder ("Buscar por nome, matrícula, função ou setor") */
+.dp-filter-panel .form-control::placeholder {
+  color: #9ca3af; /* Cinza claro legível sobre fundo #111827 */
+  opacity: 1; /* Necessário no Firefox para não reduzir a opacidade */
+}
+
+/* Opções dentro do <select> (especialmente em navegadores baseados em Chromium/Windows) */
+.dp-filter-panel .form-select option {
+  background-color: #111827;
+  color: #f9fafb;
+}
+        
+        .employee-card { border-radius: var(--radius-lg); overflow: hidden; height: 100%; transition: border-color .2s, transform .2s; }
+        .employee-card:hover { border-color: rgba(200,169,110,.5); transform: translateY(-2px); }
+        .employee-avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: var(--ore-lt); color: var(--ore); display:flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0; }
+        .employee-name { color: var(--white); font-weight: 700; line-height: 1.2; }
+        .employee-meta, .employee-detail-label { color: var(--mist); font-size: .76rem; }
+        .employee-detail-value { color: var(--cloud); font-size: .86rem; font-weight: 600; }
+        .employee-divider { border-color: rgba(200,169,110,.12); }
+        .employee-card .btn { font-size: .78rem; }
+        .dp-empty { color: var(--mist); }
         .badge-turno { padding: 5px 12px; border-radius: 6px; font-weight: 700; font-size: 0.7rem; text-transform: uppercase; }
-        .turno-A { background: #e3f2fd; color: #0d47a1; }
-        .turno-B { background: #f1f8e9; color: #33691e; }
-        .turno-C { background: #fff3e0; color: #e65100; }
-        .turno-D { background: #f3e5f5; color: #4a148c; }
-        .turno-Administrativo { background: #eceff1; color: #455a64; }
-        .btn-plus { background-color: var(--plus-dark); color: white; border: none; transition: 0.3s; }
-        .btn-plus:hover { background-color: #0a4d49; color: white; transform: translateY(-1px); }
+        .turno-A, .turno-B, .turno-C, .turno-D, .turno-Administrativo { background: rgba(200,169,110,.12); color: var(--ore); }
+        .btn-plus { background-color: var(--plus-gold); color: #111827; border: none; transition: 0.2s; }
+        .btn-plus:hover { background-color: #ddc18d; color: #111827; }
         .modal-content { border-radius: 20px; border: none; }
         .modal-header-plus { background: var(--plus-dark); color: #fff; border-radius: 20px 20px 0 0; }
         .form-label { font-weight: 600; font-size: 0.85rem; color: var(--plus-dark); }
+        @media (max-width: 767.98px) { .page-header .container { align-items: flex-start !important; flex-direction: column; } }
     </style>
     <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -367,27 +358,17 @@ $usuarios = $conn->query($sql_listagem);
 <header class="page-header shadow-sm">
     <div class="container d-flex justify-content-between align-items-center">
         <div>
-            <h3 class="fw-bold mb-0 text-dark">Gestão de <span style="color: var(--plus-gold);">Recursos Humanos</span></h3>
-            <p class="text-muted small mb-0"><i class="bi bi-shield-check"></i> Controle de acesso e histórico de colaboradores</p>
+            <h1 class="page-title fw-bold mb-0">Gestão de <span>Recursos Humanos</span></h1>
+            <p class="page-sub mb-0"><i class="bi bi-shield-check"></i> Cadastro, acompanhamento e documentos de colaboradores</p>
         </div>
-        <div class="d-flex gap-2">
-            <button class="btn btn-plus rounded-pill px-4 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCadastro">
+        <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-plus rounded-pill px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCadastro">
                 <i class="bi bi-person-plus-fill me-2"></i> Novo Colaborador
             </button>
-            <button class="btn btn-outline-plus rounded-pill px-4 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalGrupos" style="border-color: var(--plus-gold); color: var(--plus-gold);">
+            <button class="btn btn-outline-warning rounded-pill px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalGrupos">
                 <i class="bi bi-diagram-3 me-2"></i> Grupos (GES)
             </button>
-            <a href="../dp/rh_analise_ia.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
-                <i class="bi bi-robot me-2"></i> Triagem com IA
-            </a>
-            <a href="aprd/index.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
-                <i class="bi bi-shield-check me-2"></i> Análise APRD
-            </a>
-            <a href="rh_ranking.php" class="btn btn-plus rounded-pill px-4 shadow-sm text-decoration-none">
-                <i class="bi bi-robot me-2"></i> Currículos analizados
-            </a>
-            
-            <a href="../dashboard.php" class="btn btn-outline-secondary rounded-pill px-3">Voltar</a>
+            <a href="../dashboard.php" class="btn btn-outline-light rounded-pill px-3">Voltar</a>
         </div>
     </div>
 </header>
@@ -401,104 +382,113 @@ $usuarios = $conn->query($sql_listagem);
     </div>
     <?php endif; ?>
 
-    <div class="card card-custom overflow-hidden">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead>
-                    <tr class="text-secondary">
-                        <th class="ps-4 py-3">COLABORADOR / MATRÍCULA</th>
-                        <th>FUNÇÃO / CARGO</th>
-                        <th class="text-center">TURNO</th>
-                        <th>CONTRATAÇÃO</th>
-                        <th>EXPERIÊNCIA (90D)</th>
-                        <th>STATUS</th>
-                        <th>GRUPO (GES)</th>
-                        <th class="text-center pe-4">AÇÕES</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php while($u = $usuarios->fetch_assoc()): ?>
-                    <tr>
-                        <td class="ps-4">
-                            <div class="d-flex align-items-center">
-                                <div class="me-3" style="width: 40px; height: 40px; border-radius: 4px; overflow: hidden; border: 1px solid var(--plus-gold); flex-shrink:0;">
-                                    <img src="<?= !empty($u['foto_perfil']) ? '../perfil/img/'.$u['foto_perfil'] : 'https://via.placeholder.com/40x40?text=+' ?>" style="width:100%;height:100%;object-fit:cover;" alt="Foto">
-                                </div>
-                                <div>
-                                    <div class="fw-bold text-dark mb-0"><?= $u['nome_completo'] ?></div>
-                                    <span class="text-muted" style="font-size: 0.75rem;">Matrícula: <strong><?= $u['matricula'] ?: '---' ?></strong></span>
-                                </div>
-                            </div>
-                        </td>
-                        <td><span class="text-secondary fw-semibold" style="font-size: 0.8rem;"><?= $u['funcao'] ?></span></td>
-                        <td class="text-center">
-                            <?php if(!empty($u['turno'])): ?>
-                                <span class="badge-turno turno-<?= $u['turno'] ?> shadow-sm"><?= $u['turno'] ?></span>
-                            <?php else: ?>
-                                <span class="text-muted small">---</span>
-                            <?php endif; ?>
-                        </td>
-                        <td style="font-size: 0.85rem;">
-    <i class="bi bi-calendar-event me-1 text-muted"></i>
-    <?= (!empty($u['data_contratacao'])) ? date('d/m/Y', strtotime($u['data_contratacao'])) : '---' ?>
-</td>
-                        <td>
-                            <?php if($u['data_contratacao']): ?>
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <div>
-                                        <?php if($u['experiencia_tratada'] == 1): ?>
-                                            <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3 border border-success border-opacity-25">
-                                                <i class="bi bi-patch-check-fill me-1"></i> Efetivado
-                                            </span>
-                                        <?php else: ?>
-                                            <small class="d-block <?= $u['dias_restantes'] < 0 ? 'text-danger' : 'text-warning' ?> fw-bold">
-                                                <?= $u['dias_restantes'] < 0 ? 'Vencido' : 'Faltam '.$u['dias_restantes'].'d' ?>
-                                            </small>
-                                            <?php if(!empty($u['fim_experiencia'])): ?>
-    <span class="text-muted" style="font-size: 0.65rem;">
-        Até: <?= date('d/m/Y', strtotime($u['fim_experiencia'] ?? '')) ?>
-    </span>
-<?php endif; ?>
-                                        <?php endif; ?>
-                                    </div>
-                                    <?php if($u['experiencia_tratada'] == 0 && $acesso_dp): ?>
-                                        <a href="gestao_dp.php?efetivar_id=<?= $u['id'] ?>" class="btn btn-sm btn-outline-success border-0 ms-2 p-1" onclick="return confirm('Confirmar efetivação?')">
-                                            <i class="bi bi-check-circle-fill fs-5"></i>
-                                        </a>
-                                    <?php endif; ?>
-                                </div>
-                            <?php else: ?>
-                                <span class="text-muted small">---</span>
-                            <?php endif; ?>
-                        </td>
-                        <td>
-                            <span class="badge rounded-pill <?= $u['status_conta'] == 'Ativo' ? 'bg-success' : 'bg-danger' ?> bg-opacity-10 text-<?= $u['status_conta'] == 'Ativo' ? 'success' : 'danger' ?> px-3 border <?= $u['status_conta'] == 'Ativo' ? 'border-success' : 'border-danger' ?> border-opacity-25">
-                                <?= $u['status_conta'] ?>
-                            </span>
-                        </td>
-                        <td>
-                            <?php if (!empty($u['grupo_nome'])): ?>
-                                <span class="badge bg-info bg-opacity-10 text-info-emphasis rounded-pill px-3 border border-info border-opacity-25" style="font-size:0.7rem;">
-                                    GES <?= $u['grupo_ges'] ?> - <?= htmlspecialchars($u['grupo_nome']) ?>
-                                </span>
-                            <?php else: ?>
-                                <span class="text-muted small">---</span>
-                            <?php endif; ?>
-                        </td>
-                        <td class="text-center pe-4" style="min-width:130px;">
-                            <button class="btn btn-sm btn-white border shadow-sm px-2 rounded-pill" onclick='abrirModalPromocao(<?= json_encode($u) ?>)' title="Promover">
-                                <i class="bi bi-arrow-up-circle text-warning"></i>
-                            </button>
-                            <button class="btn btn-sm btn-white border shadow-sm px-2 rounded-pill" onclick='abrirModal(<?= json_encode($u) ?>)' title="Editar">
-                                <i class="bi bi-pencil-square text-dark"></i>
-                            </button>
-                        </td>
-                    </tr>
-                    <?php endwhile; ?>
-                </tbody>
-            </table>
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3"><div class="dp-summary"><div class="dp-summary-value"><?= count($lista_usuarios) ?></div><div class="dp-summary-label">Colaboradores</div></div></div>
+        <div class="col-6 col-lg-3"><div class="dp-summary"><div class="dp-summary-value"><?= $total_ativos ?></div><div class="dp-summary-label">Ativos</div></div></div>
+        <div class="col-6 col-lg-3"><div class="dp-summary"><div class="dp-summary-value"><?= $total_asos_vencidos ?></div><div class="dp-summary-label">ASO vencido</div></div></div>
+        <div class="col-6 col-lg-3"><div class="dp-summary"><div class="dp-summary-value"><?= $total_vacinas_pendentes ?></div><div class="dp-summary-label">Com vacinas pendentes</div></div></div>
+    </div>
+
+    <div class="dp-filter-panel mb-3">
+        <div class="row g-2">
+            <div class="col-md-9">
+                <label for="filtroColaborador" class="visually-hidden">Buscar colaborador</label>
+                <input type="search" id="filtroColaborador" class="form-control" placeholder="Buscar por nome, matrícula, função ou setor">
+            </div>
+            <div class="col-md-3">
+                <label for="filtroStatus" class="visually-hidden">Filtrar status</label>
+                <select id="filtroStatus" class="form-select">
+                    <option value="">Todos os status</option>
+                    <option value="Ativo">Ativos</option>
+                    <option value="Inativo">Inativos</option>
+                </select>
+            </div>
         </div>
     </div>
+
+    <div class="row g-3" id="listaColaboradores">
+        <?php foreach ($lista_usuarios as $u):
+            $nome_esc = htmlspecialchars($u['nome_completo'] ?? '', ENT_QUOTES, 'UTF-8');
+            $matricula_esc = htmlspecialchars($u['matricula'] ?: '---', ENT_QUOTES, 'UTF-8');
+            $funcao_esc = htmlspecialchars($u['funcao'] ?? '---', ENT_QUOTES, 'UTF-8');
+            $setor_esc = htmlspecialchars($u['setor'] ?? '---', ENT_QUOTES, 'UTF-8');
+            $search_esc = htmlspecialchars(($u['nome_completo'] ?? '') . ' ' . ($u['matricula'] ?? '') . ' ' . ($u['funcao'] ?? '') . ' ' . ($u['setor'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $status_ativo = ($u['status_conta'] ?? '') === 'Ativo';
+            $aso_vencido = !empty($u['aso_validade']) && $u['aso_validade'] < date('Y-m-d');
+            $aso_proximo = !empty($u['aso_validade']) && !$aso_vencido && $u['aso_validade'] <= date('Y-m-d', strtotime('+30 days'));
+            $aso_status = empty($u['aso_validade']) ? 'Pendente' : ($aso_vencido ? 'Vencido' : ($aso_proximo ? 'Vence em breve' : 'Em dia'));
+            $aso_badge = empty($u['aso_validade']) || $aso_proximo ? 'warning' : ($aso_vencido ? 'danger' : 'success');
+            $dados_usuario = htmlspecialchars(json_encode($u, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES, 'UTF-8');
+        ?>
+        <div class="col-md-6 col-xl-4 employee-item" data-search="<?= $search_esc ?>" data-status="<?= $status_ativo ? 'Ativo' : 'Inativo' ?>">
+            <article class="employee-card p-3">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <?php if (!empty($u['foto_perfil'])): ?>
+                        <img class="employee-avatar" src="<?= htmlspecialchars('../perfil/img/' . $u['foto_perfil'], ENT_QUOTES, 'UTF-8') ?>" alt="Foto de <?= $nome_esc ?>">
+                    <?php else: ?>
+                        <div class="employee-avatar"><i class="bi bi-person-fill fs-4"></i></div>
+                    <?php endif; ?>
+                    <div class="min-w-0 flex-grow-1">
+                        <div class="employee-name text-truncate"><?= $nome_esc ?></div>
+                        <div class="employee-meta">Matrícula: <?= $matricula_esc ?></div>
+                    </div>
+                    
+                </div>
+                <span class="badge text-bg-<?= $status_ativo ? 'success' : 'secondary' ?>"><?= htmlspecialchars($u['status_conta'] ?? '---', ENT_QUOTES, 'UTF-8') ?></span>
+                <div class="employee-detail-value mb-1"><?= $funcao_esc ?></div>
+                <div class="employee-meta"><?= $setor_esc ?></div>
+                <hr class="employee-divider my-3">
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <div class="employee-detail-label">Turno</div>
+                        <div class="employee-detail-value"><?= htmlspecialchars($u['turno'] ?: '---', ENT_QUOTES, 'UTF-8') ?></div>
+                    </div>
+                    <div class="col-6">
+                        <div class="employee-detail-label">Admissão</div>
+                        <div class="employee-detail-value"><?= !empty($u['data_contratacao']) ? date('d/m/Y', strtotime($u['data_contratacao'])) : '---' ?></div>
+                    </div>
+                    <div class="col-6">
+                        <div class="employee-detail-label">Experiência</div>
+                        <?php if ((int)($u['experiencia_tratada'] ?? 0) === 1): ?>
+                            <div class="employee-detail-value text-success">Efetivado</div>
+                        <?php elseif (!empty($u['data_contratacao'])): ?>
+                            <div class="employee-detail-value <?= (int)$u['dias_restantes'] < 0 ? 'text-danger' : 'text-warning' ?>">
+                                <?= (int)$u['dias_restantes'] < 0 ? 'Prazo encerrado' : 'Faltam ' . (int)$u['dias_restantes'] . ' dias' ?>
+                            </div>
+                        <?php else: ?><div class="employee-detail-value">---</div><?php endif; ?>
+                    </div>
+                    <div class="col-6">
+                        <div class="employee-detail-label">Grupo GES</div>
+                        <div class="employee-detail-value"><?= !empty($u['grupo_nome']) ? 'GES ' . (int)$u['grupo_ges'] . ' · ' . htmlspecialchars($u['grupo_nome'], ENT_QUOTES, 'UTF-8') : 'Não vinculado' ?></div>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <span class="badge text-bg-<?= $aso_badge ?>"><i class="bi bi-file-earmark-medical me-1"></i>ASO: <?= $aso_status ?></span>
+                    <span class="badge text-bg-<?= (int)$u['vacinas_registradas'] === count(dpMandatoryVaccines()) ? 'success' : 'warning' ?>">
+                        <i class="bi bi-shield-plus me-1"></i>Vacinas: <?= (int)$u['vacinas_registradas'] ?>/<?= count(dpMandatoryVaccines()) ?>
+                    </span>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="documentos_saude.php?id=<?= (int)$u['id'] ?>" class="btn btn-sm btn-outline-warning flex-grow-1">
+                        <i class="bi bi-file-medical me-1"></i> ASO e vacinas
+                    </a>
+                    <button type="button" class="btn btn-sm btn-outline-light js-promote" data-user="<?= $dados_usuario ?>" title="Promover / alterar cargo">
+                        <i class="bi bi-arrow-up-circle"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-light js-edit" data-user="<?= $dados_usuario ?>" title="Editar colaborador">
+                        <i class="bi bi-pencil-square"></i>
+                    </button>
+                    <?php if ((int)($u['experiencia_tratada'] ?? 0) === 0 && $acesso_dp): ?>
+                        <a href="gestao_dp.php?efetivar_id=<?= (int)$u['id'] ?>" class="btn btn-sm btn-outline-success" onclick="return confirm('Confirmar efetivação de <?= htmlspecialchars($u['nome_completo'], ENT_QUOTES, 'UTF-8') ?>?')" title="Efetivar colaborador">
+                            <i class="bi bi-check-circle"></i>
+                        </a>
+                    <?php endif; ?>
+                </div>
+            </article>
+        </div>
+        <?php endforeach; ?>
+    </div>
+    <div class="dp-empty text-center py-5" id="semResultados" <?= $lista_usuarios ? 'hidden' : '' ?>>Nenhum colaborador encontrado.</div>
 </div>
 
 <div class="modal fade" id="modalCadastro" tabindex="-1">
@@ -867,6 +857,34 @@ function abrirModalPromocao(dados) {
     document.getElementById('promo_data').value = new Date().toISOString().split('T')[0];
     new bootstrap.Modal(document.getElementById('modalPromocao')).show();
 }
+
+document.querySelectorAll('.js-edit').forEach(button => {
+    button.addEventListener('click', () => abrirModal(JSON.parse(button.dataset.user)));
+});
+document.querySelectorAll('.js-promote').forEach(button => {
+    button.addEventListener('click', () => abrirModalPromocao(JSON.parse(button.dataset.user)));
+});
+
+const filtroColaborador = document.getElementById('filtroColaborador');
+const filtroStatus = document.getElementById('filtroStatus');
+const itensColaborador = Array.from(document.querySelectorAll('.employee-item'));
+const semResultados = document.getElementById('semResultados');
+
+function filtrarColaboradores() {
+    const busca = filtroColaborador.value.trim().toLocaleLowerCase('pt-BR');
+    const status = filtroStatus.value;
+    let visiveis = 0;
+    itensColaborador.forEach(item => {
+        const correspondeBusca = item.dataset.search.toLocaleLowerCase('pt-BR').includes(busca);
+        const correspondeStatus = status === '' || item.dataset.status === status;
+        item.hidden = !correspondeBusca || !correspondeStatus;
+        if (!item.hidden) visiveis++;
+    });
+    semResultados.hidden = visiveis > 0;
+}
+
+filtroColaborador.addEventListener('input', filtrarColaboradores);
+filtroStatus.addEventListener('change', filtrarColaboradores);
 </script>
 <script>
     document.querySelectorAll('input[name="telefone"], #edit_telefone').forEach(input => {

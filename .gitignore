@@ -21,6 +21,8 @@ tmp/
 
 # Backup de banco de dados
 *.sql
+!sql/migracao_parametros_equipamento.sql
+!sql/migracao_horarios_turno_producao.sql
 backup_*.sql
 backups/
 

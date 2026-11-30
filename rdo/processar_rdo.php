@@ -1,6 +1,8 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/rdo_equipamento.php');
+require_once(__DIR__ . '/../helpers/bicos_pato.php');
 
 // Validar token CSRF
 if (!isset($_POST['csrf_token']) || !validateCsrfToken($_POST['csrf_token'])) {
@@ -16,7 +18,7 @@ $nivel_agua_ok   = (int)$_POST['nivel_agua_ok'];
 $calha_obstruida = (int)$_POST['calha_obstruida'];
 $nivel_comportas = $_POST['nivel_comportas'];
 $obstrucao_bicos = (int)$_POST['obstrucao_bicos'];
-$mapa_obstrucao  = $_POST['mapa_obstrucao'] ?? '';
+$mapa_obstrucao  = $obstrucao_bicos ? ($_POST['mapa_obstrucao'] ?? '') : '';
 $comentarios     = $_POST['comentarios'];
 $data_registro   = date('Y-m-d H:i:s');
 
@@ -80,6 +82,25 @@ if (isset($_POST['dens_hora']) && is_array($_POST['dens_hora'])) {
     }
 }
 
+    $mapaPadrao = obterUltimoMapaBicosPato($conn);
+    $mapaConfigurado = count(array_filter(
+        $mapaPadrao['mapa'],
+        static fn($bico) => $bico['estado'] !== ''
+    )) === count(idsBicosPato());
+    if ($mapaConfigurado) {
+        registrarMapaBicosPatoOperacao(
+            $conn,
+            $rdo_id,
+            $mapaPadrao['mapa'],
+            isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null,
+            'Configuração inicial herdada do mapa padrão.',
+            [
+                'origem_mapa_global_versao' => $mapaPadrao['origem_global_versao'],
+                'origem_mapa_rdo_id' => $mapaPadrao['origem_rdo_id'] ?? null,
+            ]
+        );
+    }
+
     // 5. PROCESSAR REGISTRO DE PARADAS
     if (isset($_POST['area_parada']) && is_array($_POST['area_parada'])) {
         $sql_p = "INSERT INTO rdo_paradas (rdo_id, area, hora_inicio, hora_termino, real_min, motivo, previsao_min, horario_retomada) 
@@ -121,6 +142,13 @@ if (isset($_POST['dens_hora']) && is_array($_POST['dens_hora'])) {
             }
         }
     }
+
+    registrarHistoricoEquipamentoRdo(
+        $conn,
+        $rdo_id,
+        'rdo',
+        isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null
+    );
 
     // Tudo certo! Grava permanentemente
     $conn->commit();

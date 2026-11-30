@@ -5,11 +5,14 @@ require_once(__DIR__ . '/../cfg/config.php');
 $msg_type = '';
 $msg_text = '';
 $operador_id = $_SESSION['usuario_id'] ?? 0;
+$turno = 'A';
+$hora_inicio_turno = '08:00';
+$hora_fim_turno = '20:00';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $data_registro        = $_POST['data_registro'];
     $horario_amostragem   = date('H:i');
-    $turno                = $_POST['turno'] ?? 'A';
+    $turno                = is_string($_POST['turno'] ?? null) ? $_POST['turno'] : 'A';
     $entrada_m3           = $_POST['entrada_m3'] ?? 0;
     $densidade            = $_POST['densidade'] ?? 0;
     $ba_01_rpm            = $_POST['ba_01_rpm'] ?? 0;
@@ -21,32 +24,50 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $amplitude_vibratorio = $_POST['amplitude_vibratorio'] ?? 0;
     $rejeito_global_m3    = $_POST['rejeito_global_m3'] ?? 0;
     $concentrado_m3       = $_POST['concentrado_m3'] ?? 0;
+    $hora_inicio_turno    = is_string($_POST['hora_inicio_turno'] ?? null) ? trim($_POST['hora_inicio_turno']) : '';
+    $hora_fim_turno       = is_string($_POST['hora_fim_turno'] ?? null) ? trim($_POST['hora_fim_turno']) : '';
 
-    $inicio = new DateTime($_POST['hora_inicio_turno']);
-    $fim    = new DateTime($_POST['hora_fim_turno']);
-    if ($fim < $inicio) $fim->modify('+1 day');
-    $intervalo   = $inicio->diff($fim);
-    $horas_turno = $intervalo->h + ($intervalo->i / 60);
+    if (preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $hora_inicio_turno) !== 1
+        || preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $hora_fim_turno) !== 1) {
+        $msg_type = 'error';
+        $msg_text = 'Informe horários válidos para o início e o término do turno.';
+    } else {
+        $inicio = DateTimeImmutable::createFromFormat('!H:i', $hora_inicio_turno);
+        $fim = DateTimeImmutable::createFromFormat('!H:i', $hora_fim_turno);
+        if ($fim < $inicio) {
+            $fim = $fim->modify('+1 day');
+        }
+        $horas_turno = ($fim->getTimestamp() - $inicio->getTimestamp()) / 3600;
+        if ($horas_turno <= 0) {
+            $msg_type = 'error';
+            $msg_text = 'O término do turno deve ser posterior ao início.';
+        }
+    }
 
-    $query = "INSERT INTO producao_mineracao 
-              (data_registro, horario_amostragem, turno, operador_id, entrada_m3, densidade, 
-               ba_01_rpm, bp_01_rpm, bp_02_rpm, bp_03_rpm, correia_rpm, vibratorio_rpm, 
-               amplitude_vibratorio, rejeito_global_m3, concentrado_m3, horas_totais_turno) 
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    if ($msg_type === '') {
+        $query = "INSERT INTO producao_mineracao
+                  (data_registro, horario_amostragem, hora_inicio_turno, hora_fim_turno, turno, operador_id, entrada_m3, densidade,
+                   ba_01_rpm, bp_01_rpm, bp_02_rpm, bp_03_rpm, correia_rpm, vibratorio_rpm,
+                   amplitude_vibratorio, rejeito_global_m3, concentrado_m3, horas_totais_turno)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-    if ($stmt = $conn->prepare($query)) {
-        $stmt->bind_param("sssidddddddddddd",
-            $data_registro, $horario_amostragem, $turno, $operador_id,
+        if ($stmt = $conn->prepare($query)) {
+            $stmt->bind_param("sssssidddddddddddd",
+            $data_registro, $horario_amostragem, $hora_inicio_turno, $hora_fim_turno, $turno, $operador_id,
             $entrada_m3, $densidade, $ba_01_rpm, $bp_01_rpm, $bp_02_rpm,
             $bp_03_rpm, $correia_rpm, $vibratorio_rpm, $amplitude_vibratorio,
             $rejeito_global_m3, $concentrado_m3, $horas_turno
-        );
-        if ($stmt->execute()) {
-            $msg_type = 'success';
-            $msg_text = 'Produção registrada com sucesso!';
+            );
+            if ($stmt->execute()) {
+                $msg_type = 'success';
+                $msg_text = 'Produção registrada com sucesso!';
+            } else {
+                $msg_type = 'error';
+                $msg_text = 'Erro ao salvar: ' . $stmt->error;
+            }
         } else {
             $msg_type = 'error';
-            $msg_text = 'Erro ao salvar: ' . $stmt->error;
+            $msg_text = 'Não foi possível preparar o registro de produção.';
         }
     }
 }
@@ -384,25 +405,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                         <label>Início</label>
                         <div class="input-wrap">
                             <span class="input-icon"><i class="bi bi-play-circle"></i></span>
-                            <input type="time" name="hora_inicio_turno" value="08:00" required>
+                            <input type="time" name="hora_inicio_turno" id="hora_inicio_turno" value="<?= htmlspecialchars($hora_inicio_turno) ?>" required>
                         </div>
                     </div>
                     <div class="field">
                         <label>Término</label>
                         <div class="input-wrap">
                             <span class="input-icon"><i class="bi bi-stop-circle"></i></span>
-                            <input type="time" name="hora_fim_turno" value="20:00" required>
+                            <input type="time" name="hora_fim_turno" id="hora_fim_turno" value="<?= htmlspecialchars($hora_fim_turno) ?>" required>
                         </div>
                     </div>
                     <div class="field">
                         <label>Turno</label>
                         <div class="input-wrap">
                             <span class="input-icon"><i class="bi bi-person-badge"></i></span>
-                            <select name="turno">
-                                <option value="A">A</option>
-                                <option value="B">B</option>
-                                <option value="C">C</option>
-                                <option value="D">D</option>
+                            <select name="turno" id="turno">
+                                <?php foreach (['A', 'B', 'C', 'D'] as $opcaoTurno): ?>
+                                    <option value="<?= $opcaoTurno ?>" <?= $turno === $opcaoTurno ? 'selected' : '' ?>><?= $opcaoTurno ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
                     </div>
@@ -747,6 +767,14 @@ function setStatus(state, label, sub) {
 document.addEventListener('DOMContentLoaded', () => {
     buildLiveCards();
     setStatus('', 'Sem sinal', 'Clique em Conectar para iniciar');
+    const turnoSelect = document.getElementById('turno');
+    const inicioTurnoInput = document.getElementById('hora_inicio_turno');
+    const fimTurnoInput = document.getElementById('hora_fim_turno');
+    turnoSelect.addEventListener('change', () => {
+        const noturno = ['C', 'D'].includes(turnoSelect.value);
+        inicioTurnoInput.value = noturno ? '20:00' : '08:00';
+        fimTurnoInput.value = noturno ? '08:00' : '20:00';
+    });
 });
 </script>
 </body>

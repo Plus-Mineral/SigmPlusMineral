@@ -1,30 +1,7 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
-
-function calcularIndicadoresRDO($conn, $rdo_id, $data_rdo) {
-    $min_cal = 720;
-    $sql = "SELECT * FROM rdo_paradas WHERE rdo_id = $rdo_id";
-    $res = $conn->query($sql);
-    $p1 = 0; $p2 = 0; $hm_real = 0; $mecanica = 0; $eletrica = 0; $processo = 0;
-    while ($row = $res->fetch_assoc()) {
-        $min = (int)$row['real_min'];
-        $area = mb_strtolower($row['area'] ?? '', 'UTF-8');
-        if (strpos($area, 'itaminas') !== false) {
-            $p2 += $min;
-        } elseif (strpos($area, 'mec') !== false || strpos($area, 'ele') !== false) {
-            $hm_real += $min;
-            if (strpos($area, 'mec') !== false) $mecanica += $min;
-            else $eletrica += $min;
-        } else {
-            $p1 += $min;
-            if (strpos($area, 'processo') !== false) $processo += $min;
-        }
-    }
-    $df = (($min_cal - $hm_real) / $min_cal) * 100;
-    $ut = (max(0, $min_cal - ($p1 + $p2 + $hm_real)) / $min_cal) * 100;
-    return ['df'=>$df,'ut'=>$ut,'p1'=>$p1,'p2'=>$p2,'mec'=>$mecanica,'ele'=>$eletrica,'proc'=>$processo,'cal'=>$min_cal];
-}
+require_once(__DIR__ . '/../helpers/rdo_indicadores.php');
 
 $filtro_data  = sanitizeInput($_GET['data']  ?? '');
 $filtro_turno = sanitizeInput($_GET['turno'] ?? '');
@@ -264,8 +241,10 @@ $stmt->close();
             <div class="page-title"><i class="bi bi-journal-check" style="color:var(--ore);margin-right:8px;"></i>Histórico de <span>RDOs</span></div>
             <div class="page-sub">Monitoramento de Processos e Densidade · Plus Mineral S.A.</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <a href="../dashboard.php" class="btn btn-ghost"><i class="bi bi-speedometer2"></i> Painel</a>
+            <a href="configuracao_equipamento.php" class="btn btn-ghost"><i class="bi bi-sliders"></i> Parâmetros do equipamento</a>
+            <a href="dashboard_bicos_pato.php" class="btn btn-ghost"><i class="bi bi-speedometer2"></i> Dashboard dos bicos</a>
             <a href="lancar_rdo.php" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Novo RDO</a>
         </div>
     </div>
@@ -307,7 +286,7 @@ $stmt->close();
             <tbody>
             <?php if($result && $result->num_rows > 0): ?>
                 <?php while($r = $result->fetch_assoc()):
-                    $ind = calcularIndicadoresRDO($conn, $r['id'], $r['data_rdo']);
+                    $ind = calcularIndicadoresRDO($conn, (int)$r['id']);
                     $ut_ok = $ind['ut'] >= 80;
                     $ut_color = $ut_ok ? 'var(--success)' : 'var(--danger)';
                     $turno_cls = 't-' . strtolower($r['turno']);

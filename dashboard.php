@@ -1,5 +1,7 @@
 <?php
 require_once('dashboard_logic.php');
+require_once(__DIR__ . '/treinamentos/matriz_helpers.php');
+require_once(__DIR__ . '/helpers/rdo_indicadores.php');
 
 $exibir_alerta_unificado = $exibir_alerta_unificado ?? false;
 $m3_hora_efetivo = $m3_hora_efetivo ?? 0;
@@ -31,20 +33,52 @@ if ($is_dp || $is_almoxarife) {
     }
 }
 
-// Verificar credenciais que vencem em 30 dias (apenas colaboradores ativos)
-$sql_alerta_credencial = "SELECT u.matricula, u.nome_completo, t.venc_credencial, 
-                         DATEDIFF(t.venc_credencial, CURDATE()) as dias_restantes
-                         FROM usuarios u
-                         INNER JOIN seguranca_treinamentos t ON u.matricula = t.matricula
-                         WHERE u.status_conta = 'Ativo' 
-                         AND u.visibilidade != 'fantasma'
-                         AND t.venc_credencial BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-                         GROUP BY u.matricula
-                         ORDER BY t.venc_credencial ASC";
-$result_alerta = $conn->query($sql_alerta_credencial);
-$alertas_credencial = [];
+$data_vencimento_treinamento_sql = expressaoDataVencimentoTreinamento('t', 'mtc_venc');
+$filtro_treinamento_ges_alerta = "AND EXISTS (
+        SELECT 1
+        FROM colaborador_grupo cg_alerta
+        INNER JOIN matriz_treinamentos_ges mtg_alerta ON mtg_alerta.ges_id = cg_alerta.grupo_id
+        INNER JOIN matriz_treinamentos_catalogo mtc_alerta ON mtc_alerta.id = mtg_alerta.catalogo_id
+        WHERE cg_alerta.colaborador_id = u.id
+            AND (
+                    (t.catalogo_id IS NOT NULL AND t.catalogo_id > 0 AND mtc_alerta.id = t.catalogo_id)
+                    OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND mtc_alerta.nome_treinamento = t.nome_treinamento)
+            )
+)";
+$sql_alerta_treinamento = "SELECT u.matricula, u.nome_completo, t.nome_treinamento,
+                                                                 ({$data_vencimento_treinamento_sql}) AS data_vencimento,
+                                                                 DATEDIFF(({$data_vencimento_treinamento_sql}), CURDATE()) AS dias_restantes
+                                                    FROM seguranca_treinamentos t
+                                                    INNER JOIN usuarios u ON u.matricula = t.matricula
+                                                    LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
+                                                    WHERE u.status_conta = 'Ativo'
+                                                        AND u.visibilidade != 'fantasma'
+                                                        AND t.tipo_registro = 'R'
+                                                        AND ({$data_vencimento_treinamento_sql}) IS NOT NULL
+                                                        AND ({$data_vencimento_treinamento_sql}) <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                                                        {$filtro_treinamento_ges_alerta}
+                                                        AND t.id = (
+                                                                SELECT r2.id
+                                                                FROM seguranca_treinamentos r2
+                                                                WHERE r2.matricula = t.matricula
+                                                                    AND (
+                                                                            (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                                                                            OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+                                                                    )
+                                                                    AND r2.tipo_registro = 'R'
+                                                                ORDER BY r2.data_treinamento DESC, r2.id DESC
+                                                                LIMIT 1
+                                                        )
+                                                    ORDER BY data_vencimento ASC, u.nome_completo";
+$result_alerta = $conn->query($sql_alerta_treinamento);
+$alertas_treinamento_vencidos = [];
+$alertas_treinamento_vencendo = [];
 while ($row = $result_alerta->fetch_assoc()) {
-    $alertas_credencial[] = $row;
+    if ((int)$row['dias_restantes'] < 0) {
+                $alertas_treinamento_vencidos[] = $row;
+    } else {
+                $alertas_treinamento_vencendo[] = $row;
+    }
 }
 ?>
 <!DOCTYPE html>
@@ -241,6 +275,18 @@ while ($row = $result_alerta->fetch_assoc()) {
             margin-bottom: 1.5rem;
             animation: fadeUp 0.4s 0.15s ease both;
         }
+        .alert-banner.training-expired {
+            background: var(--danger-bg);
+            border-color: rgba(217,79,79,0.3);
+            border-left-color: var(--danger);
+        }
+        .training-expired .alert-head i,
+        .training-expired .alert-head strong,
+        .training-expired ul li strong { color: var(--danger); }
+        .training-expired ul li {
+            background: var(--danger-bg);
+            border-color: rgba(217,79,79,0.25);
+        }
         .alert-banner .alert-head {
             display: flex;
             align-items: center;
@@ -324,6 +370,8 @@ while ($row = $result_alerta->fetch_assoc()) {
         <div class="nav-section" style="margin-top:0.5rem;">Operacional</div>
         <a href="producao/producao.php" class="nav-item"><i class="bi bi-hammer"></i> Produção</a>
         <a href="rdo/listar_rdos.php" class="nav-item"><i class="bi bi-journal-text"></i> RDO Digital</a>
+        <a href="RelatorioDiario/index.php" class="nav-item"><i class="bi bi-clipboard-data"></i> Relatório Diário</a>
+        <a href="rdo/dashboard_bicos_pato.php" class="nav-item"><i class="bi bi-speedometer2"></i> Dashboard dos bicos de pato</a>
         <a href="manutencao/solicitar_servico.php" class="nav-item"><i class="bi bi-tools"></i> Solicitar Manutenção</a>
         <?php if (in_array($cargo_usuario, $acesso_qualidade)): ?>
         <a href="qualidade/dashboard_qualidade.php" class="nav-item"><i class="bi bi-shield-check"></i> Qualidade</a>
@@ -347,7 +395,6 @@ while ($row = $result_alerta->fetch_assoc()) {
         <?php if (in_array($cargo_usuario, $acesso_logistico)): ?>
         <div class="nav-section" style="margin-top:0.5rem;">Logística</div>
         <a href="frotas/frota.php" class="nav-item"><i class="bi bi-truck"></i> Controle de Frotas</a>
-        <a href="frotas/lancar_abastecimento.php" class="nav-item"><i class="bi bi-fuel-pump-fill"></i> Abastecimento</a>
         <?php endif; ?>
 
         <?php if ($is_almoxarife || in_array($cargo_usuario, $acesso_almoxarife)): ?>
@@ -361,7 +408,6 @@ while ($row = $result_alerta->fetch_assoc()) {
         <?php if ($is_seguranca || in_array($cargo_usuario, $acesso_seguranca)): ?>
         <div class="nav-section" style="margin-top:0.5rem;">Segurança</div>
         <a href="seguranca/seguranca_dashboard.php" class="nav-item"><i class="bi bi-shield-shaded"></i> SSMA</a>
-		<a href="treinamentos/index.php" class="nav-item"><i class="bi bi-shield-shaded"></i> Treinamentos</a>
         <?php endif; ?>
 
         <?php if ($is_logistico || in_array($cargo_usuario, $acesso_logistico)): ?>
@@ -506,21 +552,43 @@ while ($row = $result_alerta->fetch_assoc()) {
 <?php endif; ?>
 
 
-<!-- ── CREDENTIAL ALERT ── -->
-    <?php if (($is_dp || $is_master) &&!empty($alertas_credencial)): ?>
-    <div class="alert-banner">
+<!-- ── TRAINING EXPIRATION ALERTS ── -->
+    <?php if (($is_dp || $is_master) && !empty($alertas_treinamento_vencidos)): ?>
+    <div class="alert-banner training-expired">
         <div class="alert-head">
             <i class="bi bi-exclamation-triangle-fill"></i>
-            <strong>Credenciais próximas do vencimento</strong>
+            <strong>Treinamentos vencidos</strong>
         </div>
-        <p>Os colaboradores abaixo vencerão nos próximos 30 dias:</p>
+        <p>Última realização vencida para estes treinamentos:</p>
         <ul>
-            <?php foreach($alertas_credencial as $alerta): ?>
+            <?php foreach ($alertas_treinamento_vencidos as $alerta): ?>
             <li>
                 <strong><?= htmlspecialchars($alerta['nome_completo']) ?></strong>
                 &nbsp;·&nbsp; Mat: <?= htmlspecialchars($alerta['matricula']) ?>
-                &nbsp;·&nbsp; Vence em <strong><?= date('d/m/Y', strtotime($alerta['venc_credencial'])) ?></strong>
-                (<?= $alerta['dias_restantes'] ?> dias)
+                &nbsp;·&nbsp; <?= htmlspecialchars($alerta['nome_treinamento']) ?>
+                &nbsp;·&nbsp; Venceu em <strong><?= date('d/m/Y', strtotime($alerta['data_vencimento'])) ?></strong>
+                (há <?= abs((int)$alerta['dias_restantes']) ?> dias)
+            </li>
+            <?php endforeach; ?>
+        </ul>
+    </div>
+    <?php endif; ?>
+
+    <?php if (($is_dp || $is_master) && !empty($alertas_treinamento_vencendo)): ?>
+    <div class="alert-banner">
+        <div class="alert-head">
+            <i class="bi bi-clock-history"></i>
+            <strong>Treinamentos vencendo</strong>
+        </div>
+        <p>Última realização com vencimento nos próximos 30 dias:</p>
+        <ul>
+            <?php foreach ($alertas_treinamento_vencendo as $alerta): ?>
+            <li>
+                <strong><?= htmlspecialchars($alerta['nome_completo']) ?></strong>
+                &nbsp;·&nbsp; Mat: <?= htmlspecialchars($alerta['matricula']) ?>
+                &nbsp;·&nbsp; <?= htmlspecialchars($alerta['nome_treinamento']) ?>
+                &nbsp;·&nbsp; Vence em <strong><?= date('d/m/Y', strtotime($alerta['data_vencimento'])) ?></strong>
+                (<?= (int)$alerta['dias_restantes'] ?> dias)
             </li>
             <?php endforeach; ?>
         </ul>
@@ -556,7 +624,7 @@ while ($row = $result_alerta->fetch_assoc()) {
                 Você possui <strong><?= $pendentes_count ?></strong> entrega(s) de EPI aguardando conferência e assinatura digital.
             </div>
         </div>
-        <a href="../perfil/perfil.php" class="btn-alert warning">Assinar</a>
+        <a href="perfil/assinatura_epi.php" class="btn-alert warning">Assinar</a>
     </div>
     <?php endif; ?>
 
@@ -920,6 +988,7 @@ while ($row = $result_alerta->fetch_assoc()) {
                     $sql_rdo = "SELECT r.*, (SELECT GROUP_CONCAT(DISTINCT area) FROM rdo_paradas WHERE rdo_id = r.id) as areas_paradas FROM rdo_mineracao r ORDER BY r.id DESC LIMIT 5";
                     $rec = $conn->query($sql_rdo);
                     while($r = $rec->fetch_assoc()):
+                        $indicadores_rdo = calcularIndicadoresRDO($conn, (int)$r['id']);
                         $alertas_rdo = [];
                         if (isset($r['nivel_agua_ok']) && $r['nivel_agua_ok'] == 0) $alertas_rdo[] = "Nível de Água";
                         if (isset($r['obstrucao_bicos']) && $r['obstrucao_bicos'] == 1) $alertas_rdo[] = "Bico Obstruído";
@@ -931,7 +1000,10 @@ while ($row = $result_alerta->fetch_assoc()) {
                         }
                         $alertas_rdo = array_unique($alertas_rdo);
                     ?>
-                    <tr>
+                    <tr
+                        data-rdo-processo-min="<?= (int)$indicadores_rdo['proc'] ?>"
+                        data-rdo-ut-percent="<?= number_format($indicadores_rdo['ut'], 1, '.', '') ?>"
+                    >
                         <td><strong><?= date('d/m/Y', strtotime($r['data_rdo'])) ?></strong></td>
                         <td><span class="badge neutral">T-<?= $r['turno'] ?></span></td>
                         <td><?= explode(' ', $r['lider_turno'])[0] ?></td>

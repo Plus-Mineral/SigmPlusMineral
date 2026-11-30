@@ -1,6 +1,7 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/rdo_equipamento.php');
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     // Validar token CSRF
@@ -20,8 +21,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $clima          = $_POST['clima'];
         $lider_turno    = $_POST['lider_turno'];
         $nivel_agua     = (int)$_POST['nivel_agua_ok'];
+        $calha_obstruida = (int)($_POST['calha_obstruida'] ?? 0);
+        $nivel_comportas = $_POST['nivel_comportas'] ?? 'Correto';
         $obstrucao      = (int)$_POST['obstrucao_bicos'];
-        $mapa_obstrucao = $_POST['mapa_obstrucao'] ?? '';
+        $mapa_obstrucao = $obstrucao ? ($_POST['mapa_obstrucao'] ?? '') : '';
         $comentarios    = $_POST['comentarios'] ?? '';
 
         $sql_update = "UPDATE rdo_mineracao SET 
@@ -30,20 +33,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                         clima = ?, 
                         lider_turno = ?,
                         nivel_agua_ok = ?,
+                        calha_obstruida = ?,
+                        nivel_comportas = ?,
                         obstrucao_bicos = ?,
                         mapa_obstrucao = ?,
                         comentarios = ? 
                        WHERE id = ?";
         
         $stmt_update = $conn->prepare($sql_update);
-        $stmt_update->bind_param("sssiisssi", 
-            $data_rdo, $turno, $clima, $lider_turno, $nivel_agua, 
-            $obstrucao, $mapa_obstrucao, $comentarios, $id
+        $stmt_update->bind_param("ssssiisissi",
+            $data_rdo, $turno, $clima, $lider_turno, $nivel_agua,
+            $calha_obstruida, $nivel_comportas, $obstrucao, $mapa_obstrucao, $comentarios, $id
         );
         
         if (!$stmt_update->execute()) {
             throw new Exception("Erro ao atualizar dados mestres");
         }
+        $stmt_update->close();
 
         // 2. ATUALIZAR PARADAS
         $conn->query("DELETE FROM rdo_paradas WHERE rdo_id = $id");
@@ -136,6 +142,13 @@ $valor_vazao_final = (float)$vazao_limpa;
                 }
             }
         }
+
+        registrarHistoricoEquipamentoRdo(
+            $conn,
+            $id,
+            'rdo',
+            isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null
+        );
 
         // Se chegou aqui, confirma todas as alterações
         $conn->commit();

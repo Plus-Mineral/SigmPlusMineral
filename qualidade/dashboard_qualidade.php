@@ -2,12 +2,28 @@
 require_once('../auth.php');
 checkPageAccess($acesso_qualidade); 
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/qualidade.php');
 
 $hoje = date('Y-m-d');
+$periodosRelatorio = periodosRelatorioQualidade();
+$periodoSelecionado = is_string($_GET['periodo'] ?? null) && isset($periodosRelatorio[$_GET['periodo']])
+    ? $_GET['periodo']
+    : 'mensal';
+$dataFinalRelatorio = $hoje;
+$dataInicialRelatorio = $periodosRelatorio[$periodoSelecionado]['dias'] !== null
+    ? (new DateTimeImmutable($hoje))->modify('-' . ($periodosRelatorio[$periodoSelecionado]['dias'] - 1) . ' days')->format('Y-m-d')
+    : null;
+$relatorioQualidade = obterRelatorioQualidade($conn, $dataInicialRelatorio, $dataInicialRelatorio !== null ? $dataFinalRelatorio : null);
+$reportJson = json_encode(
+    $relatorioQualidade,
+    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+);
+$formatarPercentual = static fn($valor): string => $valor === null
+    ? '—'
+    : number_format((float)$valor, 2, ',', '.') . '%';
 
 // 1. MÉDIAS GERAIS (QUÍMICA)
-$sql_media = "SELECT AVG(concentrado_fe) as media_fe, AVG(concentrado_si) as media_si, 
-                     AVG(alimentacao_fe) as media_ali_fe, AVG(rejeito_fe) as media_rej_fe 
+$sql_media = "SELECT AVG(concentrado_fe) as media_fe
               FROM qualidade WHERE data_amostra = ?";
 $stmt = $conn->prepare($sql_media);
 $stmt->bind_param("s", $hoje);
@@ -15,85 +31,27 @@ $stmt->execute();
 $dados = $stmt->get_result()->fetch_assoc();
 $valor_gauge = $dados['media_fe'] ?? 0;
 
-// 2. BUSCA PRODUÇÕES DO DIA (TURNOS)
-$sql_p = "SELECT *, horario_amostragem as hora_inicio_turno FROM producao_mineracao WHERE data_registro = ?";
-$stmt_p = $conn->prepare($sql_p);
-$stmt_p->bind_param("s", $hoje);
-$stmt_p->execute();
-$producoes = $stmt_p->get_result()->fetch_all(MYSQLI_ASSOC);
-
-// 3. BUSCA AMOSTRAS DO DIA
-$sql_q = "SELECT hora_amostra, concentrado_fe FROM qualidade WHERE data_amostra = ? ORDER BY hora_amostra ASC";
-$stmt_q = $conn->prepare($sql_q);
-$stmt_q->bind_param("s", $hoje);
-$stmt_q->execute();
-$amostras = $stmt_q->get_result()->fetch_all(MYSQLI_ASSOC);
-
-$prod_qualidade = ['high' => 0, 'std' => 0, 'low' => 0];
-$detalhes_producao = ['high' => [], 'std' => [], 'low' => []];
-
-foreach ($producoes as $p) {
-    $m3_hora_base = $p['concentrado_m3'];
-    $h_total_turno = $p['horas_totais_turno'];
-    $turno_nome = $p['turno'];
-    $tempo_inicio_processamento = strtotime($hoje . ' ' . $p['hora_inicio_turno']);
-    $fim_turno_limite = $tempo_inicio_processamento + ($h_total_turno * 3600);
-    $cursor_tempo = $tempo_inicio_processamento;
-
-    if (!empty($amostras)) {
-        foreach ($amostras as $am) {
-            $hora_amostra_ts = strtotime($hoje . ' ' . $am['hora_amostra']);
-            $fim_janela = min($hora_amostra_ts, $fim_turno_limite);
-            if ($fim_janela > $cursor_tempo) {
-                $duracao_h = ($fim_janela - $cursor_tempo) / 3600;
-                $sql_stop = "SELECT SUM(p.real_min) FROM rdo_paradas p 
-                             JOIN rdo_mineracao r ON p.rdo_id = r.id 
-                             WHERE r.data_rdo = ? AND r.turno = ? 
-                             AND (p.hora_inicio < ? AND p.hora_termino > ?)";
-                $st_p = $conn->prepare($sql_stop);
-                $h_fim_sql = date('H:i:s', $fim_janela);
-                $h_ini_sql = date('H:i:s', $cursor_tempo);
-                $st_p->bind_param("ssss", $hoje, $turno_nome, $h_fim_sql, $h_ini_sql);
-                $st_p->execute();
-                $min_parados = $st_p->get_result()->fetch_row()[0] ?? 0;
-                $vol_liquido = ($m3_hora_base * $duracao_h) - (($min_parados / 60) * $m3_hora_base);
-                $teor_num = (float)str_replace(',', '.', $am['concentrado_fe']);
-                $cat = ($teor_num >= 62) ? 'high' : (($teor_num >= 60) ? 'std' : 'low');
-                if ($vol_liquido > 0) {
-                    $prod_qualidade[$cat] += $vol_liquido;
-                    $detalhes_producao[$cat][] = [
-                        'turno' => $turno_nome,
-                        'amostra' => $am['hora_amostra'],
-                        'janela' => date('H:i', $cursor_tempo) . " - " . date('H:i', $fim_janela),
-                        'teor' => $am['concentrado_fe'],
-                        'vol' => $vol_liquido
-                    ];
-                }
-                $cursor_tempo = $fim_janela;
-            }
-        }
-        if ($cursor_tempo < $fim_turno_limite) {
-            $agora = time();
-            $fim_projecao = min($fim_turno_limite, $agora);
-            if ($fim_projecao > $cursor_tempo) {
-                $duracao_restante = ($fim_projecao - $cursor_tempo) / 3600;
-                $ultima = end($amostras);
-                $teor_p = (float)str_replace(',', '.', $ultima['concentrado_fe']);
-                $cat_p = ($teor_p >= 62) ? 'high' : (($teor_p >= 60) ? 'std' : 'low');
-                $vol_p = ($m3_hora_base * $duracao_restante);
-                $prod_qualidade[$cat_p] += $vol_p;
-                $detalhes_producao[$cat_p][] = [
-                    'turno' => $turno_nome,
-                    'amostra' => $ultima['hora_amostra'] . " (Proj.)",
-                    'janela' => date('H:i', $cursor_tempo) . " - " . date('H:i', $fim_projecao),
-                    'teor' => $ultima['concentrado_fe'],
-                    'vol' => $vol_p
-                ];
-            }
-        }
-    } else {
-        $vol_total = $m3_hora_base * $h_total_turno;
-        $prod_qualidade['low'] += $vol_total;
+$distribuicaoQualidade = obterDistribuicaoProducaoQualidade($conn, $hoje);
+$prod_qualidade = [
+    'high' => $distribuicaoQualidade['high'],
+    'std' => $distribuicaoQualidade['std'],
+    'low' => $distribuicaoQualidade['low'],
+    'unclassified' => $distribuicaoQualidade['unclassified'],
+];
+$detalhes_producao = [];
+foreach ($distribuicaoQualidade['details'] as $categoria => $detalhes) {
+    $detalhes_producao[$categoria] = [];
+    foreach ($detalhes as $detalhe) {
+        $detalhes_producao[$categoria][] = [
+            'turno' => $detalhe['turno'],
+            'amostra' => $detalhe['sample_time'] instanceof DateTimeImmutable
+                ? $detalhe['sample_time']->format('H:i')
+                : 'Sem amostra',
+            'janela' => $detalhe['start']->format('d/m H:i') . ' – ' . $detalhe['end']->format('d/m H:i'),
+            'teor' => $detalhe['grade'],
+            'paradas' => $detalhe['stopped_minutes'],
+            'vol' => $detalhe['volume'],
+        ];
     }
 }
 ?>
@@ -125,10 +83,10 @@ foreach ($producoes as $p) {
             --white:      #F0F4F8;
             --border:     rgba(200, 169, 110, 0.15);
             --border-soft: rgba(255,255,255,0.05);
-            --success:    #4e9e6e;
-            --success-bg: rgba(78,158,110,0.10);
-            --warn:       #c8913e;
-            --warn-bg:    rgba(200,145,62,0.12);
+            --success:    #3DAB6A;
+            --success-bg: rgba(61,171,106,0.10);
+            --warn:       #E8A838;
+            --warn-bg:    rgba(232,168,56,0.12);
             --danger:     #D94F4F;
             --danger-bg:  rgba(217,79,79,0.10);
         }
@@ -217,6 +175,29 @@ foreach ($producoes as $p) {
             color: var(--mist);
         }
         .panel-body { padding: 1.5rem; }
+        .quality-report { margin-top:1.5rem; }
+        .report-toolbar { display:flex; align-items:flex-end; justify-content:space-between; gap:1rem; flex-wrap:wrap; padding:1rem 1.25rem; border-bottom:1px solid var(--border-soft); }
+        .report-toolbar p { color:var(--mist); font-size:.8rem; }
+        .report-filter { display:flex; align-items:flex-end; gap:.55rem; flex-wrap:wrap; }
+        .report-filter label { display:grid; gap:.3rem; color:var(--mist); font-size:.68rem; text-transform:uppercase; letter-spacing:.08em; }
+        .report-filter select { min-width:190px; padding:.55rem .65rem; color:var(--white); background:var(--steel); border:1px solid var(--border); border-radius:4px; font:inherit; }
+        .report-filter button { min-height:36px; padding:.5rem .75rem; color:var(--ink); background:var(--ore); border:0; border-radius:4px; font:600 .78rem 'Barlow Condensed',sans-serif; cursor:pointer; }
+        .report-charts { display:grid; grid-template-columns:1fr; gap:1rem; padding:1.25rem; }
+        .report-chart-card { min-width:0; background:var(--steel); border:1px solid var(--border-soft); border-radius:5px; padding:1rem; }
+        .report-chart-head { display:flex; justify-content:space-between; align-items:center; gap:.75rem; flex-wrap:wrap; margin-bottom:.5rem; }
+        .report-chart-head h3 { color:var(--white); font:600 .9rem 'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.08em; }
+        .report-chart-head select { padding:.4rem .55rem; color:var(--white); background:var(--slate); border:1px solid var(--border); border-radius:4px; }
+        .report-chart-head label { display:flex; align-items:center; gap:.5rem; color:var(--mist); font-size:.72rem; }
+        .report-chart-head .muted { color:var(--mist); font-size:.72rem; }
+        .report-chart { width:100%; min-height:330px; }
+        .report-table-wrap { overflow:auto; padding:0 1.25rem 1.25rem; }
+        .report-table { width:100%; border-collapse:collapse; font-size:.77rem; }
+        .report-table th { padding:.65rem .5rem; color:var(--mist); background:var(--steel); border-bottom:1px solid var(--border); text-align:center; white-space:nowrap; }
+        .report-table td { padding:.55rem .5rem; border-bottom:1px solid var(--border-soft); text-align:center; white-space:nowrap; }
+        .report-table .flow-name { color:var(--white); font-weight:600; text-align:left; }
+        .report-table .date-cell { color:var(--ore); font-weight:600; }
+        .report-table .recovery-cell { color:var(--white); font-weight:700; font-size:.9rem; }
+        .report-empty { padding:2rem; color:var(--mist); text-align:center; }
 
         /* GAUGE WRAPPER */
         .gauge-wrapper {
@@ -270,9 +251,9 @@ foreach ($producoes as $p) {
         }
         .meta-chip-label { font-size: 0.65rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mist); }
         .meta-chip-val { font-family: 'Barlow Condensed', sans-serif; font-size: 1.1rem; font-weight: 700; margin-top: 0.15rem; }
-        .meta-chip-val.ok { color: #7ecf9a; }
-        .meta-chip-val.warn { color: #dba96a; }
-        .meta-chip-val.bad { color: #f09090; }
+        .meta-chip-val.ok { color: var(--success); }
+        .meta-chip-val.warn { color: var(--warn); }
+        .meta-chip-val.bad { color: var(--danger); }
 
         /* GRADE CARDS */
         .grade-list { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -291,12 +272,15 @@ foreach ($producoes as $p) {
             text-decoration: none;
         }
         .grade-card:hover { background: var(--steel-lt); border-color: transparent; }
-        .grade-card.high { border-left-color: #4e9e6e; }
-        .grade-card.high:hover { border-left-color: #7ecf9a; }
-        .grade-card.std  { border-left-color: #c8913e; }
-        .grade-card.std:hover  { border-left-color: #dba96a; }
-        .grade-card.low  { border-left-color: #D94F4F; }
-        .grade-card.low:hover  { border-left-color: #f09090; }
+        .grade-card.high { border-left-color: var(--success); }
+        .grade-card.high:hover { border-left-color: var(--success); }
+        .grade-card.std  { border-left-color: var(--warn); }
+        .grade-card.std:hover  { border-left-color: var(--warn); }
+        .grade-card.low  { border-left-color: var(--danger); }
+        .grade-card.low:hover  { border-left-color: var(--danger); }
+        .grade-card.unclassified { border-left-color: var(--mist); }
+        .grade-card.unclassified .grade-card-label { color: var(--mist); }
+        .grade-card.unclassified:hover { border-left-color: var(--cloud); }
 
         .grade-card-label {
             font-size: 0.7rem;
@@ -305,9 +289,9 @@ foreach ($producoes as $p) {
             text-transform: uppercase;
         }
         .grade-card-sub { font-size: 0.72rem; color: var(--mist); margin-top: 0.15rem; }
-        .grade-card.high .grade-card-label { color: #7ecf9a; }
-        .grade-card.std  .grade-card-label { color: #dba96a; }
-        .grade-card.low  .grade-card-label { color: #f09090; }
+        .grade-card.high .grade-card-label { color: var(--success); }
+        .grade-card.std  .grade-card-label { color: var(--warn); }
+        .grade-card.low  .grade-card-label { color: var(--danger); }
 
         .grade-card-value {
             font-family: 'Barlow Condensed', sans-serif;
@@ -318,6 +302,7 @@ foreach ($producoes as $p) {
             text-align: right;
         }
         .grade-card-unit { font-size: 0.8rem; font-weight: 400; color: var(--mist); margin-left: 0.2rem; }
+        .grade-note { margin-top:.85rem; color:var(--mist); font-size:.75rem; line-height:1.45; }
 
         .grade-card-arrow { color: var(--mist); font-size: 0.85rem; margin-left: 0.5rem; }
 
@@ -382,8 +367,15 @@ foreach ($producoes as $p) {
         /* RESPONSIVE */
         @media (max-width: 900px) {
             .dash-grid { grid-template-columns: 1fr; }
+            .page-header { flex-wrap:wrap; gap:1rem; }
             .topbar { padding: 0 1rem; }
             .main { padding: 1rem; }
+        }
+        @media (max-width: 640px) {
+            .report-chart { min-height:280px; }
+            .report-table-wrap { padding:0 .6rem .8rem; }
+            .report-toolbar { padding:.85rem; }
+            .report-charts { padding:.65rem; }
         }
     </style>
     <link rel="stylesheet" href="../css/style.css">
@@ -421,6 +413,9 @@ foreach ($producoes as $p) {
             <h1>Dashboard de Qualidade</h1>
             <p>Análise química · <?= date('d/m/Y') ?></p>
         </div>
+        <a href="evolucao_qualidade.php" class="btn-nav btn-nav-outline">
+            <i class="bi bi-graph-up"></i> Evolução em linhas
+        </a>
     </div>
 
     <!-- DASH GRID -->
@@ -461,9 +456,10 @@ foreach ($producoes as $p) {
                 <div class="grade-list">
                     <?php
                     $grades = [
-                        'high' => ['HIGH GRADE', '>= 62% Fe', 'high'],
-                        'std'  => ['STANDARD',   '60 – 61.9% Fe', 'std'],
+                        'high' => ['HIGH GRADE', '≥ 62% Fe', 'high'],
+                        'std'  => ['STANDARD',   '60 – 61,99% Fe', 'std'],
                         'low'  => ['LOW GRADE',  '< 60% Fe', 'low'],
+                        'unclassified' => ['SEM CLASSIFICAÇÃO', 'Sem amostra ou Fe válido', 'unclassified'],
                     ];
                     foreach($grades as $k => $g): ?>
                     <div class="grade-card <?= $g[2] ?>" data-bs-toggle="modal" data-bs-target="#modal<?= $k ?>">
@@ -481,6 +477,7 @@ foreach ($producoes as $p) {
                     </div>
                     <?php endforeach; ?>
                 </div>
+                <p class="grade-note">Volumes calculados das amostras até a leitura seguinte, descontando as paradas. Períodos sem Fe válido ficam sem classificação, não como LOW.</p>
 
                 <div class="action-row">
                     <a href="cadastrar_qualidade.php" class="btn-nav btn-nav-ore" style="flex:1;justify-content:center;padding:0.7rem">
@@ -497,10 +494,105 @@ foreach ($producoes as $p) {
         </div>
 
     </div>
+
+    <section class="panel quality-report" aria-labelledby="quality-report-title">
+        <div class="panel-header" id="quality-report-title">
+            <i class="bi bi-graph-up-arrow" style="margin-right:0.4rem"></i>Relatório de resultado médio diário TCM
+        </div>
+        <div class="report-toolbar">
+            <p><?= htmlspecialchars($periodosRelatorio[$periodoSelecionado]['label']) ?>
+                <?= $dataInicialRelatorio !== null ? ' · ' . date('d/m/Y', strtotime($dataInicialRelatorio)) . ' a ' . date('d/m/Y', strtotime($dataFinalRelatorio)) : '' ?>
+            </p>
+            <form method="GET" class="report-filter">
+                <label for="report-period">Período
+                    <select id="report-period" name="periodo">
+                        <?php foreach ($periodosRelatorio as $chavePeriodo => $periodo): ?>
+                            <option value="<?= htmlspecialchars($chavePeriodo) ?>" <?= $periodoSelecionado === $chavePeriodo ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($periodo['label']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <button type="submit"><i class="bi bi-funnel"></i> Aplicar</button>
+            </form>
+        </div>
+
+        <div class="report-charts">
+            <?php if (!$relatorioQualidade): ?>
+                <div class="report-empty">Não há amostras de qualidade nesta janela.</div>
+            <?php else: ?>
+                <div class="report-chart-card">
+                    <div class="report-chart-head">
+                        <h3>Evolução química média por fluxo</h3>
+                        <label for="report-analyte">
+                            <span class="muted">Componente</span>
+                            <select id="report-analyte">
+                                <?php foreach (['fe' => 'Fe (%)', 'si' => 'SiO₂ (%)', 'al2o3' => 'Al₂O₃ (%)', 'p' => 'P (%)', 'mn' => 'Mn (%)', 'ppc' => 'PPC (%)'] as $componente => $rotulo): ?>
+                                    <option value="<?= htmlspecialchars($componente) ?>"><?= htmlspecialchars($rotulo) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="chemistry-chart" class="report-chart" role="img" aria-label="Gráfico de barras da evolução dos teores químicos"></div>
+                </div>
+                <div class="report-chart-card">
+                    <div class="report-chart-head"><h3>Recuperações médias diárias</h3></div>
+                    <div id="recovery-chart" class="report-chart" role="img" aria-label="Gráfico de barras das recuperações por teores, instrumentos e metalúrgica"></div>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <script type="application/json" id="quality-report-data"><?= $reportJson ?></script>
+        <?php if ($relatorioQualidade): ?>
+            <div class="report-table-wrap">
+                <table class="report-table">
+                    <thead>
+                        <tr>
+                            <th>Data</th><th>Fluxo</th><th>Fe (%)</th><th>SiO₂ (%)</th><th>Al₂O₃ (%)</th><th>P (%)</th><th>Mn (%)</th><th>PPC (%)</th>
+                            <th>R mássica pelos teores (%)</th><th>R mássica pelos instrumentos (%)</th><th>Recuperação metalúrgica (%)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($relatorioQualidade as $dia):
+                        $fluxosRelatorio = [
+                            'alimentacao' => 'ALIMENTAÇÃO',
+                            'concentrado' => 'CONCENTRADO',
+                            'rejeito' => 'REJEITO',
+                        ];
+                        $componentesRelatorio = ['fe', 'si', 'al2o3', 'p', 'mn', 'ppc'];
+                        $primeiroFluxo = true;
+                        foreach ($fluxosRelatorio as $chaveFluxo => $nomeFluxo):
+                    ?>
+                        <tr>
+                            <?php if ($primeiroFluxo): ?>
+                                <td class="date-cell" rowspan="3">
+                                    <?= htmlspecialchars($dia['data_label']) ?><br>
+                                    <small><?= (int)$dia['quantidade'] ?> amostra<?= (int)$dia['quantidade'] === 1 ? '' : 's' ?></small>
+                                </td>
+                            <?php endif; ?>
+                            <td class="flow-name"><?= htmlspecialchars($nomeFluxo) ?></td>
+                            <?php foreach ($componentesRelatorio as $componente): ?>
+                                <td><?= htmlspecialchars($formatarPercentual($dia['quimica'][$chaveFluxo][$componente] ?? null)) ?></td>
+                            <?php endforeach; ?>
+                            <?php if ($primeiroFluxo): ?>
+                                <td class="recovery-cell" rowspan="3"><?= htmlspecialchars($formatarPercentual($dia['recuperacao_teores'])) ?></td>
+                                <td class="recovery-cell" rowspan="3"><?= htmlspecialchars($formatarPercentual($dia['recuperacao_instrumentos'])) ?></td>
+                                <td class="recovery-cell" rowspan="3"><?= htmlspecialchars($formatarPercentual($dia['recuperacao_metalurgica'])) ?></td>
+                            <?php endif; ?>
+                        </tr>
+                    <?php
+                            $primeiroFluxo = false;
+                        endforeach;
+                    endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
 </main>
 
 <!-- MODAIS -->
-<?php foreach(['high' => 'HIGH GRADE', 'std' => 'STANDARD', 'low' => 'LOW GRADE'] as $k => $titulo): ?>
+<?php foreach(['high' => 'HIGH GRADE', 'std' => 'STANDARD', 'low' => 'LOW GRADE', 'unclassified' => 'SEM CLASSIFICAÇÃO'] as $k => $titulo): ?>
 <div class="modal fade" id="modal<?= $k ?>" tabindex="-1">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
@@ -517,26 +609,25 @@ foreach ($producoes as $p) {
                         <thead>
                             <tr>
                                 <th>Turno</th>
-                                <th>Amostra</th>
+                                <th>Referência</th>
                                 <th>Janela</th>
-                                <th>Teor</th>
+                                <th>Fe</th>
+                                <th>Paradas</th>
                                 <th class="text-end" style="text-align:right;padding-right:1.25rem">Volume</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if(empty($detalhes_producao[$k])): ?>
-                                <tr class="empty-row"><td colspan="5"><i class="bi bi-inbox" style="display:block;font-size:1.3rem;margin-bottom:0.4rem;opacity:0.4"></i>Nenhuma produção nesta categoria.</td></tr>
-                            <?php else: foreach($detalhes_producao[$k] as $d): 
-                                $is_proj = str_contains($d['amostra'], 'Proj.');
-                            ?>
+                                <tr class="empty-row"><td colspan="6"><i class="bi bi-inbox" style="display:block;font-size:1.3rem;margin-bottom:0.4rem;opacity:0.4"></i>Nenhum volume apurado nesta categoria.</td></tr>
+                            <?php else: foreach($detalhes_producao[$k] as $d): ?>
                                 <tr>
                                     <td><?= htmlspecialchars($d['turno']) ?></td>
                                     <td>
-                                        <?= htmlspecialchars(str_replace(' (Proj.)', '', $d['amostra'])) ?>
-                                        <?php if($is_proj): ?><span class="proj-badge">PROJ</span><?php endif; ?>
+                                        <?= htmlspecialchars($d['amostra']) ?>
                                     </td>
-                                    <td style="white-space:nowrap;color:var(--mist);font-size:0.82rem"><?= $d['janela'] ?></td>
-                                    <td style="font-weight:600"><?= $d['teor'] ?>%</td>
+                                    <td style="white-space:nowrap;color:var(--mist);font-size:0.82rem"><?= htmlspecialchars($d['janela']) ?></td>
+                                    <td style="font-weight:600"><?= $d['teor'] !== null ? number_format((float)$d['teor'], 2, ',', '.') . '%' : '—' ?></td>
+                                    <td><?= number_format($d['paradas'], 0, ',', '.') ?> min</td>
                                     <td class="text-end" style="text-align:right;padding-right:1.25rem">
                                         <?= number_format($d['vol'], 1, ',', '.') ?> m³
                                     </td>
@@ -553,29 +644,125 @@ foreach ($producoes as $p) {
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
-    google.charts.load('current', {'packages': ['gauge']});
-    google.charts.setOnLoadCallback(drawChart);
+    google.charts.load('current', {'packages': ['gauge', 'corechart']});
+    google.charts.setOnLoadCallback(drawDashboardCharts);
 
-    function drawChart() {
+    var qualityReport = JSON.parse(document.getElementById('quality-report-data').textContent);
+    var chemistryChart = null;
+    var recoveryChart = null;
+
+    function drawDashboardCharts() {
+        drawGauge();
+        drawQualityCharts();
+    }
+
+    function drawGauge() {
+        var gaugeContainer = document.getElementById('gauge_div');
+        if (!gaugeContainer) return;
         var data = google.visualization.arrayToDataTable([
             ['Label', 'Value'],
             ['Fe %', <?= (float)$valor_gauge ?>]
         ]);
-        var w = Math.min(document.getElementById('gauge_div').offsetWidth, 280);
+        var w = Math.min(gaugeContainer.offsetWidth, 280);
         var options = {
             width: w, height: w,
             min: 55, max: 68,
             redFrom: 55, redTo: 60,
             yellowFrom: 60, yellowTo: 62,
             greenFrom: 62, greenTo: 68,
+            redColor: '#D94F4F',
+            yellowColor: '#E8A838',
+            greenColor: '#3DAB6A',
+            textColor: '#F0F4F8',
             minorTicks: 5,
-            backgroundColor: 'transparent',
+            backgroundColor: '#1A2233',
         };
-        var chart = new google.visualization.Gauge(document.getElementById('gauge_div'));
+        var chart = new google.visualization.Gauge(gaugeContainer);
         chart.draw(data, options);
     }
 
-    window.addEventListener('resize', drawChart);
+    function drawChemistryChart() {
+        var container = document.getElementById('chemistry-chart');
+        if (!container || !qualityReport.length) return;
+
+        var analyteSelect = document.getElementById('report-analyte');
+        var analyte = analyteSelect ? analyteSelect.value : 'fe';
+        var data = new google.visualization.DataTable();
+        data.addColumn('string', 'Data');
+        data.addColumn('number', 'Alimentação');
+        data.addColumn('number', 'Concentrado');
+        data.addColumn('number', 'Rejeito');
+        qualityReport.forEach(function (day) {
+            var flows = day.quimica || {};
+            data.addRow([
+                day.data_label,
+                flows.alimentacao ? flows.alimentacao[analyte] : null,
+                flows.concentrado ? flows.concentrado[analyte] : null,
+                flows.rejeito ? flows.rejeito[analyte] : null
+            ]);
+        });
+
+        var options = {
+            backgroundColor: 'transparent',
+            colors: ['#C8A96E', '#3DAB6A', '#4A90D9'],
+            fontName: 'Barlow',
+            fontSize: 12,
+            chartArea: {left: 55, top: 20, width: '87%', height: '72%'},
+            legend: {position: 'bottom', textStyle: {color: '#CDD5E0'}},
+            hAxis: {textStyle: {color: '#8899AA'}, slantedText: qualityReport.length > 14, showTextEvery: Math.max(1, Math.ceil(qualityReport.length / 14))},
+            vAxis: {title: 'Teor (%)', minValue: 0, textStyle: {color: '#8899AA'}, titleTextStyle: {color: '#8899AA'}},
+            bar: {groupWidth: '75%'},
+            focusTarget: 'category'
+        };
+        if (!chemistryChart) chemistryChart = new google.visualization.ColumnChart(container);
+        chemistryChart.draw(data, options);
+    }
+
+    function drawRecoveryChart() {
+        var container = document.getElementById('recovery-chart');
+        if (!container || !qualityReport.length) return;
+
+        var data = new google.visualization.DataTable();
+        data.addColumn('string', 'Data');
+        data.addColumn('number', 'Pelos teores');
+        data.addColumn('number', 'Pelos instrumentos');
+        data.addColumn('number', 'Metalúrgica');
+        qualityReport.forEach(function (day) {
+            data.addRow([
+                day.data_label,
+                day.recuperacao_teores,
+                day.recuperacao_instrumentos,
+                day.recuperacao_metalurgica
+            ]);
+        });
+
+        var options = {
+            backgroundColor: 'transparent',
+            colors: ['#C8A96E', '#3DAB6A', '#4A90D9'],
+            fontName: 'Barlow',
+            fontSize: 12,
+            chartArea: {left: 65, top: 20, width: '85%', height: '72%'},
+            legend: {position: 'bottom', textStyle: {color: '#CDD5E0'}},
+            hAxis: {textStyle: {color: '#8899AA'}, slantedText: qualityReport.length > 14, showTextEvery: Math.max(1, Math.ceil(qualityReport.length / 14))},
+            vAxis: {title: 'Recuperação (%)', textStyle: {color: '#8899AA'}, titleTextStyle: {color: '#8899AA'}},
+            bar: {groupWidth: '75%'},
+            focusTarget: 'category'
+        };
+        if (!recoveryChart) recoveryChart = new google.visualization.ColumnChart(container);
+        recoveryChart.draw(data, options);
+    }
+
+    function drawQualityCharts() {
+        drawChemistryChart();
+        drawRecoveryChart();
+    }
+
+    var analyteSelect = document.getElementById('report-analyte');
+    if (analyteSelect) analyteSelect.addEventListener('change', drawChemistryChart);
+    window.addEventListener('resize', function () {
+        if (google.visualization && google.visualization.Gauge) drawGauge();
+        if (google.visualization && google.visualization.ColumnChart) drawQualityCharts();
+    });
 </script>
 </body>
 </html>

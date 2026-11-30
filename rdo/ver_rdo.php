@@ -172,6 +172,8 @@ $midias = $stmt_m->get_result();
 
     /* ESPINHA */
     .espinha-view { display: flex; gap: 6px; justify-content: center; overflow-x: auto; padding: 1.25rem; background: var(--steel); border-radius: var(--radius); }
+    .espinha-centro-view { width: 3px; min-height: 150px; background: var(--ore); margin: 0 8px; border-radius: 4px; flex-shrink: 0; position: relative; }
+    .espinha-centro-view::after { content: 'COLUNA CENTRAL'; position: absolute; top: 50%; left: 6px; writing-mode: vertical-rl; color: var(--ore); font-size: 8px; font-weight: 700; }
     .coluna-bicos { display: flex; flex-direction: column; gap: 3px; align-items: center; }
     .bico-v { width: 10px; height: 10px; background: rgba(200,169,110,0.1); border: 1px solid rgba(200,169,110,0.2); border-radius: 2px; }
     .bico-v.blocked { background: var(--danger); border-color: #900; box-shadow: 0 0 5px rgba(217,79,79,0.5); }
@@ -480,7 +482,8 @@ function desenharMapaView() {
 
     for(let i=1;i<=11;i++) container.appendChild(criarColunaView(i,'L'));
     const eixo = document.createElement('div');
-    eixo.style.cssText = 'width:3px;height:130px;background:var(--ore);margin:0 8px;border-radius:4px;flex-shrink:0;align-self:flex-start;margin-top:2px;';
+    eixo.className = 'espinha-centro-view';
+    eixo.setAttribute('aria-label', 'Coluna Central');
     container.appendChild(eixo);
     for(let i=11;i>=1;i--) container.appendChild(criarColunaView(i,'R'));
 }

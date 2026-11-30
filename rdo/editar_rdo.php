@@ -245,6 +245,8 @@ $res_midias = $stmt_midias->get_result(); $stmt_midias->close();
     .bico:hover { border-color: var(--ore); background: var(--ore-lt); }
     .bico.selected { background: var(--danger); border-color: #900; box-shadow: 0 0 5px rgba(217,79,79,0.5); }
     .col-lbl { font-size: 8px; color: var(--mist); margin-top: 4px; }
+    .espinha-eixo { width: 4px; min-height: 160px; background: var(--ore); border-radius: 4px; flex-shrink: 0; margin: 0 6px; position: relative; }
+    .espinha-eixo::after { content: 'COLUNA CENTRAL'; position: absolute; top: 50%; left: 8px; writing-mode: vertical-rl; color: var(--ore); font-size: 8px; font-weight: 700; letter-spacing: .08em; }
 
     .submit-bar {
         display: flex; gap: 10px; margin-top: 1.5rem;
@@ -569,7 +571,8 @@ function gerarGrade() {
 
     for(let i=1;i<=11;i++) grid.appendChild(criarColuna(i,'L'));
     const eixo = document.createElement('div');
-    eixo.style.cssText = 'width:3px;min-height:160px;background:var(--ore);margin:0 6px;border-radius:4px;flex-shrink:0;';
+    eixo.className = 'espinha-eixo';
+    eixo.setAttribute('aria-label', 'Coluna Central');
     grid.appendChild(eixo);
     for(let i=11;i>=1;i--) grid.appendChild(criarColuna(i,'R'));
 }

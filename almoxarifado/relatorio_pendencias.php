@@ -15,6 +15,79 @@ if (!$is_dp && !$is_almoxarifado && !$is_master) {
 
 // Filtros de Busca
 $filtro_nome = $_GET['nome'] ?? '';
+$mensagem_email = $_SESSION['relatorio_pendencias_flash'] ?? null;
+unset($_SESSION['relatorio_pendencias_flash']);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['enviar_cobranca_email'])) {
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(400);
+        exit('Requisição inválida. Atualize a página e tente novamente.');
+    }
+
+    $movimentacao_id = is_scalar($_POST['movimentacao_id'] ?? null)
+        ? filter_var($_POST['movimentacao_id'], FILTER_VALIDATE_INT)
+        : false;
+    $tipo_mensagem = 'danger';
+    $texto_mensagem = 'Não foi possível enviar a cobrança.';
+
+    if (!$movimentacao_id || $movimentacao_id < 1) {
+        $texto_mensagem = 'A pendência selecionada é inválida.';
+    } else {
+        try {
+            $sql_pendencia = "SELECT m.id, m.data_movimento, p.nome AS nome_produto, m.quantidade,
+                                     u.nome_completo, u.email, u.matricula,
+                                     DATEDIFF(NOW(), m.data_movimento) AS dias_atraso
+                              FROM almoxarifado_movimentacao m
+                              INNER JOIN usuarios u ON m.usuario_matricula COLLATE utf8mb4_unicode_ci = u.matricula COLLATE utf8mb4_unicode_ci
+                              INNER JOIN almoxarifado_produtos p ON m.produto_id = p.id
+                              WHERE m.id = ? AND m.status_assinatura = 'pendente' AND u.status_conta = 'Ativo'
+                              LIMIT 1";
+            $stmt_pendencia = $conn->prepare($sql_pendencia);
+            if (!$stmt_pendencia) {
+                throw new RuntimeException('Não foi possível consultar a pendência selecionada.');
+            }
+            $stmt_pendencia->bind_param('i', $movimentacao_id);
+            if (!$stmt_pendencia->execute()) {
+                throw new RuntimeException('Não foi possível consultar a pendência selecionada.');
+            }
+
+            $pendencia = $stmt_pendencia->get_result()->fetch_assoc();
+            if (!$pendencia) {
+                $texto_mensagem = 'A pendência não está mais disponível para cobrança.';
+            } elseif (!filter_var($pendencia['email'], FILTER_VALIDATE_EMAIL)) {
+                $texto_mensagem = 'O usuário não possui um endereço de e-mail válido cadastrado.';
+            } else {
+                require_once(__DIR__ . '/../helpers/funcoes_email.php');
+                enviarCobrancaPendencia([
+                    'email' => $pendencia['email'],
+                    'nome' => $pendencia['nome_completo'],
+                    'produto' => $pendencia['nome_produto'],
+                    'quantidade' => $pendencia['quantidade'],
+                    'data' => date('d/m/Y', strtotime($pendencia['data_movimento'])),
+                    'dias' => $pendencia['dias_atraso'],
+                    'matricula' => $pendencia['matricula']
+                ]);
+                $tipo_mensagem = 'success';
+                $texto_mensagem = 'Cobrança enviada para ' . $pendencia['email'] . '.';
+            }
+        } catch (mysqli_sql_exception $e) {
+            error_log('Erro de banco ao preparar cobrança por e-mail: ' . $e->getMessage());
+            $texto_mensagem = 'Não foi possível consultar os dados da pendência.';
+        } catch (RuntimeException $e) {
+            error_log('Erro ao enviar cobrança por e-mail: ' . $e->getMessage());
+            $texto_mensagem = $e->getMessage();
+        }
+    }
+
+    $_SESSION['relatorio_pendencias_flash'] = [
+        'tipo' => $tipo_mensagem,
+        'texto' => $texto_mensagem
+    ];
+    $parametros_filtro = $filtro_nome !== '' ? '?' . http_build_query(['nome' => $filtro_nome]) : '';
+    header('Location: relatorio_pendencias.php' . $parametros_filtro);
+    exit;
+}
+
 // Iniciamos a cláusula com o status Ativo e a assinatura pendente
 $where_clausula = "WHERE m.status_assinatura = 'pendente' AND u.status_conta = 'Ativo'";
 
@@ -31,6 +104,7 @@ $sql = "SELECT
             m.quantidade,
             u.nome_completo,
             u.telefone,
+            u.email,
             u.matricula,
             u.funcao,
             DATEDIFF(NOW(), m.data_movimento) as dias_atraso
@@ -42,12 +116,17 @@ $sql = "SELECT
         ORDER BY dias_atraso DESC";
 
 $resultado = $conn->query($sql);
+if (!$resultado) {
+    error_log('Falha ao carregar pendências de assinatura: ' . $conn->error);
+    throw new RuntimeException('Não foi possível carregar as pendências de assinatura.');
+}
 ?>
 
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Pendências de Assinatura | SIGM</title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -72,6 +151,14 @@ $resultado = $conn->query($sql);
             </a>
         </div>
     </div>
+
+    <?php if (is_array($mensagem_email)): ?>
+        <?php $tipo_alerta_email = in_array($mensagem_email['tipo'] ?? '', ['success', 'danger'], true) ? $mensagem_email['tipo'] : 'info'; ?>
+        <div class="alert alert-<?= htmlspecialchars($tipo_alerta_email, ENT_QUOTES, 'UTF-8') ?> alert-dismissible fade show rounded-3 shadow-sm" role="alert">
+            <?= htmlspecialchars((string)($mensagem_email['texto'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+        </div>
+    <?php endif; ?>
 
     <div class="card border-0 shadow-sm mb-4 rounded-3">
         <div class="card-body">
@@ -108,26 +195,43 @@ $resultado = $conn->query($sql);
                         ?>
                         <tr>
                             <td class="ps-4">
-                                <div class="fw-bold"><?= $row['nome_completo'] ?></div>
-                                <small class="text-muted"><?= $row['matricula'] ?> • <?= $row['funcao'] ?></small>
+                                <div class="fw-bold"><?= htmlspecialchars($row['nome_completo'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
+                                <small class="text-muted"><?= htmlspecialchars($row['matricula'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> • <?= htmlspecialchars($row['funcao'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></small>
+                                <div><small class="text-muted"><?= htmlspecialchars($row['email'] ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?: 'Sem e-mail cadastrado' ?></small></div>
                             </td>
                             <td>
                                 <span class="badge bg-info-subtle text-info border border-info-subtle px-3">
-                                    <?= $row['nome_produto'] ?> (<?= $row['quantidade'] ?> un)
+                                    <?= htmlspecialchars($row['nome_produto'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> (<?= htmlspecialchars((string)$row['quantidade'], ENT_QUOTES, 'UTF-8') ?> un)
                                 </span>
                             </td>
-                            <td><?= date('d/m/Y', strtotime($row['data_movimento'])) ?></td>
+                            <td><?= htmlspecialchars(date('d/m/Y', strtotime($row['data_movimento'])), ENT_QUOTES, 'UTF-8') ?></td>
                             <td class="<?= $classe_atraso ?>">
-                                <?= $row['dias_atraso'] ?> dias
-                                <?php if($row['dias_atraso'] > 3): ?>
+                                <?= (int)$row['dias_atraso'] ?> dias
+                                <?php if ((int)$row['dias_atraso'] > 3): ?>
                                     <i class="bi bi-exclamation-octagon ms-1" title="Atraso Crítico"></i>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
-                                <button class="btn btn-sm btn-outline-success rounded-pill px-3 shadow-sm" 
-            onclick="cobrarWhatsApp('<?= $row['telefone'] ?>', '<?= $row['nome_completo'] ?>', '<?= $row['nome_produto'] ?>', '<?= $row['dias_atraso'] ?>', '<?= $row['matricula'] ?>')"
-        <i class="bi bi-whatsapp me-1"></i> Cobrar
-    </button>
+                                <div class="d-flex justify-content-center gap-2 flex-wrap">
+                                    <form method="POST" class="d-inline">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                                        <input type="hidden" name="movimentacao_id" value="<?= (int)$row['id'] ?>">
+                                        <button type="submit" name="enviar_cobranca_email" value="1" class="btn btn-sm btn-outline-primary rounded-pill px-3 shadow-sm" <?= filter_var($row['email'], FILTER_VALIDATE_EMAIL) ? '' : 'disabled' ?> title="<?= filter_var($row['email'], FILTER_VALIDATE_EMAIL) ? 'Enviar cobrança por e-mail' : 'Usuário sem e-mail válido cadastrado' ?>" onclick="return confirm('Enviar cobrança para o e-mail cadastrado deste usuário?')">
+                                            <i class="bi bi-envelope me-1"></i>E-mail
+                                        </button>
+                                    </form>
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm btn-outline-success rounded-pill px-3 shadow-sm btn-whatsapp"
+                                        data-telefone="<?= htmlspecialchars((string)$row['telefone'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                        data-nome="<?= htmlspecialchars($row['nome_completo'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                        data-item="<?= htmlspecialchars($row['nome_produto'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                        data-dias="<?= (int)$row['dias_atraso'] ?>"
+                                        data-matricula="<?= htmlspecialchars($row['matricula'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                                    >
+                                        <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                         <?php endwhile; ?>
@@ -147,24 +251,20 @@ $resultado = $conn->query($sql);
 
 
 <script>
-function cobrarWhatsApp(telefone, nome, item, dias, matricula) {
-    // 1. Limpa o número e prepara o DDI
-    const numeroLimpo = telefone.replace(/\D/g, '');
-    const ddi = "55"; // Brasil
-    
-    // 2. Monta o corpo da mensagem
-    const saudacao = "Olá, " + nome + "!";
-    const corpoMensagem = `Identificamos no sistema SIGM que a entrega do item *${item}* realizada há ${dias} dias ainda não foi assinada digitalmente.\n\nPor favor, acesse seu perfil no sistema e realize a assinatura para regularizarmos sua cautela de EPI/Material.\n\n Site: https://www.sigmplusmineral.com.br/\n\nMatrícula: ${matricula}`;
-    
-    // 3. Junta tudo e codifica para URL
-    const textoCompleto = encodeURIComponent(saudacao + "\n\n" + corpoMensagem);
-    
-    // 4. Monta a URL final com o número e o texto
-    const urlFinal = `https://api.whatsapp.com/send?phone=${ddi}${numeroLimpo}&text=${textoCompleto}`;
-    
-    // 5. Abre em uma nova aba
-    window.open(urlFinal, '_blank');
-}
+document.querySelectorAll('.btn-whatsapp').forEach((botao) => {
+    botao.addEventListener('click', () => {
+        const telefone = (botao.dataset.telefone || '').replace(/\D/g, '');
+        if (!telefone) {
+            alert('O usuário não possui um telefone válido cadastrado.');
+            return;
+        }
+
+        const numero = telefone.startsWith('55') ? telefone : `55${telefone}`;
+        const mensagem = `Olá, ${botao.dataset.nome || ''}!\n\nIdentificamos no sistema SIGM que a retirada de *${botao.dataset.item || ''}* realizada há ${botao.dataset.dias || 0} dias ainda aguarda assinatura digital.\n\nPor favor, acesse o sistema e conclua a assinatura.\n\n Site: https://www.sigmplusmineral.com.br/\n\nMatrícula: ${botao.dataset.matricula || ''}`;
+        const parametros = new URLSearchParams({ phone: numero, text: mensagem });
+        window.open(`https://api.whatsapp.com/send?${parametros.toString()}`, '_blank', 'noopener,noreferrer');
+    });
+});
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>

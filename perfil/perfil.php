@@ -16,18 +16,6 @@ $stmt->bind_param("i", $id_usuario);
 $stmt->execute();
 $usuario = $stmt->get_result()->fetch_assoc();
 
-$stmt_pendentes = $conn->prepare("
-    SELECT m.id, p.nome, p.local_setor, m.quantidade, m.data_movimento 
-    FROM almoxarifado_movimentacao m 
-    JOIN almoxarifado_produtos p ON m.produto_id = p.id 
-    WHERE m.usuario_matricula = ? 
-    AND m.status_assinatura = 'pendente' 
-    AND m.tipo = 'Saida'
-");
-$stmt_pendentes->bind_param("s", $usuario['matricula']);
-$stmt_pendentes->execute();
-$res_pendentes = $stmt_pendentes->get_result();
-
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
     $email             = $_POST['email'] ?? $usuario['email']; 
     $telefone          = $_POST['telefone'] ?? '';
@@ -156,54 +144,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
         
         .list-group-item { background: transparent; border-color: var(--steel); color: var(--white); }
         .text-ore { color: var(--ore) !important; }
-        /* Customização específica para o Modal de Assinatura */
-    .modal-sigma .modal-content {
-        background-color: var(--slate);
-        border: 2px solid var(--steel);
-        border-top: 4px solid var(--ore); /* Detalhe dourado no topo */
-        border-radius: 8px;
-    }
-
-    .pin-display {
-        background: rgba(0, 0, 0, 0.4) !important;
-        border: 1px solid var(--steel) !important;
-        color: var(--ore) !important;
-        font-family: 'Courier New', Courier, monospace;
-        font-size: 2rem !important;
-        letter-spacing: 15px !important;
-        padding: 15px !important;
-        transition: all 0.3s ease;
-    }
-
-    .pin-display:focus {
-        border-color: var(--ore) !important;
-        box-shadow: 0 0 15px rgba(200, 169, 110, 0.2) !important;
-    }
-
-    .icon-box-sigma {
-        width: 80px;
-        height: 80px;
-        background: rgba(200, 169, 110, 0.1);
-        border: 1px solid rgba(200, 169, 110, 0.3);
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 1.5rem;
-    }
-
-    .btn-cancel-sigma {
-        color: var(--mist);
-        text-decoration: none;
-        font-size: 0.85rem;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        font-weight: 600;
-    }
-
-    .btn-cancel-sigma:hover {
-        color: #ef5350;
-    }
     </style>
     <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -218,32 +158,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
             <?php if (!empty($_GET['atualizado']) && $_GET['atualizado'] == '1'): ?>
             <div class="alert alert-success animate__animated animate__fadeIn">Dados atualizados com sucesso!</div>
             <?php endif; ?>
-            <?php if ($res_pendentes->num_rows > 0): ?>
-            <div class="sig-panel sig-alert-box animate__animated animate__shakeX">
-                <div class="sig-panel-header" style="border-bottom-color: rgba(217, 79, 79, 0.2)">
-                    <h6 class="sig-panel-title" style="color: #ef5350"><i class="bi bi-pen-fill me-2"></i>Assinaturas Pendentes</h6>
-                </div>
-                <div class="list-group list-group-flush">
-                    <?php while($item = $res_pendentes->fetch_assoc()): ?>
-                    <div class="list-group-item d-flex flex-column flex-md-row justify-content-between align-items-md-center p-3 gap-3">
-                        <div>
-                            <span class="d-block fw-bold text-white">
-                                <i class="bi bi-box-seam text-ore me-1"></i> <?= $item['nome'] ?>
-                            </span>
-                            <small class="text-mist">
-                                Qtd: <?= $item['quantidade'] ?> | Recebido em: <?= date('d/m/Y', strtotime($item['data_movimento'])) ?>
-                            </small>
-                        </div>
-                        <button class="btn btn-sm btn-outline-light rounded-pill px-3" 
-                                onclick="abrirModalAssinatura(<?= $item['id'] ?>, '<?= addslashes($item['nome']) ?>')">
-                            ASSINAR AGORA
-                        </button>
-                    </div>
-                    <?php endwhile; ?>
-                </div>
-            </div>
-            <?php endif; ?>
-
             <div class="sig-panel animate__animated animate__fadeInUp">
                 <div class="sig-panel-header">
                     <h5 class="sig-panel-title"><i class="bi bi-person-badge me-2"></i>Configurações de Perfil</h5>
@@ -352,49 +266,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
     </div>
 </div>
 
-<div class="modal fade modal-sigma" id="modalAssinarItem" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <form action="processar_assinatura.php" method="POST" class="modal-content shadow-lg">
-            <div class="modal-body p-5 text-center">
-                <input type="hidden" name="movimentacao_id" id="mov_id_input">
-                
-                <div class="icon-box-sigma animate__animated animate__pulse animate__infinite">
-                    <i class="bi bi-shield-lock-fill text-ore fs-1"></i>
-                </div>
-
-                <h4 class="text-white fw-bold mb-1" id="nome_item_display" style="font-family: 'Barlow Condensed', sans-serif; letter-spacing: 1px;">--</h4>
-                <p class="text-mist mb-4 small">VALIDAÇÃO DE DOCUMENTO DIGITAL</p>
-                
-                <div class="mb-4">
-                    <label class="form-label d-block text-ore mb-3" style="font-size: 0.7rem; opacity: 0.8;">INSIRA SEU PIN DE SEGURANÇA</label>
-                    <input type="password" 
-                           name="pin_assinatura" 
-                           id="pin_assinatura" 
-                           class="form-control pin-display text-center" 
-                           placeholder="****" 
-                           maxlength="6" 
-                           required 
-                           autocomplete="off">
-                </div>
-
-                <div class="d-grid gap-3">
-                    <button type="submit" class="btn-sigma py-3">
-                        <i class="bi bi-check2-circle me-2"></i>AUTENTICAR E RECEBER
-                    </button>
-                    
-                    <button type="button" class="btn btn-link btn-cancel-sigma" data-bs-dismiss="modal">
-                        Cancelar Operação
-                    </button>
-                </div>
-
-                <div class="mt-4 pt-3 border-top border-secondary" style="opacity: 0.3;">
-                    <small class="text-mist" style="font-size: 0.6rem;">ESTA OPERAÇÃO SERÁ REGISTRADA COM SEU TOKEN DE ACESSO</small>
-                </div>
-            </div>
-        </form>
-    </div>
-</div>
-
 <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
@@ -409,12 +280,6 @@ document.getElementById('foto_3x4').onchange = function(evt) {
     const [file] = this.files;
     if (file) document.getElementById('preview_foto').src = URL.createObjectURL(file);
 };
-
-function abrirModalAssinatura(id, nome) {
-    document.getElementById('mov_id_input').value = id;
-    document.getElementById('nome_item_display').innerText = nome;
-    new bootstrap.Modal(document.getElementById('modalAssinarItem')).show();
-}
 
 // Lógica Signature Pad
 const canvas = document.querySelector("canvas");

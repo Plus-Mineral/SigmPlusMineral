@@ -3,12 +3,10 @@ require_once('auth.php'); // Certifique-se que este arquivo faz o session_start(
 require_once(__DIR__ . '/cfg/config.php');
 
 // 1. VALIDAÇÃO DE ACESSO (Usando 'funcao' que é o que seu login grava)
-$acesso_gerencial = ['Developer', 'Diretor', 'Gestor de Contrato', 'Engenheiro Mecânico', 'Supervisor de Produção'];
-
 // Buscamos 'funcao'. Se não existir, tratamos como vazio.
 $nivel_usuario = $_SESSION['funcao'] ?? '';
 
-if (!in_array($nivel_usuario, $acesso_gerencial)) {
+if (!in_array($nivel_usuario, $acesso_gerencial, true)) {
     // Redireciona de volta com uma mensagem de erro na URL
     header("Location: relatorios.php?erro=sem_permissao&funcao_detectada=" . urlencode($nivel_usuario));
     exit();
@@ -32,6 +30,16 @@ $dados = $stmt->get_result()->fetch_assoc();
 
 if (!$dados) die("Registro não encontrado.");
 
+$horariosPadraoTurno = in_array($dados['turno'], ['C', 'D'], true)
+    ? ['inicio' => '20:00', 'fim' => '08:00']
+    : ['inicio' => '08:00', 'fim' => '20:00'];
+$hora_inicio_form = !empty($dados['hora_inicio_turno'])
+    ? substr((string)$dados['hora_inicio_turno'], 0, 5)
+    : $horariosPadraoTurno['inicio'];
+$hora_fim_form = !empty($dados['hora_fim_turno'])
+    ? substr((string)$dados['hora_fim_turno'], 0, 5)
+    : $horariosPadraoTurno['fim'];
+
 // 3. PROCESSAR ATUALIZAÇÃO
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -42,23 +50,43 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $entrada = $_POST['entrada_m3'];
     $conc = $_POST['concentrado_m3'];
     $rej = $_POST['rejeito_global_m3'];
-    $h_turno = $_POST['horas_totais_turno'];
+    $hora_inicio_form = is_string($_POST['hora_inicio_turno'] ?? null) ? trim($_POST['hora_inicio_turno']) : '';
+    $hora_fim_form = is_string($_POST['hora_fim_turno'] ?? null) ? trim($_POST['hora_fim_turno']) : '';
     $h_parada = $_POST['horas_parada_manutencao'];
     $motivo = $_POST['motivo_parada'];
 
-    $sql_update = "UPDATE producao_mineracao SET 
-                   entrada_m3 = ?, concentrado_m3 = ?, rejeito_global_m3 = ?, 
-                   horas_totais_turno = ?, horas_parada_manutencao = ?, motivo_parada = ? 
-                   WHERE id = ?";
-    
-    $up = $conn->prepare($sql_update);
-    $up->bind_param("ddddssi", $entrada, $conc, $rej, $h_turno, $h_parada, $motivo, $id);
-
-    if ($up->execute()) {
-        header("Location: relatorios.php?msg=sucesso");
-        exit();
+    if (preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $hora_inicio_form) !== 1
+        || preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', $hora_fim_form) !== 1) {
+        $msg = "<div class='alert alert-danger'>Informe horários válidos para o início e o término do turno.</div>";
     } else {
-        $msg = "<div class='alert alert-danger'>Erro ao atualizar: " . $conn->error . "</div>";
+        $inicioTurno = DateTimeImmutable::createFromFormat('!H:i', $hora_inicio_form);
+        $fimTurno = DateTimeImmutable::createFromFormat('!H:i', $hora_fim_form);
+        if ($fimTurno < $inicioTurno) {
+            $fimTurno = $fimTurno->modify('+1 day');
+        }
+        $h_turno = ($fimTurno->getTimestamp() - $inicioTurno->getTimestamp()) / 3600;
+
+        if ($h_turno <= 0) {
+            $msg = "<div class='alert alert-danger'>O término do turno deve ser posterior ao início.</div>";
+        } else {
+            $sql_update = "UPDATE producao_mineracao SET
+                           entrada_m3 = ?, concentrado_m3 = ?, rejeito_global_m3 = ?,
+                           hora_inicio_turno = ?, hora_fim_turno = ?, horas_totais_turno = ?,
+                           horas_parada_manutencao = ?, motivo_parada = ?
+                           WHERE id = ?";
+
+            $up = $conn->prepare($sql_update);
+            if ($up) {
+                $up->bind_param("dddssddsi", $entrada, $conc, $rej, $hora_inicio_form, $hora_fim_form, $h_turno, $h_parada, $motivo, $id);
+                if ($up->execute()) {
+                    header("Location: relatorios.php?msg=sucesso");
+                    exit();
+                }
+                $msg = "<div class='alert alert-danger'>Erro ao atualizar: " . htmlspecialchars($up->error) . "</div>";
+            } else {
+                $msg = "<div class='alert alert-danger'>Não foi possível preparar a atualização do registro.</div>";
+            }
+        }
     }
 }
 ?>
@@ -103,11 +131,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                         <input type="number" step="0.01" name="rejeito_global_m3" class="form-control" value="<?= $dados['rejeito_global_m3'] ?>">
                     </div>
 
-                    <div class="col-md-6 border-top mt-4 pt-3">
-                        <label class="form-label text-primary">Duração do Turno (Horas)</label>
-                        <input type="number" step="0.1" name="horas_totais_turno" class="form-control" value="<?= $dados['horas_totais_turno'] ?>" required>
+                    <div class="col-md-4 border-top mt-4 pt-3">
+                        <label class="form-label text-primary">Início do turno</label>
+                        <input type="time" name="hora_inicio_turno" class="form-control" value="<?= htmlspecialchars($hora_inicio_form) ?>" required>
                     </div>
-                    <div class="col-md-6 border-top mt-4 pt-3">
+                    <div class="col-md-4 border-top mt-4 pt-3">
+                        <label class="form-label text-primary">Término do turno</label>
+                        <input type="time" name="hora_fim_turno" class="form-control" value="<?= htmlspecialchars($hora_fim_form) ?>" required>
+                    </div>
+                    <div class="col-md-4 border-top mt-4 pt-3">
                         <label class="form-label text-danger">Horas Paradas (Manutenção)</label>
                         <input type="number" step="0.1" name="horas_parada_manutencao" class="form-control border-danger" value="<?= $dados['horas_parada_manutencao'] ?>" required>
                     </div>

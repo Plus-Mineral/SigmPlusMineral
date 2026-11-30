@@ -6,10 +6,13 @@
 require_once('../auth.php');
 checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/matriz_helpers.php');
+garantirMatrizTreinamentos($conn);
 
 $kpi = sanitizeInput($_GET['kpi'] ?? '');
 $data_ini = sanitizeInput($_GET['data_ini'] ?? '');
 $data_fim = sanitizeInput($_GET['data_fim'] ?? '');
+$data_vencimento_sql = expressaoDataVencimentoTreinamento('t', 'mtc_venc');
 
 if (empty($kpi)) {
     echo '<p style="color:var(--danger); padding:1rem;">KPI não informado.</p>';
@@ -190,14 +193,16 @@ switch ($kpi) {
         break;
 
     case 'vencidos':
-        $sql = "SELECT u.nome_completo, u.setor, t.nome_treinamento, t.data_vencimento 
+                $sql = "SELECT u.nome_completo, u.setor, t.nome_treinamento,
+                                             ({$data_vencimento_sql}) AS data_vencimento
                 FROM seguranca_treinamentos t 
                 INNER JOIN usuarios u ON u.matricula = t.matricula 
+                                LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
                 WHERE u.status_conta = 'Ativo' 
                   AND u.visibilidade != 'fantasma' 
                   AND t.tipo_registro = 'R'
-                  AND t.data_vencimento IS NOT NULL
-                  AND t.data_vencimento < CURDATE() 
+                                    AND ({$data_vencimento_sql}) IS NOT NULL
+                                    AND ({$data_vencimento_sql}) < CURDATE()
                   AND t.id = (
                       SELECT r2.id
                       FROM seguranca_treinamentos r2
@@ -210,7 +215,7 @@ switch ($kpi) {
                       ORDER BY r2.data_treinamento DESC, r2.id DESC
                       LIMIT 1
                   )
-                ORDER BY t.data_vencimento ASC";
+                ORDER BY data_vencimento ASC";
         $res = $conn->query($sql);
 
         echo '<table class="data-table">
@@ -239,14 +244,16 @@ switch ($kpi) {
         break;
 
     case 'vencendo':
-        $sql = "SELECT u.nome_completo, u.setor, t.nome_treinamento, t.data_vencimento,
-                       DATEDIFF(t.data_vencimento, CURDATE()) as dias_restantes 
+                $sql = "SELECT u.nome_completo, u.setor, t.nome_treinamento,
+                                             ({$data_vencimento_sql}) AS data_vencimento,
+                                             DATEDIFF(({$data_vencimento_sql}), CURDATE()) AS dias_restantes
                 FROM seguranca_treinamentos t 
                 INNER JOIN usuarios u ON u.matricula = t.matricula 
+                                LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
                 WHERE u.status_conta = 'Ativo' 
                   AND u.visibilidade != 'fantasma' 
                   AND t.tipo_registro = 'R'
-                  AND t.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) 
+                                    AND ({$data_vencimento_sql}) BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
                   AND t.id = (
                       SELECT r2.id
                       FROM seguranca_treinamentos r2
@@ -259,7 +266,7 @@ switch ($kpi) {
                       ORDER BY r2.data_treinamento DESC, r2.id DESC
                       LIMIT 1
                   )
-                ORDER BY t.data_vencimento ASC";
+                ORDER BY data_vencimento ASC";
         $res = $conn->query($sql);
 
         echo '<table class="data-table">

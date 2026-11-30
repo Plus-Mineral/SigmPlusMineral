@@ -71,8 +71,8 @@ if ($stored_fingerprint === null) {
     redirecionarSeguro("index.php?erro=seguranca_violada");
 }
 
-// 4. DEFINIÇÃO DAS REGRAS DE ACESSO — carregadas do banco de dados (fallback hardcoded)
-$conn->query("CREATE TABLE IF NOT EXISTS cargos (
+// 4. DEFINIÇÃO DAS REGRAS DE ACESSO — permissões dos cargos carregadas do banco
+if (!$conn->query("CREATE TABLE IF NOT EXISTS cargos (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(100) NOT NULL UNIQUE,
     ativo TINYINT(1) DEFAULT 1,
@@ -92,63 +92,50 @@ $conn->query("CREATE TABLE IF NOT EXISTS cargos (
     acesso_almoxarife TINYINT(1) DEFAULT 0,
     acesso_restrito TINYINT(1) DEFAULT 0,
     acesso_treinamentos TINYINT(1) DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci")) {
+    error_log('Não foi possível garantir a tabela de cargos: ' . $conn->error);
+    throw new RuntimeException('Não foi possível carregar as permissões cadastradas.');
+}
 
-$acesso_master         = [];
-$acesso_gerencial      = [];
-$acesso_administrativo = [];
-$acesso_dp             = [];
-$acesso_qualidade      = [];
-$acesso_supervisao     = [];
-$acesso_seguranca     = [];
-$acesso_lideranca      = [];
-$acesso_operacional    = [];
-$acesso_logistico      = [];
-$acesso_tecnico        = [];
-$acesso_mecanica        = [];
-$acesso_eletrica        = [];
-$acesso_almoxarife        = [];
-$acesso_restrito       = [];
-$acesso_treinamentos   = [];
+$grupos_acesso = [
+    'master' => 'Acesso mestre',
+    'gerencial' => 'Gerencial',
+    'administrativo' => 'Administrativo',
+    'dp' => 'Departamento Pessoal',
+    'qualidade' => 'Qualidade',
+    'supervisao' => 'Supervisão',
+    'seguranca' => 'Segurança',
+    'lideranca' => 'Liderança',
+    'operacional' => 'Operacional',
+    'logistico' => 'Logístico',
+    'tecnico' => 'Técnico',
+    'mecanica' => 'Mecânica',
+    'eletrica' => 'Elétrica',
+    'almoxarife' => 'Almoxarifado',
+    'restrito' => 'Restrito',
+    'treinamentos' => 'Treinamentos'
+];
 
-$cargos_data = $conn->query("SELECT nome, acesso_master, acesso_gerencial, acesso_administrativo, acesso_dp, acesso_qualidade, acesso_supervisao, acesso_seguranca, acesso_lideranca, acesso_operacional, acesso_logistico, acesso_tecnico, acesso_mecanica, acesso_eletrica, acesso_almoxarife, acesso_restrito, acesso_treinamentos FROM cargos WHERE ativo = 1");
-if ($cargos_data && $cargos_data->num_rows > 0) {
-    while ($c = $cargos_data->fetch_assoc()) {
-        if ($c['acesso_master'])         $acesso_master[]         = $c['nome'];
-        if ($c['acesso_gerencial'])      $acesso_gerencial[]      = $c['nome'];
-        if ($c['acesso_administrativo']) $acesso_administrativo[] = $c['nome'];
-        if ($c['acesso_dp'])             $acesso_dp[]             = $c['nome'];
-        if ($c['acesso_qualidade'])      $acesso_qualidade[]      = $c['nome'];
-        if ($c['acesso_supervisao'])     $acesso_supervisao[]     = $c['nome'];
-        if ($c['acesso_seguranca'])      $acesso_seguranca[]      = $c['nome'];
-        if ($c['acesso_lideranca'])      $acesso_lideranca[]      = $c['nome'];
-        if ($c['acesso_operacional'])    $acesso_operacional[]    = $c['nome'];
-        if ($c['acesso_logistico'])      $acesso_logistico[]      = $c['nome'];
-        if ($c['acesso_tecnico'])        $acesso_tecnico[]        = $c['nome'];
-        if ($c['acesso_mecanica'])       $acesso_mecanica[]       = $c['nome'];
-        if ($c['acesso_eletrica'])       $acesso_eletrica[]       = $c['nome'];
-        if ($c['acesso_almoxarife'])     $acesso_almoxarife[]     = $c['nome'];
-        if ($c['acesso_restrito'])       $acesso_restrito[]       = $c['nome'];
-        if ($c['acesso_treinamentos'])   $acesso_treinamentos[]   = $c['nome'];
+$colunas_acesso = array_map(function ($grupo) {
+    return 'acesso_' . $grupo;
+}, array_keys($grupos_acesso));
+$cargos_data = $conn->query('SELECT nome, ' . implode(', ', $colunas_acesso) . ' FROM cargos WHERE ativo = 1');
+if (!$cargos_data) {
+    error_log('Não foi possível consultar as permissões dos cargos: ' . $conn->error);
+    throw new RuntimeException('Não foi possível carregar as permissões cadastradas.');
+}
+
+$permissoes_por_grupo = array_fill_keys(array_keys($grupos_acesso), []);
+while ($cargo = $cargos_data->fetch_assoc()) {
+    foreach ($grupos_acesso as $grupo => $rotulo) {
+        if ((int)$cargo['acesso_' . $grupo] === 1) {
+            $permissoes_por_grupo[$grupo][] = $cargo['nome'];
+        }
     }
-} else {
-    // Fallback hardcoded (tabela vazia ou inexistente)
-    $acesso_master         = ['Developer', 'Analista de Sistemas'];
-    $acesso_gerencial      = ['Developer', 'Diretor', 'Gestor de Contrato', 'Consultor de Engenharia', 'Engenheiro Mecânico', 'Engenheiro de Segurança do Trabalho', 'Cordenador Administrativo', 'Supervisor de Produção', 'Analista de Sistemas', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_administrativo = ['Developer', 'Diretor', 'Gestor de Contrato', 'Cordenador Administrativo', 'Analista de Facilities', 'Analista de Sistemas', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_dp             = ['Developer', 'Cordenador Administrativo', 'Auxiliar Administrativo', 'Analista de Sistemas'];
-    $acesso_qualidade      = ['Developer', 'Diretor', 'Gestor de Contrato', 'Consultor de Engenharia', 'Supervisor de Produção', 'Analista de Qualidade', 'Cordenador Administrativo', 'Analista de Sistemas'];
-    $acesso_supervisao     = ['Developer', 'Diretor', 'Gestor de Contrato', 'Consultor de Engenharia', 'Supervisor de Produção', 'Cordenador Administrativo', 'Analista de Sistemas', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_seguranca      = ['Developer', 'Cordenador Administrativo', 'Engenheiro de Segurança do Trabalho', 'Analista de Sistemas'];
-    $acesso_lideranca      = ['Developer', 'Analista de Sistemas', 'Diretor', 'Cordenador Administrativo', 'Gestor de Contrato', 'Consultor de Engenharia', 'Supervisor de Produção', 'Líder de Produção', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_operacional    = ['Developer', 'Analista de Sistemas', 'Diretor', 'Cordenador Administrativo', 'Gestor de Contrato', 'Consultor de Engenharia', 'Supervisor de Produção', 'Analista de Qualidade', 'Líder de Produção', 'Controlador de Sala', 'Operador de Produção', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_logistico      = ['Developer', 'Analista de Sistemas', 'Diretor', 'Gestor de Contrato', 'Cordenador Administrativo', 'Consultor de Engenharia', 'Engenheiro de Segurança do Trabalho', 'Engenheiro Mecânico', 'Analista de Facilities', 'Analista de Qualidade', 'Supervisor de Produção', 'Líder de Produção', 'Almoxarife', 'Técnico Mecânico', 'Mêcanico', 'Eletricista', 'Controlador de Sala', 'Operador de Produção', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_tecnico        = ['Developer', 'Analista de Sistemas', 'Cordenador Administrativo', 'Consultor de Engenharia', 'Engenheiro Mecânico', 'Engenheiro de Segurança do Trabalho', 'Analista de Qualidade', 'Supervisor de Produção', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_mecanica       = ['Developer', 'Técnico Eletricista', 'Técnico Mecânico', 'Mêcanico'];
-    $acesso_eletrica       = ['Developer', 'Técnico Eletricista', 'Eletricista'];
-    $acesso_almoxarife     = ['Developer', 'Analista de Sistemas', 'Cordenador Administrativo', 'Almoxarife', 'Auxiliar Administrativo', 'Engenheiro de Segurança do Trabalho', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos'];
-    $acesso_restrito       = ['Terceiros'];
-    $acesso_treinamentos   = ['Developer', 'Analista de Sistemas', 'Engenheiro de Segurança do Trabalho', 'Cordenador Administrativo', 'Cordenador de Facilities', 'Cordenador de Planejamento de Produção', 'Cordenador de Processos', 'Gestor de Contrato', 'Diretor'];
+}
+
+foreach ($grupos_acesso as $grupo => $rotulo) {
+    ${'acesso_' . $grupo} = $permissoes_por_grupo[$grupo];
 }
 
 // 4. MAPEAMENTO DE VARIÁVEIS BOOLEANAS (USO EM DASHBOARDS E ELEMENTOS DE UI)

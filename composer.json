@@ -1,0 +1,9 @@
+{
+    "name": "plusmineral/sigm",
+    "description": "Dependências PHP do SIGM",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "phpmailer/phpmailer": "^6.9"
+    }
+}

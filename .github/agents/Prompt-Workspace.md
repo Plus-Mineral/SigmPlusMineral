@@ -34,8 +34,7 @@ Para qualquer tarefa, considere a seguinte árvore de ficheiros:
 
 - **`/dp` (Departamento Pessoal / RH)**:
     - `ponto.php`, `escala.php`, `gestao_dp.php`.
-    - `rh_analise_ia.php`, `rh_engine.js`, `rh_ranking.php`.
-    - `openai_proxy.php`: Integração com serviços de IA.
+    - `documentos_saude.php`: Gestão de ASOs e documentos das vacinas obrigatórias.
 
 - **`/frotas`**: Gestão de veículos.
     - `checklist_veiculo.php`, `lancar_abastecimento.php`, `historico_vistorias.php`.
@@ -56,7 +55,7 @@ Para qualquer tarefa, considere a seguinte árvore de ficheiros:
 - **`/helpers`**: Funções utilitárias.
     - `ErrorHandler.php`, `funcoes_email.php`, `SecurityHelper.php`.
 
-- **`/uploads`**: Diretórios de ficheiros (checklists, currículos_ia, rdo, ssfotos).
+- **`/uploads`**: Diretórios de ficheiros operacionais (checklists, rdo, ssfotos). Documentos médicos ficam fora da raiz pública.
 
 - **`perfil`**: Configurações de perfil de usuário.
     - `perfil.php`, `processar_assinatura.php`,`processar_assinatura.php`.
@@ -70,7 +69,7 @@ Ao realizar qualquer alteração ou análise, siga estas diretrizes:
 1. **Persistência de Erros:** Verifique sempre os ficheiros `error_log` presentes em quase todas as pastas para identificar falhas recorrentes.
 2. **Modularização:** Se uma lógica for repetida entre módulos (ex: upload de fotos em frotas e manutenção), sugira o uso de um `helper`.
 3. **Segurança:** Todas as consultas devem passar pelas validações definidas em `/cfg/seguranca_config.php` e usar prepared statements conforme o padrão do projeto.
-4. **Contexto de IA:** O ficheiro `dp/rh_analise_ia.php` e `dp/openai_proxy.php` indicam que o sistema já integra recursos de IA; mantenha a compatibilidade ao sugerir novas integrações.
+4. **Privacidade:** Documentos médicos de colaboradores devem permanecer em armazenamento privado e ser acessados somente por rotas autenticadas e autorizadas.
 5. **Integração de Dados:** Ao trabalhar no módulo de `frotas` ou `manutencao`, verifique a conexão com o `almoxarifado` para baixa de peças/ferramentas.
 
 ---

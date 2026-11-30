@@ -77,15 +77,30 @@ $pct_conformidade = $total_executados > 0
     ? round(($total_realizados / $total_executados) * 100)
     : 0;
 
-// Treinamentos vencidos (colaboradores ativos com a última realização 'R' vencida)
-$sql_vencidos = "SELECT COUNT(DISTINCT t.matricula) as total
+$data_vencimento_sql = expressaoDataVencimentoTreinamento('t', 'mtc_venc');
+$filtro_treinamento_ges = "AND EXISTS (
+    SELECT 1
+    FROM colaborador_grupo cg_alerta
+    INNER JOIN matriz_treinamentos_ges mtg_alerta ON mtg_alerta.ges_id = cg_alerta.grupo_id
+    INNER JOIN matriz_treinamentos_catalogo mtc_alerta ON mtc_alerta.id = mtg_alerta.catalogo_id
+    WHERE cg_alerta.colaborador_id = u.id
+      AND (
+          (t.catalogo_id IS NOT NULL AND t.catalogo_id > 0 AND mtc_alerta.id = t.catalogo_id)
+          OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND mtc_alerta.nome_treinamento = t.nome_treinamento)
+      )
+)";
+
+// Colaboradores ativos com ao menos um treinamento cuja última realização venceu
+$sql_vencidos = "SELECT u.matricula, u.nome_completo, COUNT(DISTINCT t.id) AS total_treinamentos
                  FROM seguranca_treinamentos t
                  INNER JOIN usuarios u ON u.matricula = t.matricula
+                                 LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
                  WHERE u.status_conta = 'Ativo'
                    AND u.visibilidade != 'fantasma'
                    AND t.tipo_registro = 'R'
-                   AND t.data_vencimento IS NOT NULL
-                   AND t.data_vencimento < CURDATE()
+                                     AND ({$data_vencimento_sql}) IS NOT NULL
+                                     AND ({$data_vencimento_sql}) < CURDATE()
+                   $filtro_treinamento_ges
                    AND t.id = (
                        SELECT r2.id
                        FROM seguranca_treinamentos r2
@@ -97,20 +112,25 @@ $sql_vencidos = "SELECT COUNT(DISTINCT t.matricula) as total
                          AND r2.tipo_registro = 'R'
                        ORDER BY r2.data_treinamento DESC, r2.id DESC
                        LIMIT 1
-                   )";
-$total_vencidos = $conn->query($sql_vencidos)->fetch_row()[0] ?? 0;
+                   )
+                 GROUP BY u.matricula, u.nome_completo
+                 ORDER BY u.nome_completo";
+$colaboradores_vencidos = $conn->query($sql_vencidos)->fetch_all(MYSQLI_ASSOC);
+$total_vencidos = count($colaboradores_vencidos);
 
 // Treinamentos que vencem nos próximos 30 dias (somente última realização 'R')
 $sql_alertas = "SELECT u.matricula, u.nome_completo, u.setor,
                        t.nome_treinamento,
-                       t.data_vencimento,
-                       DATEDIFF(t.data_vencimento, CURDATE()) as dias_restantes
+                                             ({$data_vencimento_sql}) AS data_vencimento,
+                                             DATEDIFF(({$data_vencimento_sql}), CURDATE()) AS dias_restantes
                 FROM seguranca_treinamentos t
                 INNER JOIN usuarios u ON u.matricula = t.matricula
+                                LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
                 WHERE u.status_conta = 'Ativo'
                   AND u.visibilidade != 'fantasma'
                   AND t.tipo_registro = 'R'
-                  AND t.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                                    AND ({$data_vencimento_sql}) BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                  $filtro_treinamento_ges
                   AND t.id = (
                       SELECT r2.id
                       FROM seguranca_treinamentos r2
@@ -123,11 +143,39 @@ $sql_alertas = "SELECT u.matricula, u.nome_completo, u.setor,
                       ORDER BY r2.data_treinamento DESC, r2.id DESC
                       LIMIT 1
                   )
-                ORDER BY t.data_vencimento ASC
+                ORDER BY data_vencimento ASC
                 LIMIT 20";
 $stmt_alertas = $conn->prepare($sql_alertas);
 $stmt_alertas->execute();
 $alertas = $stmt_alertas->get_result()->fetch_all(MYSQLI_ASSOC);
+$stmt_alertas->close();
+
+// Colaboradores com ao menos um treinamento vencendo nos próximos 30 dias
+$sql_colaboradores_vencendo = "SELECT u.matricula, u.nome_completo, COUNT(DISTINCT t.id) AS total_treinamentos,
+                                                                            MIN({$data_vencimento_sql}) AS proximo_vencimento
+                               FROM seguranca_treinamentos t
+                               INNER JOIN usuarios u ON u.matricula = t.matricula
+                                                             LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
+                               WHERE u.status_conta = 'Ativo'
+                                 AND u.visibilidade != 'fantasma'
+                                 AND t.tipo_registro = 'R'
+                                                                 AND ({$data_vencimento_sql}) BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                                 $filtro_treinamento_ges
+                                 AND t.id = (
+                                     SELECT r2.id
+                                     FROM seguranca_treinamentos r2
+                                     WHERE r2.matricula = t.matricula
+                                       AND (
+                                           (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                                           OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+                                       )
+                                       AND r2.tipo_registro = 'R'
+                                     ORDER BY r2.data_treinamento DESC, r2.id DESC
+                                     LIMIT 1
+                                 )
+                               GROUP BY u.matricula, u.nome_completo
+                               ORDER BY proximo_vencimento, u.nome_completo";
+$colaboradores_vencendo = $conn->query($sql_colaboradores_vencendo)->fetch_all(MYSQLI_ASSOC);
 
 // Realizados por mês (últimos 12 meses para o gráfico, somente ativos)
 $sql_graf = "SELECT DATE_FORMAT(t.data_treinamento, '%Y-%m') as mes,
@@ -369,13 +417,20 @@ $historico_periodos = array_reverse($historico_periodos);
             background: var(--danger-bg); border: 1px solid rgba(217,79,79,0.25);
             border-left: 3px solid var(--danger); border-radius: 8px;
             padding: 1rem 1.4rem; margin-bottom: 1.5rem;
-            display: flex; align-items: center; gap: 0.75rem;
+            display: flex; align-items: flex-start; gap: 0.75rem;
             animation: fadeUp 0.4s ease both;
         }
         .alert-strip.warn { background: var(--warn-bg); border-color: rgba(224,168,79,0.25); border-left-color: var(--warn); }
         .alert-strip i { font-size: 1.3rem; flex-shrink: 0; }
         .alert-strip.danger i { color: var(--danger); }
         .alert-strip.warn i   { color: var(--warn); }
+        .alert-content { flex: 1; min-width: 0; }
+        .alert-people { display: flex; flex-wrap: wrap; gap: 0.45rem; max-height: 130px; overflow-y: auto; margin-top: 0.65rem; }
+        .alert-person { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.55rem; border: 1px solid var(--border); border-radius: 5px; color: var(--cloud); background: rgba(13,17,23,0.35); font-size: 0.78rem; text-decoration: none; }
+        .alert-person i { font-size: 0.8rem; }
+        .alert-person:hover { border-color: currentColor; color: var(--white); }
+        .alert-strip.danger .alert-person { border-color: rgba(217,79,79,0.3); }
+        .alert-strip.warn .alert-person { border-color: rgba(224,168,79,0.3); }
 
         /* ── TABLE ── */
         .data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
@@ -496,19 +551,36 @@ $historico_periodos = array_reverse($historico_periodos);
     <?php if ($total_vencidos > 0): ?>
     <div class="alert-strip danger">
         <i class="bi bi-exclamation-triangle-fill"></i>
-        <div>
+        <div class="alert-content">
             <strong><?= $total_vencidos ?> colaborador(es)</strong> com treinamentos
-            <strong>vencidos</strong>. Regularize imediatamente.
-            <a href="matriz.php" style="color:var(--danger); margin-left:0.5rem;">Ver detalhes →</a>
+            <strong>vencidos</strong>. Selecione um colaborador para abrir sua matriz individual.
+            <div class="alert-people">
+                <?php foreach ($colaboradores_vencidos as $colaborador_vencido): ?>
+                    <a class="alert-person" href="matriz_individual.php?matricula=<?= rawurlencode((string)$colaborador_vencido['matricula']) ?>">
+                        <i class="bi bi-person"></i>
+                        <?= htmlspecialchars($colaborador_vencido['nome_completo']) ?>
+                        <span>(<?= (int)$colaborador_vencido['total_treinamentos'] ?>)</span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
         </div>
     </div>
     <?php endif; ?>
 
-    <?php if (count($alertas) > 0): ?>
+    <?php if (count($colaboradores_vencendo) > 0): ?>
     <div class="alert-strip warn">
         <i class="bi bi-clock-history"></i>
-        <div>
-            <strong><?= count($alertas) ?> treinamento(s)</strong> com vencimento nos próximos <strong>30 dias</strong>.
+        <div class="alert-content">
+            <strong><?= count($colaboradores_vencendo) ?> colaborador(es)</strong> com treinamento vencendo nos próximos <strong>30 dias</strong>.
+            <div class="alert-people">
+                <?php foreach ($colaboradores_vencendo as $colaborador_vencendo): ?>
+                    <a class="alert-person" href="matriz_individual.php?matricula=<?= rawurlencode((string)$colaborador_vencendo['matricula']) ?>">
+                        <i class="bi bi-person"></i>
+                        <?= htmlspecialchars($colaborador_vencendo['nome_completo']) ?>
+                        <span>(<?= (int)$colaborador_vencendo['total_treinamentos'] ?>)</span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
         </div>
     </div>
     <?php endif; ?>
@@ -620,7 +692,12 @@ $historico_periodos = array_reverse($historico_periodos);
                         $cls  = $dias <= 7 ? 'vencido' : 'vencendo';
                     ?>
                         <tr>
-                            <td><?= htmlspecialchars($a['nome_completo']) ?><br><small style="color:var(--mist)"><?= htmlspecialchars($a['setor'] ?? '') ?></small></td>
+                            <td>
+                                <a href="matriz_individual.php?matricula=<?= rawurlencode((string)$a['matricula']) ?>" style="color:var(--cloud); text-decoration:underline; text-decoration-color:var(--border);">
+                                    <?= htmlspecialchars($a['nome_completo']) ?>
+                                </a><br>
+                                <small style="color:var(--mist)"><?= htmlspecialchars($a['setor'] ?? '') ?></small>
+                            </td>
                             <td style="max-width:180px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><?= htmlspecialchars($a['nome_treinamento']) ?></td>
                             <td><span class="badge badge-<?= $cls ?>"><?= $dias ?>d</span></td>
                         </tr>

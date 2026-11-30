@@ -22,6 +22,9 @@ O **SIGM** é uma plataforma web corporativa desenvolvida para otimizar a gestã
 - **Gestão de paradas unificadas** com separação inteligente entre perdas internas (P1), externas/Itaminas (P2) e manutenção (HM)
 - **Aproveitamento de janelas:** manutenção oportunista em janelas de parada Pe
 - **Mapa de obstrução visual** para bicos de pulverização
+- **Parâmetros do equipamento:** edição por operação, mapa de bicos obstruídos e histórico de versões integrado aos RDOs e às amostras de qualidade do mesmo dia
+- **Bicos de pato:** mapa independente para estados aberto/fechado, histórico imutável por operação e retrato das medições e amostras no momento de cada ajuste
+- **Mapa global dos bicos:** padrão versionado herdado por novos RDOs, direções dos bicos abertos e dashboard de variações operacionais e qualidade
 
 ### 🚗 Gestão de Frota com Checklist Fotográfico
 - **Checklist digital** de entrada/saída com 16 itens de inspeção
@@ -64,6 +67,12 @@ O **SIGM** é uma plataforma web corporativa desenvolvida para otimizar a gestã
 - **Relatório Detalhado:** Tabela completa com todas as variáveis, top paradas, resumo por turno e financeiro
 - **Charts interativos** com Chart.js e exportação para PDF
 - **Filtro inteligente** com período predefinido (7/15/30/90 dias), turno ou data livre
+
+---
+
+### Migração do histórico de parâmetros do equipamento
+
+Execute `sql/migracao_parametros_equipamento.sql` no banco SIGM antes de usar os módulos. Se as tabelas de histórico já foram criadas, execute novamente a migração atualizada para criar o histórico global e importar o último mapa de operação como padrão inicial, quando houver. As criações e cargas iniciais são idempotentes. Novos RDOs herdam o mapa global mais recente; cada alteração por operação permanece em histórico separado. Cada versão dos bicos de pato mantém um retrato dos parâmetros da operação, medições e amostras disponíveis ao salvar. As amostras de qualidade são associadas pela data, pois atualmente não possuem campo de turno.
 
 ---
 

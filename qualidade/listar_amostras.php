@@ -1,6 +1,7 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/qualidade.php');
 
 $hoje = date('Y-m-d');
 $data_filtro = isset($_GET['data']) ? $_GET['data'] : $hoje;
@@ -157,6 +158,9 @@ $flash = isset($_GET['msg']) && isset($msg_map[$_GET['msg']]) ? $msg_map[$_GET['
         tbody tr { border-bottom: 1px solid var(--border-soft); transition: background 0.15s; }
         tbody tr:hover { background: rgba(255,255,255,0.03); }
         tbody td { padding: 0.75rem 1rem; color: var(--cloud); vertical-align: middle; }
+        .chem-values { min-width:190px; display:grid; gap:.18rem; font-size:.75rem; }
+        .chem-values span { white-space:nowrap; }
+        .chem-values b { color:var(--mist); font-weight:500; margin-right:.2rem; }
 
         .time-cell {
             font-family: 'Barlow Condensed', sans-serif;
@@ -255,6 +259,9 @@ $flash = isset($_GET['msg']) && isset($msg_map[$_GET['msg']]) ? $msg_map[$_GET['
         <a href="cadastrar_qualidade.php" class="btn-nav btn-nav-ore">
             <i class="bi bi-plus-circle"></i> <span>Nova Análise</span>
         </a>
+        <a href="../rdo/configuracao_equipamento.php?data=<?= urlencode($data_filtro) ?>" class="btn-nav btn-nav-outline">
+            <i class="bi bi-sliders"></i> <span>Parâmetros do Equipamento</span>
+        </a>
     </nav>
 </header>
 
@@ -306,9 +313,8 @@ $flash = isset($_GET['msg']) && isset($msg_map[$_GET['msg']]) ? $msg_map[$_GET['
                     <tr>
                         <th style="padding-left:1.5rem">Hora</th>
                         <th>Classificação</th>
-                        <th>Teor Fe</th>
-                        <th>Sílica Si</th>
                         <th>Alimentação</th>
+                        <th>Concentrado</th>
                         <th>Rejeito</th>
                         <th style="text-align:center">Ações</th>
                     </tr>
@@ -316,7 +322,7 @@ $flash = isset($_GET['msg']) && isset($msg_map[$_GET['msg']]) ? $msg_map[$_GET['
                 <tbody>
                     <?php if (empty($amostras)): ?>
                         <tr>
-                            <td colspan="7">
+                            <td colspan="6">
                                 <div class="empty-state">
                                     <i class="bi bi-search"></i>
                                     Nenhuma amostra encontrada para esta data.
@@ -340,10 +346,17 @@ $flash = isset($_GET['msg']) && isset($msg_map[$_GET['msg']]) ? $msg_map[$_GET['
                             <td>
                                 <span class="grade-pill <?= $grade_class ?>"><?= $grade_label ?></span>
                             </td>
-                            <td class="val-cell"><?= number_format($am['concentrado_fe'], 2, ',', '.') ?>%</td>
-                            <td><?= number_format($am['concentrado_si'], 2, ',', '.') ?>%</td>
-                            <td><?= number_format($am['alimentacao_fe'], 2, ',', '.') ?>%</td>
-                            <td class="val-danger"><?= number_format($am['rejeito_fe'], 2, ',', '.') ?>%</td>
+                            <?php foreach (camposQualidadePorFluxo() as $fluxo): ?>
+                                <td>
+                                    <div class="chem-values">
+                                        <?php foreach ($fluxo['fields'] as $campo => $definicao): ?>
+                                            <span><b><?= htmlspecialchars(str_replace(' (%)', '', $definicao['label'])) ?></b>
+                                                <?= $am[$campo] !== null ? number_format((float)$am[$campo], 3, ',', '.') . '%' : '—' ?>
+                                            </span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </td>
+                            <?php endforeach; ?>
                             <td style="text-align:center">
                                 <div class="dropdown">
                                     <button class="action-btn" data-bs-toggle="dropdown" aria-expanded="false">

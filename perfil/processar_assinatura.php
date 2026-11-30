@@ -46,11 +46,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_SESSION['usuario_id'])) {
     ];
 
     enviarComprovanteEPI($info_email, $user_email);*/
-            header("Location: perfil.php?msg=sucesso_assinatura");
+            header("Location: assinatura_epi.php?msg=sucesso_assinatura");
         } else {
             die("Erro ao assinar item.");
         }
     } else {
-        header("Location: perfil.php?msg=pin_incorreto");
+        header("Location: assinatura_epi.php?msg=pin_incorreto");
     }
 }
