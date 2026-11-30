@@ -156,35 +156,7 @@ O sistema calcula automaticamente os principais indicadores da indústria minera
 
 ---
 
-## 🚀 Instalação Rápida
 
-```bash
-# 1. Clone
-git clone https://github.com/plusmineral/sigm.git
-
-# 2. Configure
-cp .env.example .env
-# Edite DB_HOST, DB_USER, DB_PASS, DB_NAME
-
-# 3. Dependências
-composer install
-
-# 4. Banco de dados
-mysql -u root -p sigm < sql/sigm.sql
-mysql -u root -p sigm < sql/migracao_manutencao.sql
-
-# 5. Acesse
-# http://localhost/sigm
-```
-
-### .env Essencial
-
-```env
-DB_HOST=localhost     DB_USER=usuario
-DB_PASS=senha         DB_NAME=sigm
-DOMAIN=http://localhost
-APP_DEBUG=true        # false em produção
-```
 
 ---
 
@@ -200,17 +172,9 @@ APP_DEBUG=true        # false em produção
 | **Logístico** | Almoxarife, Facilities | Estoque, compras |
 
 ---
-
-## 🧪 Testes e Qualidade
-
-- **Verificação de sintaxe PHP** em todos os arquivos (`php -l`)
-- **Logs de erro** centralizados em `/logs/error_log.txt`
-- **Error handler** global com `set_error_handler`, `set_exception_handler` e `register_shutdown_function`
-- **Tratamento de exceções** com `try/catch` e rollback em transações
-
 ---
 
 > **Status:** Em produção ativa — Marcos Victor Soares Izabel.  
-> **Versão:** 3.2 · **Última atualização:** Maio de 2026  
+> **Versão:** 3.2 · **Última atualização:** Novembro de 2026  
 > **Desenvolvido por:** Marcos Victor Soares Izabel
 > **LinkedIn:** [www.linkedin.com/in/marcos-victor-soares-izabel-19b458b8](https://linkedin.com)
