@@ -2,6 +2,8 @@
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/../cfg/seguranca_config.php');
+require_once(__DIR__ . '/../helpers/saude_helpers.php');
+ensureDpHealthDocumentsTable($conn);
 
 $matricula = $_GET['matricula'] ?? '';
 
@@ -19,7 +21,32 @@ $user = $stmt->get_result()->fetch_assoc();
 if (!$user) { die("Colaborador não encontrado."); }
 
 // 2. BUSCA TREINAMENTOS NO BANCO DE DADOS
-list($treinos_ativos, $dados_extras) = buscarTreinamentosAtivos($conn, $matricula);
+list($treinos_ativos, $dados_extras) = buscarTreinamentosRealizados($conn, $matricula);
+
+$stmt_aso = $conn->prepare(
+    "SELECT DATE_ADD(data_documento, INTERVAL 1 YEAR) AS validade
+     FROM dp_documentos_saude
+     WHERE colaborador_id = ? AND tipo = 'ASO'
+     ORDER BY data_documento DESC, id DESC
+     LIMIT 1"
+);
+if (!$stmt_aso) {
+    error_log('Falha ao consultar validade do ASO: ' . $conn->error);
+    throw new RuntimeException('Não foi possível consultar a validade do ASO.');
+}
+$colaborador_id = (int) $user['id'];
+$stmt_aso->bind_param('i', $colaborador_id);
+if (!$stmt_aso->execute()) {
+    error_log('Falha ao executar consulta de validade do ASO: ' . $stmt_aso->error);
+    $stmt_aso->close();
+    throw new RuntimeException('Não foi possível consultar a validade do ASO.');
+}
+$aso_atual = $stmt_aso->get_result()->fetch_assoc();
+$stmt_aso->close();
+
+$dados_extras['aso'] = $aso_atual && !empty($aso_atual['validade'])
+    ? date('d/m/Y', strtotime($aso_atual['validade']))
+    : '___/___/___';
 
 // 3. PROCESSAMENTO DA FILA ÚNICA (Frente e Verso)
 $treinos_habilitados = processarTreinamentosHabilitados($treinos_ativos, $icones_map, $todos_possiveis);
@@ -271,8 +298,8 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
                                 <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
                             </div>
                             <div class="treino-nome"><?= $item['nome'] ?></div>
-                            <div class="treino-val" style="color: <?= $item['cor'] ?>;">
-                                <?= $item['validade'] ?>
+                            <div class="treino-val" title="<?= $item['adicional'] ? 'Treinamento Adicional, sem validade' : 'Validade do treinamento' ?>" style="color: <?= htmlspecialchars($item['cor'], ENT_QUOTES, 'UTF-8') ?>;">
+                                <?= htmlspecialchars($item['validade'], ENT_QUOTES, 'UTF-8') ?>
                             </div>
                         </div>
                     <?php endforeach; ?>
@@ -292,8 +319,8 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
                                     <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
                                 </div>
                                 <div class="treino-nome"><?= $item['nome'] ?></div>
-                                <div class="treino-val" style="color: <?= $item['cor'] ?>;">
-                                    <?= $item['validade'] ?>
+                                <div class="treino-val" title="<?= $item['adicional'] ? 'Treinamento Adicional, sem validade' : 'Validade do treinamento' ?>" style="color: <?= htmlspecialchars($item['cor'], ENT_QUOTES, 'UTF-8') ?>;">
+                                    <?= htmlspecialchars($item['validade'], ENT_QUOTES, 'UTF-8') ?>
                                 </div>
                             </div>
                         <?php endforeach; ?>

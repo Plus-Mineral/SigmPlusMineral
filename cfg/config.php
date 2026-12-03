@@ -478,26 +478,17 @@ function registrarLog($conn, $acao, $tabela_afetada = '', $dados_extra = '') {
  */
 function sqlFiltroVisibilidade($prefix = '', $incluir_and = true) {
     // Defina aqui o ID ou Matrícula do Developer que deve ver TUDO
-    $id_developer = 02;
-
+    $id_developer = 02; 
+    
     // Se o usuário logado for o Developer, ele vê todos (filtro vazio)
     if (isset($_SESSION['usuario_id']) && $_SESSION['usuario_id'] == $id_developer) {
         return "";
     }
-
-    // Alguns ambientes não possuem a coluna visibilidade na tabela usuarios.
-    // Neste caso, o filtro deve ser desativado em vez de quebrar todas as consultas.
-    $conn = $GLOBALS['conn'] ?? null;
-    if ($conn instanceof mysqli) {
-        $res = $conn->query("SHOW COLUMNS FROM usuarios LIKE 'visibilidade'");
-        if (!$res || $res->num_rows === 0) {
-            return "";
-        }
-    }
-
-    $campo = ($prefix !== '') ? trim($prefix, '.') . '.visibilidade' : 'visibilidade';
-    $clausula = " {$campo} = 'visivel' ";
-
+    
+    // Para os outros, aplica o filtro de visibilidade
+    $prefix_dot = $prefix ? rtrim($prefix, '.') . '.' : "";
+    $clausula = " {$prefix_dot}visibilidade = 'visivel' ";
+    
     return $incluir_and ? " AND " . $clausula : " WHERE " . $clausula;
 }
 
@@ -531,7 +522,7 @@ if (!headers_sent()) {
     header('X-Frame-Options: SAMEORIGIN');
     header('X-XSS-Protection: 1; mode=block');
     header('Referrer-Policy: strict-origin-when-cross-origin');
-    header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+    header('Permissions-Policy: geolocation=(), microphone=(), camera=(self)');
 }
 
 // ============================================

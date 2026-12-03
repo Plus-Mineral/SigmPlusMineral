@@ -16,7 +16,7 @@ if (!$check || $check->num_rows === 0) {
 $ges = $check->fetch_assoc();
 
 // Catálogo completo + status do vínculo
-$sql = "SELECT c.id, c.codigo_nr, c.nome_treinamento, c.categoria, c.icone, c.validade_anos,
+$sql = "SELECT c.id, c.codigo_nr, c.nome_treinamento, c.categoria, c.validade_anos,
                v.obrigatorio AS vinculado_obrigatorio,
                CASE WHEN v.id IS NOT NULL THEN 1 ELSE 0 END AS vinculado
         FROM matriz_treinamentos_catalogo c
@@ -44,7 +44,6 @@ $cat_labels = [
             </th>
             <th style="width:80px;">Exigência</th>
             <th>Treinamento</th>
-            <th style="width:120px;">Ícone</th>
             <th style="width:60px;">Cat.</th>
             <th style="width:100px;text-align:center;">Obrigatório</th>
             <th style="width:120px;text-align:center;">Validade global</th>
@@ -56,7 +55,7 @@ $cat_labels = [
                 $cat_atual = $row['categoria'];
         ?>
         <tr style="background:var(--steel);">
-            <td colspan="7" style="padding:0.5rem 0.8rem; font-family:'Barlow Condensed',sans-serif; font-size:0.72rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:var(--mist);">
+            <td colspan="6" style="padding:0.5rem 0.8rem; font-family:'Barlow Condensed',sans-serif; font-size:0.72rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:var(--mist);">
                 <span class="cat-badge cat-<?= $cat_atual ?>" style="margin-right:0.5rem;"><?= $cat_atual ?></span>
                 <?= htmlspecialchars($cat_labels[$cat_atual] ?? $cat_atual) ?>
             </td>
@@ -71,16 +70,6 @@ $cat_labels = [
                 <?= htmlspecialchars($row['codigo_nr']) ?>
             </td>
             <td><?= htmlspecialchars($row['nome_treinamento']) ?></td>
-            <td style="text-align:center;">
-                <div style="display:flex; flex-direction:column; align-items:center; gap:0.45rem; min-width:110px;">
-                    <?php if (!empty($row['icone'])): ?>
-                        <img src="../img/<?= htmlspecialchars($row['icone']) ?>" alt="Ícone do treinamento" style="width:36px;height:36px;object-fit:contain;border-radius:8px;border:1px solid rgba(200,169,110,0.25);background:rgba(26,34,51,0.9);padding:2px;">
-                    <?php else: ?>
-                        <span style="width:36px;height:36px;border-radius:8px;border:1px dashed rgba(200,169,110,0.35);display:flex;align-items:center;justify-content:center;color:var(--mist);"><i class="bi bi-image"></i></span>
-                    <?php endif; ?>
-                    <input type="file" name="icone_upload[<?= $row['id'] ?>]" accept=".png,.jpg,.jpeg,.gif,.webp,.svg" style="max-width:110px; font-size:0.68rem; color:var(--cloud);">
-                </div>
-            </td>
             <td><span class="cat-badge cat-<?= $row['categoria'] ?>"><?= $row['categoria'] ?></span></td>
             <td style="text-align:center;">
                 <input type="checkbox" name="obrigatorio[]" value="<?= $row['id'] ?>" class="obrig-chk"

@@ -5,6 +5,16 @@ require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/matriz_helpers.php');
 
 garantirMatrizTreinamentos($conn);
+$check_icone_col = $conn->query("SHOW COLUMNS FROM matriz_treinamentos_catalogo LIKE 'icone'");
+if (!$check_icone_col) {
+    error_log('Falha ao verificar a coluna de ícone do catálogo: ' . $conn->error);
+    throw new RuntimeException('Não foi possível verificar os ícones dos treinamentos.');
+}
+if ($check_icone_col->num_rows === 0 && !$conn->query("ALTER TABLE matriz_treinamentos_catalogo ADD COLUMN icone VARCHAR(255) NULL AFTER categoria")) {
+    error_log('Falha ao adicionar a coluna de ícone ao catálogo: ' . $conn->error);
+    throw new RuntimeException('Não foi possível preparar os ícones dos treinamentos.');
+}
+
 $ges_id = isset($_GET['ges_id']) ? (int)$_GET['ges_id'] : 0;
 $csrf = generateCsrfToken();
 
@@ -26,16 +36,69 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
     $publico_alvo = trim($_POST['publico_alvo'] ?? '');
 
     if ($codigo !== '' && $nome !== '') {
+        $icone = null;
+        $arquivo_icone = $_FILES['icone_upload'] ?? null;
+        $erro_upload = is_array($arquivo_icone)
+            ? (int)($arquivo_icone['error'] ?? UPLOAD_ERR_NO_FILE)
+            : UPLOAD_ERR_NO_FILE;
+
+        if ($erro_upload !== UPLOAD_ERR_NO_FILE) {
+            if ($erro_upload !== UPLOAD_ERR_OK || empty($arquivo_icone['tmp_name']) || !is_uploaded_file($arquivo_icone['tmp_name'])) {
+                http_response_code(400);
+                exit('Não foi possível validar o arquivo de ícone enviado.');
+            }
+            if ((int)($arquivo_icone['size'] ?? 0) > 5 * 1024 * 1024) {
+                http_response_code(400);
+                exit('O ícone deve ter no máximo 5 MB.');
+            }
+
+            $tipos_icone = [
+                'image/png' => 'png',
+                'image/jpeg' => 'jpg',
+                'image/gif' => 'gif',
+                'image/webp' => 'webp',
+                'image/svg+xml' => 'svg',
+            ];
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+            $mime_icone = $finfo->file($arquivo_icone['tmp_name']);
+            if (!isset($tipos_icone[$mime_icone])) {
+                http_response_code(400);
+                exit('Formato de ícone inválido. Envie PNG, JPG, GIF, WEBP ou SVG.');
+            }
+
+            $icone = bin2hex(random_bytes(16)) . '.' . $tipos_icone[$mime_icone];
+            $destino_icone = __DIR__ . '/../img/' . $icone;
+            if (!move_uploaded_file($arquivo_icone['tmp_name'], $destino_icone)) {
+                error_log('Falha ao armazenar ícone de treinamento.');
+                throw new RuntimeException('Não foi possível armazenar o ícone do treinamento.');
+            }
+        }
+
         $stmt_catalogo = $catalogo_id > 0
-            ? $conn->prepare("UPDATE matriz_treinamentos_catalogo SET codigo_nr=?, nome_treinamento=?, programacao=?, meio_captacao=?, objetivo=?, carga_horaria=?, periodicidade=?, publico_alvo=?, categoria=?, validade_anos=? WHERE id=?")
-            : $conn->prepare("INSERT INTO matriz_treinamentos_catalogo (codigo_nr, nome_treinamento, programacao, meio_captacao, objetivo, carga_horaria, periodicidade, publico_alvo, categoria, validade_anos, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)");
+            ? $conn->prepare("UPDATE matriz_treinamentos_catalogo SET codigo_nr=?, nome_treinamento=?, programacao=?, meio_captacao=?, objetivo=?, carga_horaria=?, periodicidade=?, publico_alvo=?, categoria=?, validade_anos=?, icone=COALESCE(?, icone) WHERE id=?")
+            : $conn->prepare("INSERT INTO matriz_treinamentos_catalogo (codigo_nr, nome_treinamento, programacao, meio_captacao, objetivo, carga_horaria, periodicidade, publico_alvo, categoria, validade_anos, icone, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)");
+        if (!$stmt_catalogo) {
+            if ($icone !== null && is_file($destino_icone)) {
+                unlink($destino_icone);
+            }
+            error_log('Falha ao preparar salvamento do catálogo: ' . $conn->error);
+            throw new RuntimeException('Não foi possível salvar o treinamento.');
+        }
         if ($catalogo_id > 0) {
-            $stmt_catalogo->bind_param('sssssssssii', $codigo, $nome, $programacao, $meio_captacao, $objetivo, $carga_horaria, $periodicidade, $publico_alvo, $categoria, $validade_anos, $catalogo_id);
+            $stmt_catalogo->bind_param('sssssssssisi', $codigo, $nome, $programacao, $meio_captacao, $objetivo, $carga_horaria, $periodicidade, $publico_alvo, $categoria, $validade_anos, $icone, $catalogo_id);
         } else {
-            $stmt_catalogo->bind_param('sssssssssi', $codigo, $nome, $programacao, $meio_captacao, $objetivo, $carga_horaria, $periodicidade, $publico_alvo, $categoria, $validade_anos);
+            $stmt_catalogo->bind_param('sssssssssis', $codigo, $nome, $programacao, $meio_captacao, $objetivo, $carga_horaria, $periodicidade, $publico_alvo, $categoria, $validade_anos, $icone);
         }
         if ($stmt_catalogo->execute()) {
             sincronizarMatrizTreinamentos($conn);
+        } else {
+            $erro_catalogo = $stmt_catalogo->error;
+            $stmt_catalogo->close();
+            if ($icone !== null && is_file($destino_icone)) {
+                unlink($destino_icone);
+            }
+            error_log('Falha ao salvar treinamento do catálogo: ' . $erro_catalogo);
+            throw new RuntimeException('Não foi possível salvar o treinamento.');
         }
         $stmt_catalogo->close();
     }
@@ -53,11 +116,6 @@ $conn->query("CREATE TABLE IF NOT EXISTS matriz_treinamentos_ges (
     FOREIGN KEY (catalogo_id) REFERENCES matriz_treinamentos_catalogo(id) ON DELETE CASCADE,
     FOREIGN KEY (ges_id) REFERENCES setores_grupos(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-
-$check_icone_col = $conn->query("SHOW COLUMNS FROM matriz_treinamentos_catalogo LIKE 'icone'");
-if (!$check_icone_col || $check_icone_col->num_rows === 0) {
-    $conn->query("ALTER TABLE matriz_treinamentos_catalogo ADD COLUMN icone VARCHAR(255) NULL AFTER categoria");
-}
 
 // Seed se vazio
 $check_vinculo = $conn->query("SELECT COUNT(*) AS cnt FROM matriz_treinamentos_ges");
@@ -98,38 +156,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $ges_id_post = (int)($_POST['ges_id'] ?? 0);
     $selected = isset($_POST['catalogo_ids']) && is_array($_POST['catalogo_ids']) ? $_POST['catalogo_ids'] : [];
     $obrigatorio_ids = isset($_POST['obrigatorio']) && is_array($_POST['obrigatorio']) ? $_POST['obrigatorio'] : [];
-
-    if (!empty($_FILES['icone_upload']['name']) && is_array($_FILES['icone_upload']['name'])) {
-        foreach ($_FILES['icone_upload']['name'] as $catalogo_id_raw => $nome_arquivo) {
-            if (empty($nome_arquivo) || !isset($_FILES['icone_upload']['tmp_name'][$catalogo_id_raw])) {
-                continue;
-            }
-            if ($_FILES['icone_upload']['error'][$catalogo_id_raw] !== UPLOAD_ERR_OK) {
-                continue;
-            }
-
-            $ext = strtolower(pathinfo($nome_arquivo, PATHINFO_EXTENSION));
-            $exts_permitidas = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
-            if (!in_array($ext, $exts_permitidas, true)) {
-                continue;
-            }
-
-            $catalogo_id = (int)$catalogo_id_raw;
-            $nome_base = preg_replace('/[^a-zA-Z0-9_\-]+/', '_', pathinfo($nome_arquivo, PATHINFO_FILENAME));
-            $nome_base = $nome_base !== '' ? $nome_base : 'curso';
-            $nome_final = $nome_base . '_' . $catalogo_id . '_' . time() . '.' . $ext;
-            $destino = __DIR__ . '/../img/' . $nome_final;
-
-            if (move_uploaded_file($_FILES['icone_upload']['tmp_name'][$catalogo_id_raw], $destino)) {
-                $stmt_icon = $conn->prepare("UPDATE matriz_treinamentos_catalogo SET icone = ? WHERE id = ?");
-                if ($stmt_icon) {
-                    $stmt_icon->bind_param('si', $nome_final, $catalogo_id);
-                    $stmt_icon->execute();
-                    $stmt_icon->close();
-                }
-            }
-        }
-    }
 
     if ($ges_id_post > 0) {
         $conn->begin_transaction();
@@ -258,11 +284,14 @@ while ($rg = $r_ges->fetch_assoc()) {
         .list-wrap { padding:1.5rem; position:relative; z-index:1; }
         .card-treino { background:var(--slate); border:1px solid var(--border); border-radius:8px; margin-bottom:0.75rem; display:flex; align-items:center; gap:1rem; padding:0.75rem 1rem; transition:all 0.2s; }
         .card-treino:hover { border-color:rgba(200,169,110,0.3); background:rgba(26,34,51,0.8); }
+        .card-treino .icon-preview { width:42px; height:42px; flex:0 0 42px; display:flex; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:8px; background:rgba(13,17,23,0.45); color:var(--mist); }
+        .card-treino .icon-preview img { width:100%; height:100%; object-fit:contain; padding:4px; }
         .card-treino .code { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:0.85rem; color:var(--ore); min-width:70px; }
         .card-treino .name { flex:1; font-size:0.88rem; color:var(--cloud); }
         .card-treino .name small { display:block; font-size:0.72rem; color:var(--mist); margin-top:0.15rem; }
         .card-treino .meta { text-align:right; font-size:0.72rem; color:var(--mist); white-space:nowrap; }
         .card-treino .meta .ch { font-family:'Barlow Condensed',sans-serif; font-weight:600; color:var(--cloud); }
+        .card-treino .edit-course { flex-shrink:0; }
 
         .stats-bar { display:flex; gap:2rem; padding:0.75rem 1.5rem; background:rgba(0,0,0,0.15); border-bottom:1px solid var(--border); font-size:0.82rem; color:var(--mist); }
         .stats-bar strong { color:var(--cloud); font-weight:600; }
@@ -274,14 +303,17 @@ while ($rg = $r_ges->fetch_assoc()) {
         .modal-backdrop {
             position:fixed; inset:0; background:rgba(13,17,23,0.85); backdrop-filter:blur(6px);
             display:none; align-items:center; justify-content:center; z-index:9999; opacity:0; transition:opacity 0.25s;
+            padding:1rem; overflow-y:auto; overscroll-behavior:contain;
         }
         .modal-backdrop.show { display:flex; opacity:1; }
         .modal-box {
             background:var(--slate); border:1px solid var(--border); border-radius:12px;
-            width:90%; max-width:960px; max-height:85vh; display:flex; flex-direction:column;
+            width:90%; max-width:960px; max-height:calc(100vh - 2rem); max-height:calc(100dvh - 2rem);
+            min-height:0; overflow:hidden; display:flex; flex-direction:column;
             box-shadow:0 10px 30px rgba(0,0,0,0.5); transform:translateY(-20px); transition:transform 0.25s;
         }
         .modal-backdrop.show .modal-box { transform:translateY(0); }
+        .modal-box > form { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; overflow:hidden; }
         .modal-header {
             padding:1.2rem 1.6rem; border-bottom:1px solid var(--border);
             display:flex; align-items:center; justify-content:space-between; flex-shrink:0;
@@ -289,10 +321,18 @@ while ($rg = $r_ges->fetch_assoc()) {
         .modal-header h3 { font-family:'Barlow Condensed',sans-serif; font-size:1.2rem; font-weight:700; color:var(--ore); letter-spacing:0.05em; text-transform:uppercase; }
         .modal-close { background:none; border:none; color:var(--mist); font-size:1.8rem; cursor:pointer; line-height:1; transition:color 0.2s; }
         .modal-close:hover { color:var(--danger); }
-        .modal-body { padding:1.2rem 1.6rem; overflow-y:auto; flex:1; }
+        .modal-body { padding:1.2rem 1.6rem; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; flex:1 1 auto; }
         .modal-footer {
             padding:1rem 1.6rem; border-top:1px solid var(--border);
             display:flex; align-items:center; justify-content:flex-end; gap:0.75rem; flex-shrink:0;
+        }
+        @media (max-height:700px) {
+            .modal-backdrop { align-items:flex-start; }
+        }
+        @media (max-width:700px) {
+            .modal-backdrop { padding:.5rem; }
+            .modal-box { width:100%; max-height:calc(100vh - 1rem); max-height:calc(100dvh - 1rem); }
+            .modal-header, .modal-body, .modal-footer { padding-left:1rem; padding-right:1rem; }
         }
 
         .vinculo-table { width:100%; border-collapse:collapse; font-size:0.85rem; }
@@ -316,6 +356,9 @@ while ($rg = $r_ges->fetch_assoc()) {
         .catalogo-field input, .catalogo-field select, .catalogo-field textarea { width:100%; padding:.65rem .75rem; color:var(--white); background:var(--steel); border:1px solid var(--border); border-radius:4px; font:400 .88rem 'Barlow',sans-serif; }
         .catalogo-field textarea { min-height:76px; resize:vertical; }
         .catalogo-field input:focus, .catalogo-field select:focus, .catalogo-field textarea:focus { outline:none; border-color:var(--ore); box-shadow:0 0 0 2px var(--ore-lt); }
+        .icon-current { display:flex; align-items:center; gap:.6rem; color:var(--mist); font-size:.78rem; }
+        .icon-current[hidden] { display:none; }
+        .icon-current img { width:42px; height:42px; object-fit:contain; padding:3px; border:1px solid var(--border); border-radius:6px; background:var(--ink); }
         @media (max-width:700px) { .catalogo-form-grid { grid-template-columns:1fr; } .catalogo-field.full { grid-column:auto; } }
         @keyframes spin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
         .animate-spin { display:inline-block; animation:spin 1.2s linear infinite; }
@@ -393,6 +436,13 @@ while ($rg = $r_ges->fetch_assoc()) {
     </div>
     <?php endif; ?>
     <div class="card-treino">
+        <div class="icon-preview">
+            <?php if (!empty($t['icone'])): ?>
+                <img src="../img/<?= rawurlencode((string) $t['icone']) ?>" alt="Ícone de <?= htmlspecialchars($t['nome_treinamento'], ENT_QUOTES, 'UTF-8') ?>">
+            <?php else: ?>
+                <i class="bi bi-image" aria-label="Sem ícone cadastrado"></i>
+            <?php endif; ?>
+        </div>
         <div class="code"><?= htmlspecialchars($t['codigo_nr']) ?></div>
         <div class="name">
             <?= htmlspecialchars($t['nome_treinamento']) ?>
@@ -407,6 +457,21 @@ while ($rg = $r_ges->fetch_assoc()) {
             <span class="ch"><?= htmlspecialchars($t['carga_horaria'] ?? '—') ?></span><br>
             <span><?= htmlspecialchars($t['periodicidade'] ?? '') ?></span>
         </div>
+        <button type="button" class="btn-nav edit-course" onclick="editarCurso(this)"
+                data-id="<?= (int) $t['id'] ?>"
+                data-codigo="<?= htmlspecialchars((string) $t['codigo_nr'], ENT_QUOTES, 'UTF-8') ?>"
+                data-nome="<?= htmlspecialchars((string) $t['nome_treinamento'], ENT_QUOTES, 'UTF-8') ?>"
+                data-categoria="<?= htmlspecialchars((string) $t['categoria'], ENT_QUOTES, 'UTF-8') ?>"
+                data-validade="<?= (int) ($t['validade_anos'] ?? 1) ?>"
+                data-programacao="<?= htmlspecialchars((string) ($t['programacao'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                data-meio="<?= htmlspecialchars((string) ($t['meio_captacao'] ?? 'Plus Mineral'), ENT_QUOTES, 'UTF-8') ?>"
+                data-objetivo="<?= htmlspecialchars((string) ($t['objetivo'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                data-carga="<?= htmlspecialchars((string) ($t['carga_horaria'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                data-periodicidade="<?= htmlspecialchars((string) ($t['periodicidade'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                data-publico="<?= htmlspecialchars((string) ($t['publico_alvo'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                data-icone="<?= htmlspecialchars((string) ($t['icone'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+            <i class="bi bi-pencil-square"></i> Editar
+        </button>
     </div>
     <?php endforeach; ?>
 </div>
@@ -416,14 +481,15 @@ while ($rg = $r_ges->fetch_assoc()) {
     <div class="modal-box catalogo-modal-box" onclick="event.stopPropagation()">
         <div class="modal-header">
             <div>
-                <h3><i class="bi bi-mortarboard"></i>&nbsp; Novo curso</h3>
-                <p style="margin-top:.35rem;color:var(--mist);font-size:.78rem;">Cadastre o curso no catálogo global da matriz.</p>
+                <h3><i class="bi bi-mortarboard"></i>&nbsp; <span id="catalogoModalTitle">Novo curso</span></h3>
+                <p id="catalogoModalDescription" style="margin-top:.35rem;color:var(--mist);font-size:.78rem;">Cadastre o curso no catálogo global da matriz.</p>
             </div>
             <button type="button" class="modal-close" onclick="closeCatalogoModal()" aria-label="Fechar">&times;</button>
         </div>
-        <form method="POST" id="formCatalogo">
+        <form method="POST" id="formCatalogo" enctype="multipart/form-data">
             <input type="hidden" name="action" value="save_catalogo">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+            <input type="hidden" name="catalogo_id" id="catalogo_id" value="0">
             <div class="modal-body">
                 <div class="catalogo-form-grid">
                     <div class="catalogo-field">
@@ -442,6 +508,10 @@ while ($rg = $r_ges->fetch_assoc()) {
                     <div class="catalogo-field full">
                         <label for="catalogo_nome">Nome do curso *</label>
                         <input id="catalogo_nome" name="nome_treinamento" required maxlength="200" placeholder="Nome completo do treinamento">
+                    </div>
+                    <div class="catalogo-field full">
+                        <label for="catalogo_programacao">Programação</label>
+                        <input id="catalogo_programacao" name="programacao" maxlength="500" placeholder="Programação do treinamento">
                     </div>
                     <div class="catalogo-field">
                         <label for="catalogo_validade">Validade global</label>
@@ -476,11 +546,20 @@ while ($rg = $r_ges->fetch_assoc()) {
                         <label for="catalogo_objetivo">Objetivo</label>
                         <textarea id="catalogo_objetivo" name="objetivo" placeholder="Objetivo e escopo do treinamento"></textarea>
                     </div>
+                    <div class="catalogo-field full">
+                        <label for="catalogo_icone">Ícone do treinamento</label>
+                        <input id="catalogo_icone" name="icone_upload" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.svg,image/png,image/jpeg,image/gif,image/webp,image/svg+xml">
+                        <small style="color:var(--mist);">Opcional. Envie um arquivo para adicionar ou substituir o ícone (máximo 5 MB).</small>
+                        <div id="catalogoIconeAtual" class="icon-current" hidden>
+                            <img id="catalogoIconePreview" src="" alt="Ícone atual do treinamento">
+                            <span>Ícone atual</span>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">
                 <button type="button" onclick="closeCatalogoModal()" class="btn-nav">Cancelar</button>
-                <button type="submit" class="btn-nav primary"><i class="bi bi-check2"></i> Cadastrar curso</button>
+                <button type="submit" class="btn-nav primary"><i class="bi bi-check2"></i> <span id="catalogoSubmitLabel">Cadastrar curso</span></button>
             </div>
         </form>
     </div>
@@ -493,7 +572,7 @@ while ($rg = $r_ges->fetch_assoc()) {
             <h3><i class="bi bi-diagram-3"></i>&nbsp; Gerenciar Treinamentos por GES</h3>
             <button class="modal-close" onclick="closeModal()">&times;</button>
         </div>
-        <form method="POST" id="formVinculos" enctype="multipart/form-data">
+        <form method="POST" id="formVinculos">
             <input type="hidden" name="action" value="save_vinculos">
             <div class="modal-body">
                 <div style="margin-bottom:1rem; display:flex; align-items:center; gap:1rem;">
@@ -520,6 +599,44 @@ while ($rg = $r_ges->fetch_assoc()) {
 
 <script>
 function openCatalogoModal() {
+    const form = document.getElementById('formCatalogo');
+    form.reset();
+    document.getElementById('catalogo_id').value = '0';
+    document.getElementById('catalogoModalTitle').textContent = 'Novo curso';
+    document.getElementById('catalogoModalDescription').textContent = 'Cadastre o curso no catálogo global da matriz.';
+    document.getElementById('catalogoSubmitLabel').textContent = 'Cadastrar curso';
+    document.getElementById('catalogoIconeAtual').hidden = true;
+    document.getElementById('modalCatalogo').classList.add('show');
+    document.getElementById('catalogo_codigo').focus();
+}
+
+function editarCurso(button) {
+    const form = document.getElementById('formCatalogo');
+    form.reset();
+    document.getElementById('catalogo_id').value = button.dataset.id;
+    document.getElementById('catalogo_codigo').value = button.dataset.codigo;
+    document.getElementById('catalogo_categoria').value = button.dataset.categoria;
+    document.getElementById('catalogo_nome').value = button.dataset.nome;
+    document.getElementById('catalogo_programacao').value = button.dataset.programacao;
+    document.getElementById('catalogo_validade').value = button.dataset.validade;
+    document.getElementById('catalogo_periodicidade').value = button.dataset.periodicidade;
+    document.getElementById('catalogo_carga').value = button.dataset.carga;
+    document.getElementById('catalogo_meio').value = button.dataset.meio;
+    document.getElementById('catalogo_publico').value = button.dataset.publico;
+    document.getElementById('catalogo_objetivo').value = button.dataset.objetivo;
+    document.getElementById('catalogoModalTitle').textContent = 'Editar treinamento';
+    document.getElementById('catalogoModalDescription').textContent = 'Atualize os dados e o ícone deste treinamento.';
+    document.getElementById('catalogoSubmitLabel').textContent = 'Salvar alterações';
+
+    const preview = document.getElementById('catalogoIconeAtual');
+    const icon = button.dataset.icone;
+    preview.hidden = !icon;
+    if (icon) {
+        document.getElementById('catalogoIconePreview').src = '../img/' + encodeURIComponent(icon);
+    } else {
+        document.getElementById('catalogoIconePreview').removeAttribute('src');
+    }
+
     document.getElementById('modalCatalogo').classList.add('show');
     document.getElementById('catalogo_codigo').focus();
 }

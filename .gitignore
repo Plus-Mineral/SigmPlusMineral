@@ -18,9 +18,14 @@ uploads/
 uploads_rdo/
 temp/
 tmp/
+storage/frotas/abastecimentos/
 
 # Backup de banco de dados
 *.sql
+!sql/migracao_imagem_abastecimento.sql
+!sql/migracao_abastecimento_nfce.sql
+!sql/migracao_cnpj_consumidor_abastecimento.sql
+!sql/migracao_alertas_preco_anp_abastecimento.sql
 !sql/migracao_parametros_equipamento.sql
 !sql/migracao_horarios_turno_producao.sql
 backup_*.sql

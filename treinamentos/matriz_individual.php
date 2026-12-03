@@ -274,6 +274,9 @@ if ($colaborador) {
             border: 2px solid var(--ore); display: flex; align-items: center; justify-content: center;
             font-size: 1.8rem; color: var(--ore);
         }
+        .emp-avatar-link { text-decoration: none; transition: transform 0.2s, background 0.2s; flex-shrink: 0; }
+        .emp-avatar-link:hover { transform: scale(1.06); background: var(--ore); color: var(--ink); }
+        .emp-avatar-link:focus-visible { outline: 3px solid var(--white); outline-offset: 3px; }
         .emp-meta h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 1.5rem; font-weight: 700; color: var(--white); }
         .emp-meta p { font-size: 0.88rem; color: var(--mist); margin-top: 0.2rem; }
         .emp-meta span { color: var(--ore); font-weight: 500; }
@@ -417,9 +420,13 @@ if ($colaborador) {
         <!-- CARD DE PERFIL -->
         <div class="employee-card">
             <div class="emp-details">
-                <div class="emp-avatar">
+                <a class="emp-avatar emp-avatar-link"
+                   href="gerar_credencial.php?matricula=<?= rawurlencode((string) $colaborador['matricula']) ?>"
+                   target="_blank" rel="noopener"
+                   aria-label="Gerar credencial de <?= htmlspecialchars($colaborador['nome_completo'], ENT_QUOTES, 'UTF-8') ?>"
+                   title="Gerar credencial individual">
                     <i class="bi bi-person-fill"></i>
-                </div>
+                </a>
                 <div class="emp-meta">
                     <h2><?= htmlspecialchars($colaborador['nome_completo']) ?></h2>
                     <p>Função: <span><?= htmlspecialchars($colaborador['funcao'] ?? '—') ?></span> &nbsp;|&nbsp; Setor: <span><?= htmlspecialchars($colaborador['setor'] ?? '—') ?></span></p>

@@ -168,54 +168,72 @@ function buscarTreinamentosPrevistosPorMatricula($conn, $matricula) {
     return array_values(array_unique($treinos));
 }
 
-// Função para buscar treinamentos ativos de um colaborador
-function buscarTreinamentosAtivos($conn, $matricula) {
-    $sql_treinos = "SELECT nome_treinamento, data_vencimento, cnh_categoria FROM seguranca_treinamentos
-                    WHERE matricula = ? AND tipo_registro = 'R'
-                    AND data_vencimento >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)";
+// Retorna somente treinamentos realizados, priorizando a realização mais recente.
+function buscarTreinamentosRealizados($conn, $matricula) {
+    $sql_treinos = "SELECT t.nome_treinamento, t.data_vencimento, t.cnh_categoria, t.tipo_registro,
+                           mtc.nome_treinamento AS nome_catalogo, mtc.validade_anos
+                    FROM seguranca_treinamentos t
+                    LEFT JOIN matriz_treinamentos_catalogo mtc ON mtc.id = t.catalogo_id
+                    WHERE t.matricula = ? AND t.tipo_registro = 'R'
+                    ORDER BY t.data_treinamento DESC, t.id DESC";
     $stmt_t = $conn->prepare($sql_treinos);
     $stmt_t->bind_param("s", $matricula);
     $stmt_t->execute();
     $res_t = $stmt_t->get_result();
 
-    $treinos_ativos = [];
+    $treinos_realizados = [];
+    $cursos_processados = [];
     $dados_extras = ['aso' => '___/___/___', 'cnh_cat' => 'N/A'];
 
     while ($t = $res_t->fetch_assoc()) {
-        $nome_formatado = trim($t['nome_treinamento']);
-        $data_formatada = date('d/m/Y', strtotime($t['data_vencimento']));
+        if (($t['tipo_registro'] ?? '') !== 'R') {
+            continue;
+        }
 
-        // Alimenta a lista de treinos ativos
-        $treinos_ativos[$nome_formatado] = $data_formatada;
+        $nome_formatado = trim((string)($t['nome_catalogo'] ?? ''));
+        if ($nome_formatado === '') {
+            $nome_formatado = trim((string)$t['nome_treinamento']);
+        }
+        if ($nome_formatado === '') {
+            continue;
+        }
 
-        // Captura dados de ASO e CNH
-        if (strpos(strtoupper($nome_formatado), 'ASO') !== false) {
+        $chave_curso = normalizeCursoSeguranca($nome_formatado);
+        if (isset($cursos_processados[$chave_curso])) {
+            continue;
+        }
+        $cursos_processados[$chave_curso] = true;
+
+        $adicional = (int)($t['validade_anos'] ?? 0) >= 99;
+        $data_formatada = $adicional
+            ? 'ADICIONAL'
+            : (!empty($t['data_vencimento']) ? date('d/m/Y', strtotime($t['data_vencimento'])) : '___/___/___');
+        $treinos_realizados[$nome_formatado] = [
+            'validade' => $data_formatada,
+            'adicional' => $adicional,
+        ];
+
+        if (strpos(strtoupper($nome_formatado), 'ASO') !== false && $dados_extras['aso'] === '___/___/___') {
             $dados_extras['aso'] = $data_formatada;
             $dados_extras['cnh_cat'] = !empty($t['cnh_categoria']) ? $t['cnh_categoria'] : 'N/A';
         }
     }
 
-    $treinos_previstos = buscarTreinamentosPrevistosPorMatricula($conn, $matricula);
-    foreach ($treinos_previstos as $nome_previsto) {
-        $nome_previsto = trim((string) $nome_previsto);
-        if ($nome_previsto === '') {
-            continue;
-        }
-
-        if (!isset($treinos_ativos[$nome_previsto])) {
-            $treinos_ativos[$nome_previsto] = '___/___/___';
-        }
-    }
-
-    return [$treinos_ativos, $dados_extras];
+    return [$treinos_realizados, $dados_extras];
 }
 
 // Função para processar treinamentos habilitados
 function processarTreinamentosHabilitados($treinos_ativos, $icones_map, $todos_possiveis) {
     $treinos_habilitados = [];
+    $cursos_processados = [];
     foreach ($todos_possiveis as $nome) {
         $nome = trim((string) $nome);
         if ($nome === '') {
+            continue;
+        }
+
+        $chave_curso = normalizeCursoSeguranca($nome);
+        if ($chave_curso === '' || isset($cursos_processados[$chave_curso])) {
             continue;
         }
 
@@ -223,9 +241,8 @@ function processarTreinamentosHabilitados($treinos_ativos, $icones_map, $todos_p
         if (isset($treinos_ativos[$nome])) {
             $valor = $treinos_ativos[$nome];
         } else {
-            $normalizado = normalizeCursoSeguranca($nome);
             foreach ($treinos_ativos as $nome_original => $data) {
-                if (normalizeCursoSeguranca($nome_original) === $normalizado) {
+                if (normalizeCursoSeguranca($nome_original) === $chave_curso) {
                     $valor = $data;
                     $nome = $nome_original;
                     break;
@@ -234,11 +251,17 @@ function processarTreinamentosHabilitados($treinos_ativos, $icones_map, $todos_p
         }
 
         if ($valor !== null) {
+            $cursos_processados[$chave_curso] = true;
+            $adicional = is_array($valor) && !empty($valor['adicional']);
+            $validade = is_array($valor)
+                ? (string)($valor['validade'] ?? '___/___/___')
+                : (string)$valor;
             $treinos_habilitados[] = [
                 'nome' => $nome,
-                'validade' => $valor,
+                'validade' => $validade,
+                'adicional' => $adicional,
                 'icone' => $icones_map[$nome] ?? ($icones_map[normalizeCursoSeguranca($nome)] ?? ""),
-                'cor' => getCorStatus($valor)
+                'cor' => getCorStatus($adicional ? '___/___/___' : $validade)
             ];
         }
     }

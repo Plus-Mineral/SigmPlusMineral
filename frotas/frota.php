@@ -299,6 +299,12 @@ $veiculos = $conn->query($sql_veiculos);
             <div class="page-sub">Gestão de veículos alugados · Plus Mineral S.A.</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="lancar_abastecimento.php" class="btn btn-info-o"><i class="bi bi-fuel-pump"></i> Abastecimento</a>
+            <a href="historico_abastecimentos.php" class="btn btn-info-o"><i class="bi bi-file-earmark-bar-graph"></i> Relatório de Abastecimentos</a>
+            <?php if (in_array($cargo_user, $acesso_administrativo, true)): ?>
+                <a href="alertas_abastecimento.php" class="btn btn-warning-o"><i class="bi bi-bell"></i> Alertas</a>
+                <a href="atualizar_precos_anp.php" class="btn btn-warning-o"><i class="bi bi-fuel-pump"></i> Preços ANP</a>
+            <?php endif; ?>
             <a href="historico_vistorias.php" class="btn btn-warning-o"><i class="bi bi-clock-history"></i> Histórico</a>
             <a href="cadastrar_veiculo.php" class="btn btn-ore"><i class="bi bi-plus-lg"></i> Novo Veículo</a>
             <a href="../dashboard.php" class="btn btn-ghost"><i class="bi bi-arrow-left"></i> Painel</a>
@@ -419,6 +425,8 @@ $veiculos = $conn->query($sql_veiculos);
                                     <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=saida" class="btn btn-success-o btn-sm"><i class="bi bi-clipboard-check"></i> Iniciar</a>
                                 <?php endif; ?>
 
+                                <a href="lancar_abastecimento.php?veiculo_id=<?= (int)$v['id'] ?>" class="btn btn-info-o btn-sm" title="Lançar abastecimento"><i class="bi bi-fuel-pump"></i></a>
+
                                 <?php if(in_array($cargo_user, $acesso_administrativo)): ?>
                                     <button type="button" class="btn btn-warning-o btn-sm" onclick="abrirModalDevolucao(<?= $v['id'] ?>, '<?= $v['prefixo'] ?>', <?= $v['km_atual'] ?>)">
                                         <i class="bi bi-arrow-return-left"></i> Devolver
@@ -512,6 +520,8 @@ $veiculos = $conn->query($sql_veiculos);
                                 <?php else: ?>
                                     <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=saida" class="btn btn-success-o btn-sm"><i class="bi bi-clipboard-check"></i> Iniciar</a>
                                 <?php endif; ?>
+
+                                <a href="lancar_abastecimento.php?veiculo_id=<?= (int)$v['id'] ?>" class="btn btn-info-o btn-sm"><i class="bi bi-fuel-pump"></i> Abastecer</a>
 
                                 <?php if(in_array($cargo_user, $acesso_administrativo)): ?>
                                     <button type="button" class="btn btn-warning-o btn-sm" onclick="abrirModalDevolucao(<?= $v['id'] ?>, '<?= $v['prefixo'] ?>', <?= $v['km_atual'] ?>)">

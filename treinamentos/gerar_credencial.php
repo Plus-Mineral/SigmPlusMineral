@@ -1,9 +1,14 @@
 <?php
 require_once('../auth.php');
+checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/../cfg/seguranca_config.php');
+require_once(__DIR__ . '/../helpers/saude_helpers.php');
+ensureDpHealthDocumentsTable($conn);
 
-$matricula = $_GET['matricula'] ?? '';
+$matricula = isset($_GET['matricula']) && is_scalar($_GET['matricula'])
+    ? trim((string) $_GET['matricula'])
+    : '';
 
 if (!function_exists('dividirTreinosEmPaginas')) {
     require_once __DIR__ . '/../cfg/seguranca_config.php';
@@ -15,11 +20,44 @@ $stmt = $conn->prepare($sql_user);
 $stmt->bind_param("s", $matricula);
 $stmt->execute();
 $user = $stmt->get_result()->fetch_assoc();
+$stmt->close();
 
-if (!$user) { die("Colaborador não encontrado."); }
+if ($matricula === '' || !$user) {
+    http_response_code(404);
+    die("Colaborador não encontrado.");
+}
+
+function escaparCredencial($valor): string {
+    return htmlspecialchars((string) $valor, ENT_QUOTES, 'UTF-8');
+}
 
 // 2. BUSCA TREINAMENTOS NO BANCO DE DADOS
-list($treinos_ativos, $dados_extras) = buscarTreinamentosAtivos($conn, $matricula);
+list($treinos_ativos, $dados_extras) = buscarTreinamentosRealizados($conn, $matricula);
+
+$stmt_aso = $conn->prepare(
+    "SELECT DATE_ADD(data_documento, INTERVAL 1 YEAR) AS validade
+     FROM dp_documentos_saude
+     WHERE colaborador_id = ? AND tipo = 'ASO'
+     ORDER BY data_documento DESC, id DESC
+     LIMIT 1"
+);
+if (!$stmt_aso) {
+    error_log('Falha ao consultar validade do ASO: ' . $conn->error);
+    throw new RuntimeException('Não foi possível consultar a validade do ASO.');
+}
+$colaborador_id = (int) $user['id'];
+$stmt_aso->bind_param('i', $colaborador_id);
+if (!$stmt_aso->execute()) {
+    error_log('Falha ao executar consulta de validade do ASO: ' . $stmt_aso->error);
+    $stmt_aso->close();
+    throw new RuntimeException('Não foi possível consultar a validade do ASO.');
+}
+$aso_atual = $stmt_aso->get_result()->fetch_assoc();
+$stmt_aso->close();
+
+$dados_extras['aso'] = $aso_atual && !empty($aso_atual['validade'])
+    ? date('d/m/Y', strtotime($aso_atual['validade']))
+    : '___/___/___';
 
 // 3. PROCESSAMENTO DA FILA ÚNICA (Frente e Verso)
 $treinos_habilitados = processarTreinamentosHabilitados($treinos_ativos, $icones_map, $todos_possiveis);
@@ -32,7 +70,7 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
-    <title>Crachá Digital - <?= $user['nome_completo'] ?></title>
+    <title>Crachá Digital - <?= escaparCredencial($user['nome_completo']) ?></title>
     <link rel="icon" type="image/png" sizes="32x32" href="../img/Plusmineral.png">
     <style>
         /* -----------------------------------------------------------
@@ -106,18 +144,7 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
         position: relative; /* ADICIONADO: Necessário para o furo absoluto funcionar */
     } /* CORRIGIDO: Chave de fechamento que faltava aqui */
 
-    .furo-cordao {
-        width: 120px;           
-        height: 12px;          
-        background-color: #fff; /* Alterado para branco para parecer vazado */
-        border: 1px dashed #999; 
-        border-radius: 20px;   
-        position: absolute;
-        top: 15px;             
-        left: 50%;
-        transform: translateX(-50%); 
-        z-index: 10; /* Garante que fique acima de logos */
-    }
+    
     .header-logos { 
         display: flex; 
         height: 100px; 
@@ -125,11 +152,12 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
     }
     
     .logo-box { 
-        flex: 1; 
+        flex: 2; 
         display: flex; 
         align-items: center; 
         justify-content: center; 
-        padding: 8px; 
+        width: 150px;
+        padding: 10px; 
         border-right: 1px solid #eee; 
     }
     
@@ -313,7 +341,7 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
 <body>
 
 <div class="toolbar no-print" style="margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;">
-    <a href="seguranca_dashboard.php" class="btn-back">
+    <a href="index.php" class="btn-back">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
         Voltar
     </a>
@@ -329,14 +357,13 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
     <?php foreach ($paginas_credenciais as $paginaIndex => $pagina): ?>
         <div class="pagina-credencial">
             <div class="cartao">
-                <div class="furo-cordao"></div><br>
                 <div class="header-logos">
                     <div></div>
                     <div class="logo-box"><img src="../img/logo_itaminas.png" style="max-width: 100%;"></div>
-                    <div class="logo-box"><img src="../img/logo_plus.png" style="max-width: 170%;"></div>
+                    <div class="logo-box"><img src="../img/logo_plus.png" style="max-width: 200%;"></div>
                     <div class="foto-box">
                         <?php if(!empty($user['foto_perfil'])): ?>
-                            <img src="../perfil/img/<?= $user['foto_perfil'] ?>" style="max-width: 70%; object-fit: cover;">
+                            <img src="../perfil/img/<?= rawurlencode((string) $user['foto_perfil']) ?>" style="max-width: 70%; object-fit: cover;">
                         <?php else: ?>
                             <span style="font-size: 12px; color: #ccc;">FOTO</span>
                         <?php endif; ?>
@@ -346,17 +373,17 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
                 <div class="barra-titulo">Crachá Funcional<?php if (count($paginas_credenciais) > 1): ?> - Página <?= $paginaIndex + 1 ?><?php endif; ?></div>
                 
                 <div class="info-container">
-                    <div class="campo-info"><strong>Nome Completo</strong><span><?= mb_strtoupper($user['nome_completo']) ?></span></div>
+                    <div class="campo-info"><strong>Nome Completo</strong><span><?= escaparCredencial(mb_strtoupper($user['nome_completo'])) ?></span></div>
                     <div style="display: flex; gap: 6px;">
-                        <div class="campo-info" style="flex: 1;"><strong>Matrícula</strong><span><?= $user['matricula'] ?></span></div>
-                        <div class="campo-info" style="flex: 1;"><strong>Setor</strong><span><?= mb_strtoupper($user['setor']) ?></span></div>
+                        <div class="campo-info" style="flex: 1;"><strong>Matrícula</strong><span><?= escaparCredencial($user['matricula']) ?></span></div>
+                        <div class="campo-info" style="flex: 1;"><strong>Setor</strong><span><?= escaparCredencial(mb_strtoupper($user['setor'])) ?></span></div>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <div class="campo-info" style="flex: 1;"><strong>Função</strong><span><?= mb_strtoupper($user['funcao'] ?? '---') ?></span></div>
+                        <div class="campo-info" style="flex: 1;"><strong>Função</strong><span><?= escaparCredencial(mb_strtoupper($user['funcao'] ?? '---')) ?></span></div>
                         <?php $corAso = getCorStatus($dados_extras['aso']); ?>
-                        <div class="status-badge" style="color: <?= $corAso ?>; border: 1px solid <?= $corAso ?>;">
+                        <div class="status-badge" style="color: <?= escaparCredencial($corAso) ?>; border: 1px solid <?= escaparCredencial($corAso) ?>;">
                             <strong>VENCIMENTO ASO</strong>
-                            <span><?= $dados_extras['aso'] ?></span>
+                            <span><?= escaparCredencial($dados_extras['aso']) ?></span>
                         </div>
                     </div>
                 </div>
@@ -365,13 +392,13 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
                 
                 <div class="grid-treinos">
                     <?php foreach ($pagina['frente'] as $item): ?>
-                        <div class="item-treino" style="border-color: <?= $item['cor'] ?>;">
+                        <div class="item-treino" style="border-color: <?= escaparCredencial($item['cor']) ?>;">
                             <div class="treino-icon">
-                                <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
+                                <?php if($item['icone']): ?><img src="../img/<?= rawurlencode((string) $item['icone']) ?>"><?php endif; ?>
                             </div>
-                            <div class="treino-nome"><?= $item['nome'] ?></div>
-                            <div class="treino-val" style="color: <?= $item['cor'] ?>;">
-                                <?= $item['validade'] ?>
+                            <div class="treino-nome"><?= escaparCredencial($item['nome']) ?></div>
+                            <div class="treino-val" title="<?= $item['adicional'] ? 'Treinamento Adicional, sem validade' : 'Validade do treinamento' ?>" style="color: <?= escaparCredencial($item['cor']) ?>;">
+                                <?= escaparCredencial($item['validade']) ?>
                             </div>
                         </div>
                     <?php endforeach; ?>
@@ -387,13 +414,13 @@ $paginas_credenciais = dividirTreinosEmPaginas($treinos_habilitados, 12);
                         <div style="text-align: center; color: #ccc; margin-top: 20px; font-size: 12px;">Nenhum treinamento adicional habilitado.</div>
                     <?php else: ?>
                         <?php foreach ($pagina['verso'] as $item): ?>
-                            <div class="item-treino" style="border-color: <?= $item['cor'] ?>;">
+                            <div class="item-treino" style="border-color: <?= escaparCredencial($item['cor']) ?>;">
                                 <div class="treino-icon">
-                                    <?php if($item['icone']): ?><img src="../img/<?= $item['icone'] ?>"><?php endif; ?>
+                                    <?php if($item['icone']): ?><img src="../img/<?= rawurlencode((string) $item['icone']) ?>"><?php endif; ?>
                                 </div>
-                                <div class="treino-nome"><?= $item['nome'] ?></div>
-                                <div class="treino-val" style="color: <?= $item['cor'] ?>;">
-                                    <?= $item['validade'] ?>
+                                <div class="treino-nome"><?= escaparCredencial($item['nome']) ?></div>
+                                <div class="treino-val" title="<?= $item['adicional'] ? 'Treinamento Adicional, sem validade' : 'Validade do treinamento' ?>" style="color: <?= escaparCredencial($item['cor']) ?>;">
+                                    <?= escaparCredencial($item['validade']) ?>
                                 </div>
                             </div>
                         <?php endforeach; ?>
