@@ -544,7 +544,7 @@ if ($colaborador) {
                                     <?php endif; ?>
                                 </td>
                                 <td><span class="cat-badge cat-<?= $item['categoria'] ?>"><?= $item['categoria'] ?></span></td>
-                                <td><?= htmlspecialchars($item['carga_horaria'] ?? '—') ?></td>
+                                <td><?= htmlspecialchars(formatarCargaHoraria($item['carga_horaria'] ?? null)) ?></td>
                                 <td><?= htmlspecialchars($item['periodicidade'] ?? '—') ?></td>
                                 <td><?= $ultima_data ?></td>
                                 <td><?= $validade_data ?></td>

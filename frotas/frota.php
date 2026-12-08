@@ -3,6 +3,12 @@ require_once(__DIR__ . '/../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
 $cargo_user = $_SESSION['funcao'] ?? 'Não Definido';
+$flashFrota = $_SESSION['flash_frota'] ?? null;
+unset($_SESSION['flash_frota']);
+if (is_array($flashFrota)) {
+    $msg = $flashFrota['mensagem'] ?? null;
+    $msg_type = $flashFrota['tipo'] ?? 'success';
+}
 
 // CSRF validation for all POST operations
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -13,15 +19,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // 1. Atualização rápida
 if (isset($_POST['update_frota'])) {
     $id = (int)$_POST['id'];
-    $responsavel = sanitizeInput($_POST['responsavel']);
-    $km = (int)$_POST['km'];
-    $status = ($responsavel == 'Pátio' || empty($responsavel)) ? 'Disponível' : 'Em Uso';
-    $stmt = $conn->prepare("UPDATE frota_alugada SET responsavel_atual = ?, km_atual = ?, status_veiculo = ? WHERE id = ?");
-    $stmt->bind_param("sisi", $responsavel, $km, $status, $id);
-    if($stmt->execute()) {
-        if(function_exists('registrarLog')) registrarLog($conn, "Frota: Atualizou veículo ID $id para $status", "frota_alugada");
-        $msg = "Veículo atualizado com sucesso.";
-        $msg_type = "success";
+    $kmRaw = $_POST['km'] ?? null;
+    $km = is_scalar($kmRaw) ? filter_var($kmRaw, FILTER_VALIDATE_INT) : false;
+    $responsavelInput = $_POST['responsavel'] ?? '';
+    $responsavelInput = is_scalar($responsavelInput) ? trim((string)$responsavelInput) : '';
+
+    if ($id < 1 || $km === false || $km < 0) {
+        $msg = "Informe um veículo e KM válidos.";
+        $msg_type = "danger";
+    } else {
+        $conn->begin_transaction();
+        try {
+            $stmtAtual = $conn->prepare(
+                'SELECT status_veiculo, responsavel_atual FROM frota_alugada WHERE id = ? FOR UPDATE'
+            );
+            $stmtAtual->bind_param('i', $id);
+            $stmtAtual->execute();
+            $veiculoAtual = $stmtAtual->get_result()->fetch_assoc();
+            $stmtAtual->close();
+            if (!$veiculoAtual) {
+                throw new RuntimeException('Veículo não encontrado.');
+            }
+
+            if ($veiculoAtual['status_veiculo'] === 'Em Uso') {
+                if ($responsavelInput !== '' && $responsavelInput !== $veiculoAtual['responsavel_atual']) {
+                    throw new DomainException('O responsável não pode ser alterado por edição rápida. Use “Transferir” para registrar a devolução e a nova saída.');
+                }
+                $status = 'Em Uso';
+                $responsavel = $veiculoAtual['responsavel_atual'];
+            } elseif ($veiculoAtual['status_veiculo'] === 'Disponível') {
+                if ($responsavelInput !== '' && !in_array($responsavelInput, ['Pátio', '-- PÁTIO --'], true)) {
+                    throw new DomainException('Para retirar um veículo, use “Iniciar” e conclua o checklist de saída.');
+                }
+                $status = 'Disponível';
+                $responsavel = '-- PÁTIO --';
+            } else {
+                throw new DomainException('A edição rápida não pode alterar o estado deste veículo.');
+            }
+
+            $stmt = $conn->prepare(
+                'UPDATE frota_alugada SET responsavel_atual = ?, km_atual = ?, status_veiculo = ? WHERE id = ?'
+            );
+            $stmt->bind_param('sisi', $responsavel, $km, $status, $id);
+            $stmt->execute();
+            if (function_exists('registrarLog')) {
+                registrarLog($conn, "Frota: Atualizou KM do veículo ID $id para $km", "frota_alugada");
+            }
+            $conn->commit();
+            $msg = "Veículo atualizado com sucesso.";
+            $msg_type = "success";
+        } catch (DomainException $e) {
+            $conn->rollback();
+            $msg = $e->getMessage();
+            $msg_type = "danger";
+        } catch (Throwable $e) {
+            $conn->rollback();
+            error_log('Falha ao atualizar dados rápidos do veículo: ' . $e->getMessage());
+            $msg = "Não foi possível atualizar o veículo.";
+            $msg_type = "danger";
+        }
     }
 }
 
@@ -82,7 +138,16 @@ $usuarios_res = $conn->query("SELECT nome_completo FROM usuarios WHERE status_co
 $lista_nomes = [];
 while($u = $usuarios_res->fetch_assoc()) $lista_nomes[] = $u['nome_completo'];
 
-$sql_veiculos = "SELECT f.*, (SELECT u.nome_completo FROM vistorias_veiculos v LEFT JOIN usuarios u ON v.usuario_id = u.id WHERE v.veiculo_id = f.id ORDER BY v.data_hora DESC, v.id DESC LIMIT 1) as ultimo_responsavel_checklist FROM frota_alugada f WHERE COALESCE(f.status_veiculo, '') <> 'Devolvido' ORDER BY f.prefixo ASC";
+$sql_veiculos = "SELECT f.*,
+    (SELECT v.usuario_id FROM vistorias_veiculos v
+     WHERE v.veiculo_id = f.id AND v.tipo_operacao IN ('saida', 'baixa')
+     ORDER BY v.data_hora DESC, v.id DESC LIMIT 1) AS usuario_ultima_operacao,
+    (SELECT v.tipo_operacao FROM vistorias_veiculos v
+     WHERE v.veiculo_id = f.id AND v.tipo_operacao IN ('saida', 'baixa')
+     ORDER BY v.data_hora DESC, v.id DESC LIMIT 1) AS tipo_ultima_operacao
+    FROM frota_alugada f
+    WHERE COALESCE(f.status_veiculo, '') <> 'Devolvido'
+    ORDER BY f.prefixo ASC";
 $veiculos = $conn->query($sql_veiculos);
 
 ?>
@@ -340,9 +405,11 @@ $veiculos = $conn->query($sql_veiculos);
                     $disponivel = $v['status_veiculo'] == 'Disponível';
                     $devolvido = $v['status_veiculo'] == 'Devolvido';
                     $exibir_nome = $v['responsavel_atual'];
-    if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])) {
-        $exibir_nome = $v['ultimo_responsavel_checklist'];
-    }
+                    $responsavelSaidaId = ($v['tipo_ultima_operacao'] ?? '') === 'saida'
+                        ? (int)$v['usuario_ultima_operacao']
+                        : 0;
+                    $usuarioPodeDarBaixa = $responsavelSaidaId > 0
+                        && $responsavelSaidaId === (int)($_SESSION['usuario_id'] ?? 0);
                     $hoje = strtotime('today');
     $venc_contrato = strtotime($v['vencimento_contrato']);
     $dias_c = ($venc_contrato - $hoje) / 86400;
@@ -399,9 +466,6 @@ $veiculos = $conn->query($sql_veiculos);
                                 <?php endforeach; ?>
                             <?php endif; ?>
                         </select>
-                        <?php if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])): ?>
-                        <small style="font-size:0.6rem;color:var(--mist);display:block;margin-top:2px;"><i class="bi bi-info-circle"></i> Via último checklist</small>
-                        <?php endif; ?>
                     </td>
 
                     <td style="text-align:center;">
@@ -419,17 +483,19 @@ $veiculos = $conn->query($sql_veiculos);
                             <?php else: ?>
                                 <button type="submit" name="update_frota" class="btn btn-ore btn-sm"><i class="bi bi-save"></i></button>
                                 
-                                <?php if(!$disponivel): ?>
-                                    <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=baixa" class="btn btn-danger-o btn-sm"><i class="bi bi-box-arrow-in-down"></i> Baixa</a>
-                                <?php else: ?>
+                                <?php if($disponivel): ?>
                                     <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=saida" class="btn btn-success-o btn-sm"><i class="bi bi-clipboard-check"></i> Iniciar</a>
+                                <?php elseif($v['status_veiculo'] === 'Em Uso' && $usuarioPodeDarBaixa): ?>
+                                    <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=baixa" class="btn btn-danger-o btn-sm"><i class="bi bi-box-arrow-in-down"></i> Baixa</a>
+                                <?php elseif($v['status_veiculo'] === 'Em Uso'): ?>
+                                    <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=saida" class="btn btn-warning-o btn-sm" title="Registrar devolução automática e nova saída"><i class="bi bi-arrow-left-right"></i> Transferir</a>
                                 <?php endif; ?>
 
                                 <a href="lancar_abastecimento.php?veiculo_id=<?= (int)$v['id'] ?>" class="btn btn-info-o btn-sm" title="Lançar abastecimento"><i class="bi bi-fuel-pump"></i></a>
 
                                 <?php if(in_array($cargo_user, $acesso_administrativo)): ?>
                                     <button type="button" class="btn btn-warning-o btn-sm" onclick="abrirModalDevolucao(<?= $v['id'] ?>, '<?= $v['prefixo'] ?>', <?= $v['km_atual'] ?>)">
-                                        <i class="bi bi-arrow-return-left"></i> Devolver
+                                        <i class="bi bi-arrow-return-left"></i> Encerrar contrato do Veículo
                                     </button>
                                 <?php endif; ?>
                             <?php endif; ?>
@@ -451,9 +517,11 @@ $veiculos = $conn->query($sql_veiculos);
                     $disponivel = $v['status_veiculo'] == 'Disponível';
                     $devolvido = $v['status_veiculo'] == 'Devolvido';
                     $exibir_nome = $v['responsavel_atual'];
-    if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])) {
-        $exibir_nome = $v['ultimo_responsavel_checklist'];
-    }
+                    $responsavelSaidaId = ($v['tipo_ultima_operacao'] ?? '') === 'saida'
+                        ? (int)$v['usuario_ultima_operacao']
+                        : 0;
+                    $usuarioPodeDarBaixa = $responsavelSaidaId > 0
+                        && $responsavelSaidaId === (int)($_SESSION['usuario_id'] ?? 0);
                     $hoje = strtotime('today');
     $venc_contrato = strtotime($v['vencimento_contrato']);
     $dias_c = ($venc_contrato - $hoje) / 86400;
@@ -495,9 +563,6 @@ $veiculos = $conn->query($sql_veiculos);
                                 <?php endforeach; ?>
                             <?php endif; ?>
                 </select>
-                <?php if ($v['status_veiculo'] == 'Em Uso' && !empty($v['ultimo_responsavel_checklist'])): ?>
-                <small style="font-size:0.6rem;color:var(--mist);display:block;margin-top:2px;"><i class="bi bi-info-circle"></i> Via último checklist</small>
-                <?php endif; ?>
             </div>
 
             <div style="font-size:0.75rem;margin-bottom:6px;">
@@ -515,17 +580,19 @@ $veiculos = $conn->query($sql_veiculos);
                             <?php else: ?>
                                 <button type="submit" name="update_frota" class="btn btn-ore btn-sm"><i class="bi bi-save"></i></button>
                                 
-                                <?php if(!$disponivel): ?>
-                                    <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=baixa" class="btn btn-danger-o btn-sm"><i class="bi bi-box-arrow-in-down"></i> Baixa</a>
-                                <?php else: ?>
+                                <?php if($disponivel): ?>
                                     <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=saida" class="btn btn-success-o btn-sm"><i class="bi bi-clipboard-check"></i> Iniciar</a>
+                                <?php elseif($v['status_veiculo'] === 'Em Uso' && $usuarioPodeDarBaixa): ?>
+                                    <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=baixa" class="btn btn-danger-o btn-sm"><i class="bi bi-box-arrow-in-down"></i> Baixa</a>
+                                <?php elseif($v['status_veiculo'] === 'Em Uso'): ?>
+                                    <a href="checklist_veiculo.php?id=<?= $v['id'] ?>&tipo=saida" class="btn btn-warning-o btn-sm" title="Registrar devolução automática e nova saída"><i class="bi bi-arrow-left-right"></i> Transferir</a>
                                 <?php endif; ?>
 
                                 <a href="lancar_abastecimento.php?veiculo_id=<?= (int)$v['id'] ?>" class="btn btn-info-o btn-sm"><i class="bi bi-fuel-pump"></i> Abastecer</a>
 
                                 <?php if(in_array($cargo_user, $acesso_administrativo)): ?>
                                     <button type="button" class="btn btn-warning-o btn-sm" onclick="abrirModalDevolucao(<?= $v['id'] ?>, '<?= $v['prefixo'] ?>', <?= $v['km_atual'] ?>)">
-                                        <i class="bi bi-arrow-return-left"></i> Devolver
+                                        <i class="bi bi-arrow-return-left"></i> Encerrar contrato do Veículo
                                     </button>
                                 <?php endif; ?>
                             <?php endif; ?>

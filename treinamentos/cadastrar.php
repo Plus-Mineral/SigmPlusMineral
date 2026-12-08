@@ -40,7 +40,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ))));
         $catalogo_id     = (int)($_POST['catalogo_id'] ?? 0);
         $nome_treino     = sanitizeInput($_POST['nome_treinamento'] ?? '');
-        $carga           = sanitizeInput($_POST['carga_horaria'] ?? '');
+        $carga_entrada   = sanitizeInput($_POST['carga_horaria'] ?? '');
+        $carga           = normalizarCargaHoraria($carga_entrada);
         $data_treino     = sanitizeInput($_POST['data_treinamento'] ?? '');
         $data_venc       = null;
         $tipo_registro   = in_array($_POST['tipo_registro'] ?? '', ['P','R']) ? $_POST['tipo_registro'] : 'R';
@@ -55,6 +56,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // 3. Validações básicas
         if (empty($matriculas) || empty($nome_treino) || empty($data_treino)) {
             $mensagem = 'Preencha os campos obrigatórios: Colaborador, Treinamento e Data.';
+            $msg_tipo = 'error';
+        } elseif ($carga === null) {
+            $mensagem = 'Carga horária inválida. Use o formato HH:MM, por exemplo 02:00.';
             $msg_tipo = 'error';
         } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data_treino)) {
             $mensagem = 'Data de realização inválida.';
@@ -172,6 +176,7 @@ $csrf = generateCsrfToken();
 $catalogo_map = [];
 foreach ($catalogo as $c) {
     $catalogo_map[$c['id']] = $c;
+    $catalogo_map[$c['id']]['carga_horaria'] = normalizarCargaHoraria((string)($c['carga_horaria'] ?? '')) ?? '';
 }
 ?>
 <!DOCTYPE html>
@@ -310,7 +315,7 @@ foreach ($catalogo as $c) {
                                     }
                                 ?>
                                     <option value="<?= $c['id'] ?>"
-                                        data-carga="<?= htmlspecialchars($c['carga_horaria'] ?? '') ?>"
+                                        data-carga="<?= htmlspecialchars(normalizarCargaHoraria((string)($c['carga_horaria'] ?? '')) ?? '') ?>"
                                         data-periodo="<?= htmlspecialchars($c['periodicidade'] ?? '') ?>"
                                         data-validade-anos="<?= (int)($c['validade_anos'] ?? 1) ?>"
                                         <?= $pre_catalogo === $c['id'] ? 'selected' : '' ?>>
@@ -341,7 +346,10 @@ foreach ($catalogo as $c) {
                     <div class="form-grid-3" style="margin-top:1rem;">
                         <div class="form-group">
                             <label for="carga_horaria">Carga Horária</label>
-                            <input type="text" name="carga_horaria" id="carga_horaria" placeholder="Ex: 8 horas" maxlength="20">
+                            <input type="text" name="carga_horaria" id="carga_horaria" inputmode="numeric"
+                                   pattern="[0-9]{1,3}(:[0-5][0-9])?" title="Use HH:MM, por exemplo 02:00."
+                                   placeholder="02:00" maxlength="6">
+                            <small>Formato HH:MM. Exemplo: 2 horas = 02:00.</small>
                         </div>
                         <div class="form-group">
                             <label for="data_treinamento">Data de Realização / Início <span class="req">*</span></label>

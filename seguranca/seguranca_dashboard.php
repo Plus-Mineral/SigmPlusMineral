@@ -4,41 +4,31 @@ require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/../treinamentos/matriz_helpers.php');
 garantirMatrizTreinamentos($conn);
 
-function dashboardDataValida($valor): string {
-    $data = DateTime::createFromFormat('!Y-m-d', (string)$valor);
-    return $data && $data->format('Y-m-d') === $valor ? $valor : '';
-}
-
-$data_inicio = dashboardDataValida($_GET['data_inicio'] ?? date('Y-m-01'));
-$data_fim = dashboardDataValida($_GET['data_fim'] ?? date('Y-m-t', strtotime('+1 year')));
-$ges_id = isset($_GET['ges_id']) ? (int)$_GET['ges_id'] : 0;
-if ($data_inicio !== '' && $data_fim !== '' && $data_inicio > $data_fim) {
-    [$data_inicio, $data_fim] = [$data_fim, $data_inicio];
-}
-
-$grupos_ges = [];
-$res_grupos = $conn->query("SELECT id, nome, ges_numero FROM setores_grupos WHERE ativo = 1 ORDER BY ges_numero ASC");
-if ($res_grupos) {
-    $grupos_ges = $res_grupos->fetch_all(MYSQLI_ASSOC);
-}
-
 $filtro_visibilidade = function_exists('sqlFiltroVisibilidade') ? sqlFiltroVisibilidade('u') : '';
-$filtro_ges = $ges_id > 0
-    ? " AND EXISTS (SELECT 1 FROM colaborador_grupo cg_f INNER JOIN setores_grupos sg_f ON sg_f.id = cg_f.grupo_id WHERE cg_f.colaborador_id = u.id AND sg_f.id = $ges_id)"
-    : '';
-$filtro_periodo = '';
-if ($data_inicio !== '') {
-    $filtro_periodo .= " AND t.data_treinamento >= '" . $conn->real_escape_string($data_inicio) . "'";
-}
-if ($data_fim !== '') {
-    $filtro_periodo .= " AND t.data_treinamento <= '" . $conn->real_escape_string($data_fim) . "'";
-}
+$consultarInteiro = static function (string $sql, string $contexto) use ($conn): int {
+    $resultado = $conn->query($sql);
+    if (!$resultado) {
+        throw new RuntimeException($contexto . ': ' . $conn->error);
+    }
+    $linha = $resultado->fetch_row();
+    $resultado->free();
+    return (int)($linha[0] ?? 0);
+};
 
-$total_ativos = (int)($conn->query("SELECT COUNT(*) FROM usuarios u WHERE u.status_conta = 'Ativo'" . (function_exists('sqlFiltroVisibilidade') ? sqlFiltroVisibilidade('u') : ''))->fetch_row()[0] ?? 0);
+$total_ativos = $consultarInteiro(
+    "SELECT COUNT(*)
+     FROM usuarios u
+     WHERE u.status_conta = 'Ativo'
+       AND u.visibilidade != 'fantasma'
+       AND (u.data_contratacao IS NULL OR u.data_contratacao <= CURDATE())
+       AND (u.data_desligamento IS NULL OR u.data_desligamento >= CURDATE())"
+       . $filtro_visibilidade,
+    'Não foi possível consultar os colaboradores ativos de hoje'
+);
 
-$sql_realizados = "SELECT COUNT(*) FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'R' AND u.status_conta = 'Ativo' $filtro_visibilidade $filtro_ges $filtro_periodo";
-$total_realizados = (int)($conn->query($sql_realizados)->fetch_row()[0] ?? 0);
-$sql_planejados = "SELECT COUNT(*) FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'P' AND u.status_conta = 'Ativo' $filtro_visibilidade $filtro_ges $filtro_periodo
+$sql_realizados = "SELECT COUNT(*) FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'R' AND u.status_conta = 'Ativo' $filtro_visibilidade";
+$total_realizados = $consultarInteiro($sql_realizados, 'Não foi possível contar os treinamentos realizados');
+$sql_planejados = "SELECT COUNT(*) FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'P' AND u.status_conta = 'Ativo' $filtro_visibilidade
     AND EXISTS (
         SELECT 1
         FROM seguranca_treinamentos r
@@ -47,28 +37,141 @@ $sql_planejados = "SELECT COUNT(*) FROM seguranca_treinamentos t INNER JOIN usua
           AND r.catalogo_id = t.catalogo_id
           AND DATE_SUB(r.data_vencimento, INTERVAL 7 DAY) = t.data_treinamento
     )";
-$total_planejados = (int)($conn->query($sql_planejados)->fetch_row()[0] ?? 0);
+$total_planejados = $consultarInteiro($sql_planejados, 'Não foi possível contar os treinamentos planejados');
 $total_programado = $total_realizados + $total_planejados;
 $pct_conformidade = $total_programado > 0 ? round(($total_realizados / $total_programado) * 100) : 0;
 
-$sql_vencidos = "SELECT COUNT(DISTINCT t.matricula) FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'R' AND t.bloqueia_credencial = 1 AND t.data_vencimento < CURDATE() AND u.status_conta = 'Ativo' $filtro_visibilidade $filtro_ges";
-$total_vencidos = (int)($conn->query($sql_vencidos)->fetch_row()[0] ?? 0);
-$sql_horas = "SELECT COALESCE(SUM(TIME_TO_SEC(REPLACE(t.carga_horaria, 'h', ''))), 0) FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'R' AND u.status_conta = 'Ativo' $filtro_visibilidade $filtro_ges $filtro_periodo";
-$total_horas = (int)($conn->query($sql_horas)->fetch_row()[0] ?? 0);
+$data_vencimento_sql = expressaoDataVencimentoTreinamento('t', 'mtc_venc');
+$filtro_treinamento_ges = expressaoFiltroTreinamentoGes();
+$filtro_base_validade = "FROM seguranca_treinamentos t
+    INNER JOIN usuarios u ON u.matricula = t.matricula
+    LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
+    WHERE u.status_conta = 'Ativo'
+      AND u.visibilidade != 'fantasma'
+      AND t.tipo_registro = 'R'
+      $filtro_treinamento_ges
+      AND t.id = (
+          SELECT r2.id
+          FROM seguranca_treinamentos r2
+          WHERE r2.matricula = t.matricula
+            AND (
+                (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+            )
+            AND r2.tipo_registro = 'R'
+          ORDER BY r2.data_treinamento DESC, r2.id DESC
+          LIMIT 1
+      )";
+
+$sql_vencidos = "SELECT COUNT(DISTINCT u.matricula) $filtro_base_validade
+    AND ({$data_vencimento_sql}) IS NOT NULL
+    AND ({$data_vencimento_sql}) < CURDATE()";
+$total_vencidos = $consultarInteiro($sql_vencidos, 'Não foi possível contar os treinamentos vencidos');
+
+$filtro_proximos = "$filtro_base_validade
+    AND ({$data_vencimento_sql}) BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)";
+$sql_alertas = "SELECT u.nome_completo, u.matricula, u.setor, t.nome_treinamento,
+                       ({$data_vencimento_sql}) AS data_vencimento,
+                       DATEDIFF(({$data_vencimento_sql}), CURDATE()) AS dias_restantes
+                $filtro_proximos
+                ORDER BY data_vencimento ASC, u.nome_completo ASC
+                LIMIT 8";
+$res_alertas = $conn->query($sql_alertas);
+if (!$res_alertas) {
+    throw new RuntimeException('Não foi possível consultar os próximos vencimentos: ' . $conn->error);
+}
+$alertas = $res_alertas->fetch_all(MYSQLI_ASSOC);
+$res_alertas->free();
+$total_alertas = $consultarInteiro(
+    "SELECT COUNT(*) $filtro_proximos",
+    'Não foi possível contar os próximos vencimentos'
+);
+
+$sql_horas = "SELECT COALESCE(SUM(TIME_TO_SEC(REPLACE(t.carga_horaria, 'h', ''))), 0) FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'R' AND u.status_conta = 'Ativo' $filtro_visibilidade";
+$total_horas = $consultarInteiro($sql_horas, 'Não foi possível somar as horas de treinamento');
 $total_horas_formatado = floor($total_horas / 3600);
 
-$sql_alertas = "SELECT u.nome_completo, u.matricula, t.nome_treinamento, t.data_vencimento, DATEDIFF(t.data_vencimento, CURDATE()) AS dias_restantes FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.tipo_registro = 'R' AND t.data_vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) AND u.status_conta = 'Ativo' $filtro_visibilidade $filtro_ges ORDER BY t.data_vencimento ASC LIMIT 8";
-$alertas = [];
-$res_alertas = $conn->query($sql_alertas);
-if ($res_alertas) {
-    $alertas = $res_alertas->fetch_all(MYSQLI_ASSOC);
+$sst_indicadores = obterIndicadoresSst($conn);
+$sst_hht_anual = $sst_indicadores['hht_anual'];
+$sst_hhi_anual = $sst_indicadores['hhi_anual'];
+$sst_hht_rotulo = $sst_indicadores['hht_origem'] === 'importado' ? 'importado' : 'estimado';
+$sst_mes_atual = $sst_indicadores['mes_atual'];
+$sst_nomes_mes = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+$sst_trabalhadores_mes = $sst_indicadores['trabalhadores_mes'];
+$sst_hht_mes = $sst_indicadores['hht_mes'];
+$sst_hhi_mes = $sst_indicadores['hhi_mes'];
+$sst_horas_treinamento_mes = $sst_indicadores['horas_treinamento_mes'];
+$sst_efetivo_mes_atual = $sst_indicadores['efetivo_mes_atual'];
+$sst_horas_treinamento_anual = array_sum($sst_indicadores['horas_treinamento_mes']);
+$sst_efetividade_treinamentos = $sst_hhi_anual > 0
+    ? round(($sst_horas_treinamento_anual / $sst_hhi_anual) * 100, 1)
+    : null;
+
+$total_acidentes_ano = null;
+$resultadoTabelaDiaria = $conn->query(
+    "SELECT 1
+     FROM information_schema.tables
+     WHERE table_schema = DATABASE()
+       AND table_name = 'relatorios_diarios'
+     LIMIT 1"
+);
+if (!$resultadoTabelaDiaria) {
+    throw new RuntimeException('Não foi possível verificar os Relatórios Diários: ' . $conn->error);
+}
+$temTabelaDiaria = $resultadoTabelaDiaria->num_rows > 0;
+$resultadoTabelaDiaria->free();
+
+if ($temTabelaDiaria) {
+    $data_inicio_ano = sprintf('%04d-01-01', $sst_indicadores['ano']);
+    $stmtDiarios = $conn->prepare(
+        'SELECT data_relatorio, dados_json
+         FROM relatorios_diarios
+         WHERE data_relatorio BETWEEN ? AND ?
+         ORDER BY data_relatorio ASC'
+    );
+    if (!$stmtDiarios) {
+        throw new RuntimeException('Não foi possível preparar a consulta dos Relatórios Diários: ' . $conn->error);
+    }
+    if (!$stmtDiarios->bind_param('ss', $data_inicio_ano, $sst_indicadores['hoje']) || !$stmtDiarios->execute()) {
+        $erro = $stmtDiarios->error;
+        $stmtDiarios->close();
+        throw new RuntimeException('Não foi possível consultar os Relatórios Diários: ' . $erro);
+    }
+
+    $resultadoDiarios = $stmtDiarios->get_result();
+    if ($resultadoDiarios->num_rows > 0) {
+        $total_acidentes_ano = 0;
+        while ($diario = $resultadoDiarios->fetch_assoc()) {
+            try {
+                $dadosDiario = json_decode($diario['dados_json'], true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException $exception) {
+                error_log('JSON inválido no Relatório Diário de ' . $diario['data_relatorio']);
+                $stmtDiarios->close();
+                throw new RuntimeException('Há dados inválidos em um Relatório Diário; a taxa de acidentes não pode ser calculada.', 0, $exception);
+            }
+            if (!is_array($dadosDiario)) {
+                $stmtDiarios->close();
+                throw new RuntimeException('A estrutura de um Relatório Diário está inválida; a taxa de acidentes não pode ser calculada.');
+            }
+
+            $seguranca = is_array($dadosDiario['seguranca'] ?? null) ? $dadosDiario['seguranca'] : [];
+            $comPerda = filter_var($seguranca['acidentes_com_perda_tempo'] ?? 0, FILTER_VALIDATE_INT);
+            $semPerda = filter_var($seguranca['acidentes_sem_perda_tempo'] ?? 0, FILTER_VALIDATE_INT);
+            if ($comPerda === false || $semPerda === false || $comPerda < 0 || $semPerda < 0) {
+                $stmtDiarios->close();
+                throw new RuntimeException('Há contagens inválidas em um Relatório Diário; a taxa de acidentes não pode ser calculada.');
+            }
+            $total_acidentes_ano += $comPerda + $semPerda;
+        }
+    }
+    $stmtDiarios->close();
 }
 
-$graf_inicio = $data_inicio ?: date('Y-m-d', strtotime('-11 months'));
-$graf_fim = $data_fim ?: date('Y-m-d');
-$graf_inicio_esc = $conn->real_escape_string($graf_inicio);
-$graf_fim_esc = $conn->real_escape_string($graf_fim);
-$sql_grafico = "SELECT DATE_FORMAT(t.data_treinamento, '%Y-%m') AS mes, SUM(t.tipo_registro = 'R') AS realizados, SUM(t.tipo_registro = 'P') AS planejados FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE t.data_treinamento BETWEEN '$graf_inicio_esc' AND '$graf_fim_esc' AND u.status_conta = 'Ativo' $filtro_visibilidade $filtro_ges GROUP BY mes ORDER BY mes ASC";
+$sst_taxa_acidentes = $total_acidentes_ano !== null && $sst_hht_anual > 0
+    ? round(($total_acidentes_ano * 1000000) / $sst_hht_anual, 2)
+    : null;
+
+$sql_grafico = "SELECT DATE_FORMAT(t.data_treinamento, '%Y-%m') AS mes, SUM(t.tipo_registro = 'R') AS realizados, SUM(t.tipo_registro = 'P') AS planejados FROM seguranca_treinamentos t INNER JOIN usuarios u ON u.matricula = t.matricula WHERE u.status_conta = 'Ativo' $filtro_visibilidade GROUP BY mes ORDER BY mes ASC";
 $graf_labels = [];
 $graf_realizados = [];
 $graf_planejados = [];
@@ -81,17 +184,6 @@ if ($res_grafico) {
     }
 }
 
-$ges_labels = [];
-$ges_values = [];
-$res_ges = $conn->query("SELECT sg.ges_numero, sg.nome, COUNT(DISTINCT u.id) AS total FROM setores_grupos sg LEFT JOIN colaborador_grupo cg ON cg.grupo_id = sg.id LEFT JOIN usuarios u ON u.id = cg.colaborador_id AND u.status_conta = 'Ativo' WHERE sg.ativo = 1 GROUP BY sg.id, sg.ges_numero, sg.nome ORDER BY sg.ges_numero ASC");
-if ($res_ges) {
-    while ($linha = $res_ges->fetch_assoc()) {
-        $ges_labels[] = 'GES ' . (int)$linha['ges_numero'];
-        $ges_values[] = (int)$linha['total'];
-    }
-}
-
-$filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'data_fim' => $data_fim, 'ges_id' => $ges_id > 0 ? $ges_id : '']));
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -248,83 +340,6 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
         font-size: .88rem
     }
 
-    .filters {
-        display: flex;
-        align-items: end;
-        gap: .7rem;
-        flex-wrap: wrap;
-        padding: 1rem 1.1rem;
-        margin-bottom: 1.4rem;
-        background: var(--slate);
-        border: 1px solid var(--line);
-        border-radius: 7px
-    }
-
-    .field {
-        min-width: 160px;
-        flex: 1
-    }
-
-    .field.ges {
-        min-width: 230px
-    }
-
-    .field label {
-        display: block;
-        margin-bottom: .3rem;
-        color: var(--mist);
-        font: 600 .63rem 'Barlow Condensed', sans-serif;
-        letter-spacing: .14em;
-        text-transform: uppercase
-    }
-
-    .field input,
-    .field select {
-        width: 100%;
-        min-height: 35px;
-        padding: .4rem .6rem;
-        color: var(--white);
-        background: var(--steel);
-        border: 1px solid var(--line);
-        border-radius: 4px;
-        font: .8rem 'Barlow', sans-serif
-    }
-
-    .field input:focus,
-    .field select:focus {
-        outline: none;
-        border-color: var(--ore)
-    }
-
-    .field select option {
-        background: var(--slate)
-    }
-
-    .filter-actions {
-        display: flex;
-        gap: .5rem
-    }
-
-    .btn-filter {
-        min-height: 35px;
-        padding: .4rem .8rem;
-        border: 1px solid var(--ore);
-        border-radius: 4px;
-        color: var(--ink);
-        background: var(--ore);
-        font: 700 .72rem 'Barlow Condensed', sans-serif;
-        letter-spacing: .1em;
-        text-transform: uppercase;
-        cursor: pointer
-    }
-
-    .btn-filter.clear {
-        color: var(--mist);
-        background: transparent;
-        border-color: var(--line);
-        text-decoration: none
-    }
-
     .kpis {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -397,9 +412,27 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
 
     .grid {
         display: grid;
-        grid-template-columns: 1.35fr 1fr;
+        grid-template-columns: 1fr;
         gap: 1.4rem;
         margin-bottom: 1.4rem
+    }
+
+    .sst-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1.4rem;
+        margin-bottom: .65rem
+    }
+
+    .sst-grid .panel-wide {
+        grid-column: 1 / -1
+    }
+
+    .sst-note {
+        margin: 0 0 1.4rem;
+        color: var(--mist);
+        font-size: .78rem;
+        line-height: 1.5
     }
 
     .panel-head {
@@ -531,6 +564,14 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
             grid-template-columns: 1fr
         }
 
+        .sst-grid {
+            grid-template-columns: 1fr
+        }
+
+        .sst-grid .panel-wide {
+            grid-column: auto
+        }
+
         .module-grid {
             grid-template-columns: repeat(2, 1fr)
         }
@@ -565,10 +606,15 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
     <header class="topbar">
         <div class="brand"><strong>SIGM</strong><span>Dashboard de Segurança do Trabalho</span></div>
         <nav class="nav-actions"><a href="../dashboard.php" class="btn-nav"><i class="bi bi-house-door"></i>
-                Início</a><a
-                href="../treinamentos/index.php<?= $filtro_query ? '?' . htmlspecialchars($filtro_query) : '' ?>"
+                Início                </a><a
+                    href="../treinamentos/index.php"
                 class="btn-nav primary"><i class="bi bi-mortarboard"></i> Treinamentos</a><a
-                href="gerir_validade_epi.php" class="btn-nav"><i class="bi bi-shield-check"></i> EPIs</a></nav>
+                href="gerir_validade_epi.php" class="btn-nav"><i class="bi bi-shield-check"></i> EPIs</a>
+            <?php if ($is_seguranca || $is_admin || $is_master): ?><a href="importar_hht.php" class="btn-nav"><i
+                    class="bi bi-upload"></i> Importar HHT</a><?php endif; ?>
+            <?php if ($is_seguranca || $is_admin || $is_master): ?><a href="exportar_dashboard.php" class="btn-nav"><i
+                    class="bi bi-file-earmark-bar-graph"></i> Exportar SST Excel</a><?php endif; ?>
+        </nav>
     </header>
     <main>
         <section class="hero">
@@ -579,27 +625,37 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
             </div>
             <div class="eyebrow">Atualizado em <?= date('d/m/Y H:i') ?></div>
         </section>
-        <form class="filters" method="GET">
-            <div class="field"><label for="data_inicio">Data inicial</label><input type="date" id="data_inicio"
-                    name="data_inicio" value="<?= htmlspecialchars($data_inicio) ?>"></div>
-            <div class="field"><label for="data_fim">Data final</label><input type="date" id="data_fim" name="data_fim"
-                    value="<?= htmlspecialchars($data_fim) ?>"></div>
-            <div class="field ges"><label for="ges_id">Grupo GES</label><select id="ges_id" name="ges_id">
-                    <option value="0">Todos os grupos</option><?php foreach ($grupos_ges as $grupo): ?><option
-                        value="<?= (int)$grupo['id'] ?>" <?= $ges_id === (int)$grupo['id'] ? 'selected' : '' ?>>GES
-                        <?= (int)$grupo['ges_numero'] ?> - <?= htmlspecialchars($grupo['nome']) ?></option>
-                    <?php endforeach; ?>
-                </select></div>
-            <div class="filter-actions"><button type="submit" class="btn-filter"><i class="bi bi-funnel"></i>
-                    Filtrar</button><a href="seguranca_dashboard.php" class="btn-filter clear">Limpar</a></div>
-        </form>
         <section class="kpis">
+            <article class="kpi">
+                <div class="kpi-icon gold"><i class="bi bi-clock-history"></i></div>
+                <div>
+                    <div class="kpi-label">HHT total do ano</div>
+                    <div class="kpi-value"><?= number_format($sst_hht_anual, 1, ',', '.') ?></div>
+                    <div class="kpi-sub">Horas-homem <?= $sst_hht_rotulo ?> em <?= (int)$sst_indicadores['ano'] ?></div>
+                </div>
+            </article>
+            <article class="kpi">
+                <div class="kpi-icon blue"><i class="bi bi-activity"></i></div>
+                <div>
+                    <div class="kpi-label">HHI anual</div>
+                    <div class="kpi-value"><?= number_format($sst_hhi_anual, 1, ',', '.') ?></div>
+                    <div class="kpi-sub">2% do HHT <?= $sst_hht_rotulo ?> em <?= (int)$sst_indicadores['ano'] ?></div>
+                </div>
+            </article>
             <article class="kpi">
                 <div class="kpi-icon blue"><i class="bi bi-people"></i></div>
                 <div>
-                    <div class="kpi-label">Colaboradores ativos</div>
+                    <div class="kpi-label">Funcionários ativos</div>
                     <div class="kpi-value"><?= number_format($total_ativos, 0, ',', '.') ?></div>
-                    <div class="kpi-sub">Base visível no sistema</div>
+                    <div class="kpi-sub">Ativos em <?= date('d/m/Y') ?></div>
+                </div>
+            </article>
+            <article class="kpi">
+                <div class="kpi-icon blue"><i class="bi bi-people-fill"></i></div>
+                <div>
+                    <div class="kpi-label">Funcionários ativos no mês</div>
+                    <div class="kpi-value"><?= number_format($sst_efetivo_mes_atual, 0, ',', '.') ?></div>
+                    <div class="kpi-sub">Efetivo em <?= $sst_nomes_mes[$sst_mes_atual - 1] ?>/<?= (int)$sst_indicadores['ano'] ?></div>
                 </div>
             </article>
             <article class="kpi">
@@ -621,25 +677,64 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
             <article class="kpi">
                 <div class="kpi-icon red"><i class="bi bi-exclamation-triangle"></i></div>
                 <div>
-                    <div class="kpi-label">Colaboradores vencidos</div>
+                    <div class="kpi-label">Funcionários vencidos</div>
                     <div class="kpi-value"><?= $total_vencidos ?></div>
-                    <div class="kpi-sub">Capacitação bloqueante vencida</div>
+                    <div class="kpi-sub">Última realização obrigatória vencida</div>
+                </div>
+            </article>
+            <article class="kpi">
+                <div class="kpi-icon gold"><i class="bi bi-calendar2-week"></i></div>
+                <div>
+                    <div class="kpi-label">Vencimentos em 30 dias</div>
+                    <div class="kpi-value"><?= number_format($total_alertas, 0, ',', '.') ?></div>
+                    <div class="kpi-sub">Treinamentos obrigatórios da última realização</div>
+                </div>
+            </article>
+            <article class="kpi">
+                <div class="kpi-icon green"><i class="bi bi-mortarboard"></i></div>
+                <div>
+                    <div class="kpi-label">Efetividade dos treinamentos</div>
+                    <div class="kpi-value"><?= $sst_efetividade_treinamentos === null ? 'N/D' : number_format($sst_efetividade_treinamentos, 1, ',', '.') . '%' ?></div>
+                    <div class="kpi-sub">Base geral: cobertura <?= number_format($sst_horas_treinamento_anual, 1, ',', '.') ?> h / <?= number_format($sst_hhi_anual, 1, ',', '.') ?> h HHI em <?= (int)$sst_indicadores['ano'] ?></div>
+                </div>
+            </article>
+            <article class="kpi">
+                <div class="kpi-icon red"><i class="bi bi-activity"></i></div>
+                <div>
+                    <div class="kpi-label">Taxa de acidentes / 1.000.000 HHT</div>
+                    <div class="kpi-value"><?= $sst_taxa_acidentes === null ? 'N/D' : number_format($sst_taxa_acidentes, 2, ',', '.') ?></div>
+                    <div class="kpi-sub">Base geral: <?= $total_acidentes_ano === null ? 'sem Relatórios Diários no ano' : number_format($total_acidentes_ano, 0, ',', '.') . ' acidentes' ?> / <?= number_format($sst_hht_anual, 1, ',', '.') ?> h HHT <?= $sst_hht_rotulo ?> em <?= (int)$sst_indicadores['ano'] ?>; taxa descritiva dos relatórios disponíveis, não probabilidade</div>
                 </div>
             </article>
         </section>
-        <section class="grid">
+        <div class="eyebrow" style="margin:0 0 .8rem;">Indicadores de segurança do trabalho · <?= (int)$sst_indicadores['ano'] ?></div>
+        <section class="sst-grid">
             <article class="panel">
-                <div class="panel-head"><span class="panel-title"><i class="bi bi-bar-chart-line"></i> Treinamentos no
-                        período</span></div>
+                <div class="panel-head"><span class="panel-title"><i class="bi bi-people"></i> Trabalhadores por mês</span></div>
                 <div class="panel-body">
-                    <div class="chart-box"><canvas id="graficoTreinamentos"></canvas></div>
+                    <div class="chart-box"><canvas id="chartSstTrabalhadores"></canvas></div>
                 </div>
             </article>
             <article class="panel">
-                <div class="panel-head"><span class="panel-title"><i class="bi bi-diagram-3"></i> Colaboradores por
-                        GES</span></div>
+                <div class="panel-head"><span class="panel-title"><i class="bi bi-bar-chart-line"></i> HHT por mês (horas-homem de exposição)</span></div>
                 <div class="panel-body">
-                    <div class="chart-box"><canvas id="graficoGes"></canvas></div>
+                    <div class="chart-box"><canvas id="chartSstHht"></canvas></div>
+                </div>
+            </article>
+            <article class="panel panel-wide">
+                <div class="panel-head"><span class="panel-title"><i class="bi bi-graph-up"></i> HHI × treinamentos realizados por mês (horas)</span></div>
+                <div class="panel-body">
+                    <div class="chart-box"><canvas id="chartSstHhiTreinamentos"></canvas></div>
+                </div>
+            </article>
+        </section>
+        <p class="sst-note"><?= $sst_hht_rotulo === 'importado' ? 'HHT importado por mês da aba Estatísticas de Segurança.' : 'Sem importação para o ano atual: HHT estimado por efetivo cadastrado × dias úteis (segunda a sexta, sem descontar feriados) × 7,33 h/dia.' ?> HHI = 2% do HHT; o mês atual considera dados até hoje. Horas de treinamento somam todas as realizações registradas, inclusive fora dos GES obrigatórios.</p>
+        <section class="grid">
+            <article class="panel">
+                <div class="panel-head"><span class="panel-title"><i class="bi bi-bar-chart-line"></i> Treinamentos em
+                        todo o histórico</span></div>
+                <div class="panel-body">
+                    <div class="chart-box"><canvas id="graficoTreinamentos"></canvas></div>
                 </div>
             </article>
         </section>
@@ -650,7 +745,7 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
                 <table class="alert-table">
                     <thead>
                         <tr>
-                            <th>Colaborador</th>
+                            <th>Funcionários</th>
                             <th>Capacitação</th>
                             <th>Vencimento</th>
                             <th>Prazo</th>
@@ -664,12 +759,12 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
                             <td><span class="badge-warn">Em <?= (int)$alerta['dias_restantes'] ?> dias</span></td>
                         </tr><?php endforeach; ?></tbody>
                 </table>
-            </div><?php else: ?><div class="empty">Nenhum vencimento nos próximos 30 dias para os filtros selecionados.
+            </div><?php else: ?><div class="empty">Nenhum treinamento obrigatório vencendo nos próximos 30 dias.
             </div><?php endif; ?>
         </section>
         <div class="eyebrow" style="margin:0 0 .8rem;">Módulos de segurança</div>
         <section class="module-grid"><a href="cartao_bloqueio.php" class="module"><i
-                    class="bi bi-person-vcard"></i><strong>Cartão de bloqueio</strong><small>Editar, identificar e imprimir o cartão do colaborador.</small></a><a href="../treinamentos/index.php" class="module"><i
+                    class="bi bi-person-vcard"></i><strong>Cartão de bloqueio</strong><small>Editar, identificar e imprimir o cartão do Funcionário.</small></a><a href="../treinamentos/index.php" class="module"><i
                     class="bi bi-mortarboard"></i><strong>Matriz de treinamentos</strong><small>Catálogo, realizados,
                     planejados e conformidade.</small></a><a href="../relatorios.php" class="module"><i
                     class="bi bi-file-earmark-bar-graph"></i><strong>Relatórios</strong><small>Consultar relatórios
@@ -740,34 +835,109 @@ $filtro_query = http_build_query(array_filter(['data_inicio' => $data_inicio, 'd
             }
         }
     });
-    new Chart(document.getElementById('graficoGes'), {
-        type: 'doughnut',
+    const sstLabels = <?= json_encode(array_map('strtoupper', $sst_nomes_mes), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const sstTrabalhadores = <?= json_encode($sst_trabalhadores_mes) ?>;
+    const sstHht = <?= json_encode($sst_hht_mes) ?>;
+    const sstHhi = <?= json_encode($sst_hhi_mes) ?>;
+    const sstHorasTreinamento = <?= json_encode($sst_horas_treinamento_mes) ?>;
+    const sstGridColor = 'rgba(255,255,255,0.05)';
+    const sstTickColor = '#8899AA';
+    const sstTooltipHoras = context => ` ${Number(context.parsed.y).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`;
+
+    new Chart(document.getElementById('chartSstTrabalhadores').getContext('2d'), {
+        type: 'bar',
         data: {
-            labels: <?= json_encode($ges_labels) ?>,
+            labels: sstLabels,
             datasets: [{
-                data: <?= json_encode($ges_values) ?>,
-                backgroundColor: ['#C8A96E', '#5B9BD5', '#4CAF50', '#E0A84F', '#D94F4F', '#8B7DB8',
-                    '#6FB1A0', '#D47F5B'
-                ],
-                borderColor: '#1A2233',
-                borderWidth: 3
+                label: 'Trabalhadores',
+                data: sstTrabalhadores,
+                backgroundColor: 'rgba(200,169,110,0.25)',
+                borderColor: '#C8A96E',
+                borderWidth: 2,
+                borderRadius: 4,
+                borderSkipped: false
             }]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            cutout: '62%',
             plugins: {
-                legend: {
-                    position: 'right',
-                    labels: {
-                        color: chartColors.text,
-                        padding: 12,
-                        font: {
-                            family: 'Barlow'
-                        }
-                    }
+                legend: { display: false },
+                tooltip: { callbacks: { label: context => ` ${context.parsed.y} trabalhador(es)` } }
+            },
+            scales: {
+                x: { grid: { color: sstGridColor }, ticks: { color: sstTickColor, font: { family: 'Barlow Condensed', size: 12 } } },
+                y: { beginAtZero: true, grid: { color: sstGridColor }, ticks: { color: sstTickColor, precision: 0 } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById('chartSstHht').getContext('2d'), {
+        type: 'bar',
+        data: {
+            labels: sstLabels,
+            datasets: [{
+                label: <?= json_encode('HHT ' . $sst_hht_rotulo, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>,
+                data: sstHht,
+                backgroundColor: 'rgba(200,169,110,0.25)',
+                borderColor: '#C8A96E',
+                borderWidth: 2,
+                borderRadius: 4,
+                borderSkipped: false
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: sstTooltipHoras } }
+            },
+            scales: {
+                x: { grid: { color: sstGridColor }, ticks: { color: sstTickColor, font: { family: 'Barlow Condensed', size: 12 } } },
+                y: { beginAtZero: true, grid: { color: sstGridColor }, ticks: { color: sstTickColor } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById('chartSstHhiTreinamentos').getContext('2d'), {
+        type: 'bar',
+        data: {
+            labels: sstLabels,
+            datasets: [
+                {
+                    type: 'bar',
+                    label: 'Treinamentos realizados (H)',
+                    data: sstHorasTreinamento,
+                    backgroundColor: 'rgba(91,155,213,0.35)',
+                    borderColor: '#5B9BD5',
+                    borderWidth: 2,
+                    borderRadius: 4,
+                    borderSkipped: false
+                },
+                {
+                    type: 'line',
+                    label: 'HHI (2% do HHT)',
+                    data: sstHhi,
+                    borderColor: '#00C853',
+                    backgroundColor: '#00C853',
+                    pointBackgroundColor: '#00C853',
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    tension: 0.35
                 }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: true, labels: { color: '#CDD5E0', font: { family: 'Barlow', size: 11 } } },
+                tooltip: { callbacks: { label: sstTooltipHoras } }
+            },
+            scales: {
+                x: { grid: { color: sstGridColor }, ticks: { color: sstTickColor, font: { family: 'Barlow Condensed', size: 12 } } },
+                y: { beginAtZero: true, grid: { color: sstGridColor }, ticks: { color: sstTickColor } }
             }
         }
     });

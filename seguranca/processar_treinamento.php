@@ -1,6 +1,7 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../treinamentos/matriz_helpers.php');
 
 // --- LÓGICA DE EXCLUSÃO ---
 if (isset($_GET['excluir'])) {
@@ -57,7 +58,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['editar'])) {
 
             $data_r = $datas_realiza[$index] ?? NULL;
             $data_v = $datas_vence[$index] ?? NULL;
-            $carga  = $cargas_horaria[$index] ?? '';
+            $carga  = normalizarCargaHoraria(trim((string)($cargas_horaria[$index] ?? '')));
+            if ($carga === null) {
+                throw new InvalidArgumentException('Carga horária inválida. Use o formato HH:MM, por exemplo 02:00.');
+            }
             $bloqueiaValue = $bloqueia_credencial[$index] ?? 0;
             $bloqueia = is_array($bloqueiaValue) ? (in_array('1', $bloqueiaValue) ? 1 : 0) : (int)$bloqueiaValue;
 
@@ -148,7 +152,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             $data_r = $datas_realiza[$index] ?? NULL;
             $data_v = $datas_vence[$index] ?? NULL;
-            $carga  = $cargas_horaria[$index] ?? '';
+            $carga  = normalizarCargaHoraria(trim((string)($cargas_horaria[$index] ?? '')));
+            if ($carga === null) {
+                throw new InvalidArgumentException('Carga horária inválida. Use o formato HH:MM, por exemplo 02:00.');
+            }
             $bloqueiaValue = $bloqueia_credencial[$index] ?? 0;
             $bloqueia = is_array($bloqueiaValue) ? (in_array('1', $bloqueiaValue) ? 1 : 0) : (int)$bloqueiaValue;
 

@@ -78,17 +78,7 @@ $pct_conformidade = $total_executados > 0
     : 0;
 
 $data_vencimento_sql = expressaoDataVencimentoTreinamento('t', 'mtc_venc');
-$filtro_treinamento_ges = "AND EXISTS (
-    SELECT 1
-    FROM colaborador_grupo cg_alerta
-    INNER JOIN matriz_treinamentos_ges mtg_alerta ON mtg_alerta.ges_id = cg_alerta.grupo_id
-    INNER JOIN matriz_treinamentos_catalogo mtc_alerta ON mtc_alerta.id = mtg_alerta.catalogo_id
-    WHERE cg_alerta.colaborador_id = u.id
-      AND (
-          (t.catalogo_id IS NOT NULL AND t.catalogo_id > 0 AND mtc_alerta.id = t.catalogo_id)
-          OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND mtc_alerta.nome_treinamento = t.nome_treinamento)
-      )
-)";
+$filtro_treinamento_ges = expressaoFiltroTreinamentoGes();
 
 // Colaboradores ativos com ao menos um treinamento cuja última realização venceu
 $sql_vencidos = "SELECT u.matricula, u.nome_completo, COUNT(DISTINCT t.id) AS total_treinamentos
@@ -119,36 +109,38 @@ $colaboradores_vencidos = $conn->query($sql_vencidos)->fetch_all(MYSQLI_ASSOC);
 $total_vencidos = count($colaboradores_vencidos);
 
 // Treinamentos que vencem nos próximos 30 dias (somente última realização 'R')
+$filtro_alertas = "FROM seguranca_treinamentos t
+                   INNER JOIN usuarios u ON u.matricula = t.matricula
+                   LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
+                   WHERE u.status_conta = 'Ativo'
+                     AND u.visibilidade != 'fantasma'
+                     AND t.tipo_registro = 'R'
+                     AND ({$data_vencimento_sql}) BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                     $filtro_treinamento_ges
+                     AND t.id = (
+                         SELECT r2.id
+                         FROM seguranca_treinamentos r2
+                         WHERE r2.matricula = t.matricula
+                           AND (
+                               (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
+                               OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
+                           )
+                           AND r2.tipo_registro = 'R'
+                         ORDER BY r2.data_treinamento DESC, r2.id DESC
+                         LIMIT 1
+                     )";
 $sql_alertas = "SELECT u.matricula, u.nome_completo, u.setor,
                        t.nome_treinamento,
-                                             ({$data_vencimento_sql}) AS data_vencimento,
-                                             DATEDIFF(({$data_vencimento_sql}), CURDATE()) AS dias_restantes
-                FROM seguranca_treinamentos t
-                INNER JOIN usuarios u ON u.matricula = t.matricula
-                                LEFT JOIN matriz_treinamentos_catalogo mtc_venc ON mtc_venc.id = t.catalogo_id
-                WHERE u.status_conta = 'Ativo'
-                  AND u.visibilidade != 'fantasma'
-                  AND t.tipo_registro = 'R'
-                                    AND ({$data_vencimento_sql}) BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-                  $filtro_treinamento_ges
-                  AND t.id = (
-                      SELECT r2.id
-                      FROM seguranca_treinamentos r2
-                      WHERE r2.matricula = t.matricula
-                        AND (
-                            (t.catalogo_id > 0 AND r2.catalogo_id = t.catalogo_id)
-                            OR ((t.catalogo_id IS NULL OR t.catalogo_id = 0) AND r2.nome_treinamento = t.nome_treinamento)
-                        )
-                        AND r2.tipo_registro = 'R'
-                      ORDER BY r2.data_treinamento DESC, r2.id DESC
-                      LIMIT 1
-                  )
+                       ({$data_vencimento_sql}) AS data_vencimento,
+                       DATEDIFF(({$data_vencimento_sql}), CURDATE()) AS dias_restantes
+                $filtro_alertas
                 ORDER BY data_vencimento ASC
                 LIMIT 20";
 $stmt_alertas = $conn->prepare($sql_alertas);
 $stmt_alertas->execute();
 $alertas = $stmt_alertas->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt_alertas->close();
+$total_alertas = (int)($conn->query("SELECT COUNT(*) $filtro_alertas")->fetch_row()[0] ?? 0);
 
 // Colaboradores com ao menos um treinamento vencendo nos próximos 30 dias
 $sql_colaboradores_vencendo = "SELECT u.matricula, u.nome_completo, COUNT(DISTINCT t.id) AS total_treinamentos,
@@ -339,6 +331,7 @@ $historico_periodos = array_reverse($historico_periodos);
             animation: fadeUp 0.5s ease both;
             cursor: pointer;
         }
+        .kpi-card.static { cursor: default; }
         .kpi-card:hover { transform: translateY(-4px); border-color: var(--ore); box-shadow: 0 8px 24px rgba(200, 169, 110, 0.15); }
 
         /* ── MODAL ── */
@@ -484,7 +477,7 @@ $historico_periodos = array_reverse($historico_periodos);
         <a href="matriz_individual.php" class="btn-nav"><i class="bi bi-person-badge"></i> Matriz Individual</a>
         <a href="treinamentos_previstos.php" class="btn-nav"><i class="bi bi-diagram-3"></i> Previstos p/ GES</a>
         <a href="cadastrar.php"   class="btn-nav primary"><i class="bi bi-plus-lg"></i> Registrar</a>
-        <a href="exportar.php"    class="btn-nav"><i class="bi bi-download"></i> Exportar</a>
+        <a href="exportar.php"    class="btn-nav"><i class="bi bi-download"></i> Exportar CSV</a>
         <a href="../seguranca/seguranca_dashboard.php" class="btn-nav"><i class="bi bi-shield-check"></i> SESMT</a>
         <a href="../dashboard.php" class="btn-nav"><i class="bi bi-house"></i></a>
     </nav>
@@ -498,7 +491,7 @@ $historico_periodos = array_reverse($historico_periodos);
     <div class="hero-actions">
         <a href="matriz.php"    class="btn-nav primary"><i class="bi bi-grid-3x3-gap"></i>&nbsp;Ver Matriz Completa</a>
         <a href="cadastrar.php" class="btn-nav"><i class="bi bi-plus-circle"></i>&nbsp;Registrar Execução</a>
-        <a href="exportar.php"  class="btn-nav"><i class="bi bi-file-earmark-spreadsheet"></i>&nbsp;Exportar Relatório</a>
+        <a href="exportar.php"  class="btn-nav"><i class="bi bi-file-earmark-spreadsheet"></i>&nbsp;Exportar CSV</a>
     </div>
 </div>
 
@@ -552,8 +545,8 @@ $historico_periodos = array_reverse($historico_periodos);
     <div class="alert-strip danger">
         <i class="bi bi-exclamation-triangle-fill"></i>
         <div class="alert-content">
-            <strong><?= $total_vencidos ?> colaborador(es)</strong> com treinamentos
-            <strong>vencidos</strong>. Selecione um colaborador para abrir sua matriz individual.
+            <strong><?= $total_vencidos ?> Funcionário(s)</strong> com treinamentos
+            <strong>vencidos</strong>. Selecione um funcionário para abrir sua matriz individual.
             <div class="alert-people">
                 <?php foreach ($colaboradores_vencidos as $colaborador_vencido): ?>
                     <a class="alert-person" href="matriz_individual.php?matricula=<?= rawurlencode((string)$colaborador_vencido['matricula']) ?>">
@@ -571,7 +564,7 @@ $historico_periodos = array_reverse($historico_periodos);
     <div class="alert-strip warn">
         <i class="bi bi-clock-history"></i>
         <div class="alert-content">
-            <strong><?= count($colaboradores_vencendo) ?> colaborador(es)</strong> com treinamento vencendo nos próximos <strong>30 dias</strong>.
+            <strong><?= count($colaboradores_vencendo) ?> Funcionário(s)</strong> com treinamento vencendo nos próximos <strong>30 dias</strong>.
             <div class="alert-people">
                 <?php foreach ($colaboradores_vencendo as $colaborador_vencendo): ?>
                     <a class="alert-person" href="matriz_individual.php?matricula=<?= rawurlencode((string)$colaborador_vencendo['matricula']) ?>">
@@ -639,14 +632,14 @@ $historico_periodos = array_reverse($historico_periodos);
             <div class="kpi-body">
                 <div class="kpi-label">Treinamentos Vencidos</div>
                 <div class="kpi-value" style="color:var(--<?= $total_vencidos > 0 ? 'danger' : 'success' ?>)"><?= $total_vencidos ?></div>
-                <div class="kpi-sub">Colaboradores afetados</div>
+                <div class="kpi-sub">Funcionários afetados</div>
             </div>
         </div>
         <div class="kpi-card" onclick="openKpiModal('vencendo', 'Treinamentos Vencendo em 30 Dias')" style="animation-delay:0.30s">
             <div class="kpi-icon warn"><i class="bi bi-hourglass-split"></i></div>
             <div class="kpi-body">
                 <div class="kpi-label">Vencendo em 30 Dias</div>
-                <div class="kpi-value" style="color:var(--warn)"><?= count($alertas) ?></div>
+                <div class="kpi-value" style="color:var(--warn)"><?= $total_alertas ?></div>
                 <div class="kpi-sub">Treinamentos</div>
             </div>
         </div>
@@ -682,7 +675,7 @@ $historico_periodos = array_reverse($historico_periodos);
                 <?php else: ?>
                 <table class="data-table">
                     <thead><tr>
-                        <th>Colaborador</th>
+                        <th>Funcionário</th>
                         <th>Treinamento</th>
                         <th>Vence em</th>
                     </tr></thead>
@@ -716,7 +709,7 @@ $historico_periodos = array_reverse($historico_periodos);
         <table class="data-table">
             <thead><tr>
                 <th>Treinamento</th>
-                <th>Colaborador</th>
+                <th>Funcionário</th>
                 <th>Setor</th>
                 <th>Data</th>
                 <th>Carga</th>
@@ -734,7 +727,7 @@ $historico_periodos = array_reverse($historico_periodos);
                     <td><?= htmlspecialchars($r['nome_completo'] ?? '—') ?></td>
                     <td style="color:var(--mist)"><?= htmlspecialchars($r['setor'] ?? '—') ?></td>
                     <td><?= date('d/m/Y', strtotime($r['data_treinamento'])) ?></td>
-                    <td><?= htmlspecialchars($r['carga_horaria'] ?? '—') ?></td>
+                    <td><?= htmlspecialchars(formatarCargaHoraria($r['carga_horaria'] ?? null)) ?></td>
                     <td><span class="badge badge-<?= $tipo ?>"><?= strtoupper($tipo[0]) ?></span></td>
                 </tr>
             <?php endforeach; ?>

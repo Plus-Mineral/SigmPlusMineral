@@ -8,6 +8,7 @@ require_once('../auth.php');
 checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/cursos_segurança.php');
+require_once(__DIR__ . '/matriz_helpers.php');
 
 $mensagem = '';
 $msg_tipo = '';
@@ -52,7 +53,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $local_trein      = sanitizeInput($_POST['local_treinamento'] ?? '');
         $observacoes      = sanitizeInput($_POST['observacoes'] ?? '');
         $data_vencimento  = sanitizeInput($_POST['data_vencimento'] ?? '') ?: null;
-        $carga_horaria    = (int)($_POST['carga_horaria'] ?? 0);
+        $carga_horaria_input = sanitizeInput($_POST['carga_horaria'] ?? '');
+        $carga_horaria    = normalizarCargaHoraria($carga_horaria_input);
         $bloqueia         = 0; // Determinado no gerenciamento de vínculos do GES
 
         // Validações
@@ -60,6 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (empty($matricula))        $erros[] = 'Matrícula é obrigatória.';
         if ($catalogo_id <= 0)        $erros[] = 'Selecione um treinamento do catálogo.';
         if (empty($data_treinamento)) $erros[] = 'Data é obrigatória.';
+        if ($carga_horaria === null)  $erros[] = 'Carga horária inválida. Use o formato HH:MM, por exemplo 02:00.';
 
         if (empty($erros)) {
             $stmt_upd = $conn->prepare(
@@ -77,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  WHERE id = ?"
             );
             $stmt_upd->bind_param(
-                'sissssssiii',
+                'sisssssssii',
                 $matricula, $catalogo_id, $data_treinamento, $tipo_registro,
                 $instrutor, $local_trein, $observacoes, $data_vencimento,
                 $carga_horaria, $bloqueia, $id
@@ -106,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $registro['local_treinamento']   = $local_trein;
         $registro['observacoes']         = $observacoes;
         $registro['data_vencimento']     = $data_vencimento;
-        $registro['carga_horaria']       = $carga_horaria;
+        $registro['carga_horaria']       = $carga_horaria ?? $carga_horaria_input;
         $registro['bloqueia_credencial'] = $bloqueia;
     }
 }
@@ -318,8 +321,10 @@ $csrf = generateCsrfToken();
                 </div>
                 <div class="form-group">
                     <label>Carga Horária (h)</label>
-                    <input type="number" name="carga_horaria" min="0" max="999"
-                           value="<?= (int)($registro['carga_horaria'] ?? 0) ?>">
+                    <input type="text" name="carga_horaria" inputmode="numeric"
+                           pattern="[0-9]{1,3}(:[0-5][0-9])?" title="Use HH:MM, por exemplo 02:00."
+                           maxlength="6" placeholder="02:00"
+                           value="<?= htmlspecialchars(normalizarCargaHoraria((string)($registro['carga_horaria'] ?? '')) ?? (string)($registro['carga_horaria'] ?? '')) ?>">
                 </div>
                 <div class="form-group">
                     <label>Instrutor</label>

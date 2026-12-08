@@ -8,27 +8,90 @@ $tipo_checklist = sanitizeInput($_GET['tipo'] ?? 'inspecao');
 $allowed_checklists = ['inspecao', 'saida', 'baixa'];
 $tipo_checklist = in_array($tipo_checklist, $allowed_checklists, true) ? $tipo_checklist : 'inspecao';
 $veiculo = null; $dados_saida = null; $respostas_anteriores = [];
+$ultima_operacao = null;
 
 if ($veiculo_id > 0) {
     $stmt = $conn->prepare("SELECT * FROM frota_alugada WHERE id = ?");
     $stmt->bind_param('i', $veiculo_id); $stmt->execute();
     $veiculo = $stmt->get_result()->fetch_assoc(); $stmt->close();
 
+    if ($veiculo) {
+        $stmt_operacao = $conn->prepare(
+            "SELECT id, usuario_id, tipo_operacao FROM vistorias_veiculos
+             WHERE veiculo_id = ? AND tipo_operacao IN ('saida', 'baixa')
+             ORDER BY data_hora DESC, id DESC LIMIT 1"
+        );
+        if (!$stmt_operacao) {
+            error_log('Falha ao consultar retirada ativa do veículo: ' . $conn->error);
+            http_response_code(500);
+            exit('Não foi possível verificar o responsável atual pelo veículo.');
+        }
+        $stmt_operacao->bind_param('i', $veiculo_id);
+        $stmt_operacao->execute();
+        $ultima_operacao = $stmt_operacao->get_result()->fetch_assoc();
+        $stmt_operacao->close();
+    }
+
     if ($tipo_checklist === 'baixa' && $veiculo) {
-        $stmt_saida = $conn->prepare("SELECT * FROM vistorias_veiculos WHERE veiculo_id = ? AND tipo_operacao = 'saida' ORDER BY data_hora DESC LIMIT 1");
-        $stmt_saida->bind_param('i', $veiculo_id); $stmt_saida->execute();
+        $responsavelAtivo = is_array($ultima_operacao)
+            && ($ultima_operacao['tipo_operacao'] ?? '') === 'saida'
+            ? (int)$ultima_operacao['usuario_id']
+            : 0;
+        if (($veiculo['status_veiculo'] ?? '') !== 'Em Uso' || $responsavelAtivo === 0) {
+            $_SESSION['flash_frota'] = [
+                'mensagem' => 'Este veículo não possui uma retirada ativa para devolver.',
+                'tipo' => 'danger',
+            ];
+            header('Location: frota.php');
+            exit;
+        }
+        if ($responsavelAtivo !== (int)($_SESSION['usuario_id'] ?? 0)) {
+            $_SESSION['flash_frota'] = [
+                'mensagem' => 'Somente o funcionário que retirou o veículo pode registrar a baixa. Para assumir o veículo, use “Transferir”.',
+                'tipo' => 'danger',
+            ];
+            header('Location: frota.php');
+            exit;
+        }
+
+        $stmt_saida = $conn->prepare("SELECT * FROM vistorias_veiculos WHERE id = ? LIMIT 1");
+        $saidaId = (int)$ultima_operacao['id'];
+        $stmt_saida->bind_param('i', $saidaId);
+        $stmt_saida->execute();
         $res_saida = $stmt_saida->get_result();
         if ($res_saida && $res_saida->num_rows > 0) {
             $dados_saida = $res_saida->fetch_assoc();
             $respostas_anteriores = json_decode($dados_saida['respostas'], true) ?? [];
         }
+        $stmt_saida->close();
     }
 }
 if (!$veiculo) { header("Location: frota.php?erro=veiculo_nao_encontrado"); exit; }
 
+$responsavelAtivo = is_array($ultima_operacao)
+    && ($ultima_operacao['tipo_operacao'] ?? '') === 'saida'
+    ? (int)$ultima_operacao['usuario_id']
+    : 0;
+if ($tipo_checklist === 'saida' && ($veiculo['status_veiculo'] ?? '') === 'Em Uso'
+    && $responsavelAtivo === (int)($_SESSION['usuario_id'] ?? 0)) {
+    $_SESSION['flash_frota'] = [
+        'mensagem' => 'Você já é o responsável pela retirada ativa. Use “Baixa” antes de iniciar outra saída.',
+        'tipo' => 'danger',
+    ];
+    header('Location: frota.php');
+    exit;
+}
+
 $nome_exibicao = $_SESSION['nome_completo'] ?? $_SESSION['usuario_nome'] ?? $_SESSION['nome'] ?? 'Usuário Logado';
 
-$titulo_acao = $tipo_checklist == 'saida' ? 'Retirada (Saída)' : ($tipo_checklist == 'baixa' ? 'Devolução (Baixa)' : 'Inspeção');
+$transferencia = $tipo_checklist === 'saida'
+    && ($veiculo['status_veiculo'] ?? '') === 'Em Uso'
+    && is_array($ultima_operacao)
+    && ($ultima_operacao['tipo_operacao'] ?? '') === 'saida'
+    && (int)$ultima_operacao['usuario_id'] !== (int)($_SESSION['usuario_id'] ?? 0);
+$titulo_acao = $transferencia
+    ? 'Transferência de Responsabilidade'
+    : ($tipo_checklist == 'saida' ? 'Retirada (Saída)' : ($tipo_checklist == 'baixa' ? 'Devolução (Baixa)' : 'Inspeção'));
 $is_baixa = $tipo_checklist === 'baixa';
 $accent_color = $is_baixa ? 'var(--danger)' : 'var(--ore)';
 ?>
@@ -250,6 +313,18 @@ $accent_color = $is_baixa ? 'var(--danger)' : 'var(--ore)';
         <div class="checklist-title"><?= htmlspecialchars($titulo_acao) ?> — <span><?= htmlspecialchars($veiculo['prefixo']) ?></span></div>
     </div>
 
+    <?php if ($transferencia): ?>
+    <div class="card no-print">
+        <div class="card-body">
+            <strong>Troca de responsável</strong>
+            <p style="margin:.4rem 0 0;color:var(--mist);">
+                Ao concluir este checklist, o SIGM registrará a devolução automática do responsável atual
+                usando o KM informado e, na mesma operação, registrará sua nova saída.
+            </p>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <form action="salvar_checklist.php" id="full-checklist" method="POST" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
         <input type="hidden" name="veiculo_id" value="<?= htmlspecialchars($veiculo['id'], ENT_QUOTES, 'UTF-8') ?>">
@@ -263,7 +338,7 @@ $accent_color = $is_baixa ? 'var(--danger)' : 'var(--ore)';
             <div class="card-body">
                 <div class="meta-grid">
                     <div class="field-group" style="grid-column:span 1;">
-                        <label>Inspetor</label>
+                        <label>Funcionário responsável</label>
                         <input type="text" value="<?= htmlspecialchars($nome_exibicao) ?>" readonly>
                     </div>
                     <div class="field-group">

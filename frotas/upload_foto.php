@@ -1,89 +1,52 @@
 <?php
-header('Content-Type: application/json');
+require_once __DIR__ . '/../auth.php';
+require_once __DIR__ . '/../helpers/UploadQueue.php';
 
-ini_set('memory_limit', '512M');
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
 
-if (!isset($_FILES['foto'])) {
-    echo json_encode(['success' => false, 'error' => 'Nenhum arquivo enviado.']);
+function responderUpload(int $status, array $body): void
+{
+    http_response_code($status);
+    echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 
-$file = $_FILES['foto'];
-$campo = $_POST['campo'] ?? 'foto';
-$tmp = $file['tmp_name'];
-
-if ($file['error'] !== UPLOAD_ERR_OK) {
-    echo json_encode(['success' => false, 'error' => 'Erro no upload do arquivo: ' . $file['error']]);
-    exit;
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    responderUpload(405, ['success' => false, 'error' => 'Método não permitido.']);
 }
 
-$info = getimagesize($tmp);
-if (!$info) {
-    echo json_encode(['success' => false, 'error' => 'Arquivo não é uma imagem válida.']);
-    exit;
+$csrfToken = $_POST['csrf_token'] ?? '';
+if (!is_string($csrfToken) || !validateCsrfToken($csrfToken)) {
+    responderUpload(403, ['success' => false, 'error' => 'Sessão expirada. Atualize a página.']);
 }
 
-$mime = $info['mime'];
-
-switch ($mime) {
-    case 'image/jpeg': $image = @imagecreatefromjpeg($tmp); break;
-    case 'image/png':  $image = @imagecreatefrompng($tmp);  break;
-    case 'image/webp': $image = @imagecreatefromwebp($tmp); break;
-    default:
-        echo json_encode(['success' => false, 'error' => 'Formato não suportado: ' . $mime]);
-        exit;
+if (!isset($_FILES['foto']) || !is_array($_FILES['foto'])) {
+    responderUpload(400, ['success' => false, 'error' => 'Nenhum arquivo enviado.']);
 }
 
-if (!$image) {
-    echo json_encode(['success' => false, 'error' => 'Falha ao processar recurso de imagem.']);
-    exit;
+$fieldName = $_POST['campo'] ?? 'foto';
+if (!is_string($fieldName)) {
+    responderUpload(400, ['success' => false, 'error' => 'Campo de upload inválido.']);
 }
 
-// CORREÇÃO DE ORIENTAÇÃO (EXIF)
-if ($mime === 'image/jpeg' && function_exists('exif_read_data')) {
-    $exif = @exif_read_data($tmp);
-    if (!empty($exif['Orientation'])) {
-        switch ($exif['Orientation']) {
-            case 3: $image = imagerotate($image, 180, 0); break;
-            case 6: $image = imagerotate($image, -90, 0); break;
-            case 8: $image = imagerotate($image, 90, 0); break;
-        }
-    }
-}
-
-// Redimensionamento (Máximo 1200px)
-$width = imagesx($image);
-$height = imagesy($image);
-$max = 1200;
-
-if ($width > $max || $height > $max) {
-    if ($width > $height) {
-        $new_width = $max;
-        $new_height = floor($height * ($max / $width));
-    } else {
-        $new_height = $max;
-        $new_width = floor($width * ($max / $height));
-    }
-
-    $new_image = imagecreatetruecolor($new_width, $new_height);
-    $white = imagecolorallocate($new_image, 255, 255, 255);
-    imagefill($new_image, 0, 0, $white);
-    imagecopyresampled($new_image, $image, 0, 0, 0, 0, $new_width, $new_height, $width, $height);
-    imagedestroy($image);
-    $final_image = $new_image;
-} else {
-    $final_image = $image;
-}
-
-$dir = "uploads/checklists/";
-if (!is_dir($dir)) { mkdir($dir, 0775, true); }
-
-$nome_arquivo = $campo . "_" . uniqid() . ".jpg";
-$caminho_final = $dir . $nome_arquivo;
-
-if (imagejpeg($final_image, $caminho_final, 70)) {
-    imagedestroy($final_image);
-    echo json_encode(['success' => true, 'path' => $caminho_final]);
-} else {
-    echo json_encode(['success' => false, 'error' => 'Falha ao salvar no servidor.']);
+try {
+    $queued = UploadQueue::enqueueChecklistPhoto(
+        $conn,
+        $_FILES['foto'],
+        $fieldName,
+        (int)$_SESSION['usuario_id']
+    );
+    responderUpload(202, [
+        'success' => true,
+        'path' => $queued['name'],
+        'job_id' => $queued['id'],
+        'status' => $queued['status'],
+    ]);
+} catch (InvalidArgumentException $e) {
+    responderUpload(422, ['success' => false, 'error' => $e->getMessage()]);
+} catch (Throwable $e) {
+    error_log('Falha ao adicionar imagem do checklist à fila: ' . $e->getMessage());
+    responderUpload(503, ['success' => false, 'error' => 'Não foi possível enfileirar a imagem. Tente novamente.']);
 }

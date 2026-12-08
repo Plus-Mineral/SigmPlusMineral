@@ -185,7 +185,7 @@ function syncCatalogoSeguranca($conn): void {
     $catalogo = getCursosSeguranca();
     $sql = "INSERT INTO matriz_treinamentos_catalogo
             (codigo_nr, nome_treinamento, programacao, meio_captacao, objetivo, carga_horaria, periodicidade, publico_alvo, categoria, ativo)
-            VALUES (?, ?, 'Conforme cronograma', 'Plus Mineral', 'Curso sincronizado via integração de segurança', '2 horas', 'Anual', 'Colaboradores', 'SSO', 1)
+            VALUES (?, ?, 'Conforme cronograma', 'Plus Mineral', 'Curso sincronizado via integração de segurança', '02:00', 'Anual', 'Colaboradores', 'SSO', 1)
             ON DUPLICATE KEY UPDATE nome_treinamento = VALUES(nome_treinamento)";
 
     $stmt = $conn->prepare($sql);

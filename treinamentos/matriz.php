@@ -636,7 +636,7 @@ $ano_max = (int)date('Y') + 3;
                 <span style="font-size:0.68rem; color:var(--info); margin-left:0.3rem;"><i class="bi bi-building"></i> Externo</span>
                 <?php endif; ?>
             </td>
-            <td class="cell-text"><?= htmlspecialchars($item['carga_horaria'] ?? '—') ?></td>
+            <td class="cell-text"><?= htmlspecialchars(formatarCargaHoraria($item['carga_horaria'] ?? null)) ?></td>
             <td class="cell-text" style="max-width:120px;">
                 <span title="<?= htmlspecialchars($item['periodicidade'] ?? '') ?>" style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:110px;">
                     <?= htmlspecialchars($item['periodicidade'] ?? '—') ?>

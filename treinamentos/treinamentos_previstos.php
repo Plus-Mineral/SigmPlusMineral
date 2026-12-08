@@ -31,7 +31,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
     $programacao = trim($_POST['programacao'] ?? '');
     $meio_captacao = trim($_POST['meio_captacao'] ?? 'Plus Mineral');
     $objetivo = trim($_POST['objetivo'] ?? '');
-    $carga_horaria = trim($_POST['carga_horaria'] ?? '');
+    $carga_horaria = normalizarCargaHoraria(trim($_POST['carga_horaria'] ?? ''));
+    if ($carga_horaria === null) {
+        http_response_code(400);
+        exit('Carga horária inválida. Use o formato HH:MM, por exemplo 02:00.');
+    }
     $periodicidade = trim($_POST['periodicidade'] ?? '');
     $publico_alvo = trim($_POST['publico_alvo'] ?? '');
 
@@ -454,7 +458,7 @@ while ($rg = $r_ges->fetch_assoc()) {
             </small>
         </div>
         <div class="meta">
-            <span class="ch"><?= htmlspecialchars($t['carga_horaria'] ?? '—') ?></span><br>
+            <span class="ch"><?= htmlspecialchars(formatarCargaHoraria($t['carga_horaria'] ?? null)) ?></span><br>
             <span><?= htmlspecialchars($t['periodicidade'] ?? '') ?></span>
         </div>
         <button type="button" class="btn-nav edit-course" onclick="editarCurso(this)"
@@ -466,7 +470,7 @@ while ($rg = $r_ges->fetch_assoc()) {
                 data-programacao="<?= htmlspecialchars((string) ($t['programacao'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                 data-meio="<?= htmlspecialchars((string) ($t['meio_captacao'] ?? 'Plus Mineral'), ENT_QUOTES, 'UTF-8') ?>"
                 data-objetivo="<?= htmlspecialchars((string) ($t['objetivo'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
-                data-carga="<?= htmlspecialchars((string) ($t['carga_horaria'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                data-carga="<?= htmlspecialchars(normalizarCargaHoraria((string)($t['carga_horaria'] ?? '')) ?? '', ENT_QUOTES, 'UTF-8') ?>"
                 data-periodicidade="<?= htmlspecialchars((string) ($t['periodicidade'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                 data-publico="<?= htmlspecialchars((string) ($t['publico_alvo'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                 data-icone="<?= htmlspecialchars((string) ($t['icone'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
@@ -529,7 +533,10 @@ while ($rg = $r_ges->fetch_assoc()) {
                     </div>
                     <div class="catalogo-field">
                         <label for="catalogo_carga">Carga horária</label>
-                        <input id="catalogo_carga" name="carga_horaria" maxlength="20" placeholder="Ex.: 8 horas">
+                        <input id="catalogo_carga" name="carga_horaria" inputmode="numeric"
+                               pattern="[0-9]{1,3}(:[0-5][0-9])?" title="Use HH:MM, por exemplo 02:00."
+                               maxlength="6" placeholder="02:00">
+                        <small>Formato HH:MM. Exemplo: 2 horas = 02:00.</small>
                     </div>
                     <div class="catalogo-field">
                         <label for="catalogo_meio">Meio de captação</label>

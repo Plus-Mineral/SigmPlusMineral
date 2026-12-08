@@ -8,6 +8,7 @@
 require_once('../auth.php');
 checkPageAccess($acesso_treinamentos);
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/matriz_helpers.php');
 
 // ── Filtros ───────────────────────────────────────────────────────────────────
 $data_inicio = sanitizeInput($_GET['data_inicio'] ?? '2025-07-01');
@@ -108,8 +109,8 @@ while ($row = $result->fetch_assoc()) {
         $row['funcao']           ?? '',
         $row['codigo_nr']        ?? '',
         $row['nome_treinamento'] ?? '',
-        $row['carga_catalogo']   ?? '',
-        $row['carga_realizada']  ?? '',
+        formatarCargaHoraria($row['carga_catalogo'] ?? null),
+        formatarCargaHoraria($row['carga_realizada'] ?? null),
         $row['periodicidade']    ?? '',
         $row['publico_alvo']     ?? '',
         $row['tipo_registro']    === 'R' ? 'Realizado' : 'Planejado',

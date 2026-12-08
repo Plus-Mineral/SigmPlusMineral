@@ -1,128 +1,288 @@
 <?php
-// 1. ATIVAÇÃO DE LOGS INTERNOS
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-
-if (session_status() === PHP_SESSION_NONE) { session_start(); }
-require_once('../auth.php');
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once(__DIR__ . '/../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 
-function prepararFoto($campoBase) {
-    $caminhoArquivo = $_POST[$campoBase . '_path'] ?? "";
-    if (empty($caminhoArquivo)) return "";
-    return basename($caminhoArquivo); 
+function prepararFotoChecklist(string $campoBase): ?string
+{
+    $caminhoArquivo = $_POST[$campoBase . '_path'] ?? '';
+    return is_string($caminhoArquivo) && $caminhoArquivo !== ''
+        ? basename($caminhoArquivo)
+        : null;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['finalizar_checklist'])) {
-    
-    try {
-        $veiculo_id    = (int)$_POST['veiculo_id'];
-        $km_registro   = (int)$_POST['km_registro'];
-        $usuario_nome  = $_SESSION['nome_completo'] ?? 'Usuário';
-        $usuario_id    = $_SESSION['usuario_id'] ?? 0;
-        
-        // Limpeza absoluta para o ENUM
-        $tipo_raw = $_POST['tipo_operacao'] ?? 'saida';
-        $tipo_operacao = preg_replace('/[^a-z]/', '', strtolower(trim($tipo_raw)));
-
-        if (!in_array($tipo_operacao, ['saida', 'baixa', 'inspecao'])) {
-            $tipo_operacao = 'saida';
-        }
-
-        $foto_frontal    = prepararFoto('foto_frontal');
-        $foto_traseira   = prepararFoto('foto_traseira');
-        $foto_motorista  = prepararFoto('foto_motorista');
-        $foto_passageiro = prepararFoto('foto_passageiro');
-        $foto_odometro   = prepararFoto('foto_odometro');
-
-        $observacoes = $_POST['observacoes'] ?? "";
-        $respostas   = [];
-
-        foreach ($_POST as $key => $value) {
-            if (strpos($key, 'item_') === 0) {
-                $num = str_replace('item_', '', $key);
-                $respostas[$num] = $value;
-            }
-        }
-        $respostas_json = json_encode($respostas, JSON_UNESCAPED_UNICODE);
-
-        // 2. QUERY CORRIGIDA: Nomeando colunas para evitar desalinhamento
-        $sql_vistoria = "INSERT INTO vistorias_veiculos 
-                        (veiculo_id, usuario_id, tipo_operacao, data_hora, km_inicio, respostas, 
-                         foto_frontal, foto_motorista, foto_traseira, foto_passageiro, foto_odometro, observacoes) 
-                        VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?)";
-        
-        $stmt = $conn->prepare($sql_vistoria);
-        
-        // Ajuste dos tipos no bind_param: i (int), s (string)
-        // Ordem: veiculo_id (i), usuario_id (i), tipo_operacao (s), km_inicio (i), respostas (s), fotos...(sssss), observacoes (s)
-        $tipos = "iisisssssss"; 
-        
-        $stmt->bind_param($tipos, 
-            $veiculo_id, 
-            $usuario_id, 
-            $tipo_operacao, 
-            $km_registro, 
-            $respostas_json, 
-            $foto_frontal, 
-            $foto_motorista, 
-            $foto_traseira, 
-            $foto_passageiro, 
-            $foto_odometro, 
-            $observacoes
-        );
-        
-        $stmt->execute();
-
-        // 3. ATUALIZAÇÃO DA FROTA
-        $novo_status = ($tipo_operacao === 'baixa') ? 'Disponível' : 'Em Uso';
-        $novo_responsavel = ($tipo_operacao === 'baixa') ? '-- PÁTIO --' : $usuario_nome;
-
-        $stmt_up = $conn->prepare("UPDATE frota_alugada SET km_atual = ?, responsavel_atual = ?, status_veiculo = ? WHERE id = ?");
-        $stmt_up->bind_param("issi", $km_registro, $novo_responsavel, $novo_status, $veiculo_id);
-        $stmt_up->execute();
-
-        header("Location: frota.php?msg=checklist_concluido&tipo=$tipo_operacao");
-        exit;
-
-    } catch (Exception $e) {
-        ?>
-        <!DOCTYPE html>
-        <html lang="pt-br">
-        <head>
-            <meta charset="UTF-8">
-            <title>Erro de Processamento - SIGM</title>
-            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-        </head>
-        <body class="bg-light">
-            <div class="container mt-5">
-                <div class="card border-danger shadow">
-                    <div class="card-header bg-danger text-white">
-                        <h4 class="mb-0">⚠️ Falha ao Salvar Checklist</h4>
-                    </div>
-                    <div class="card-body">
-                        <p class="lead">Erro técnico identificado:</p>
-                        <div class="alert alert-secondary">
-                            <strong>Mensagem:</strong> <?= htmlspecialchars($e->getMessage()) ?><br>
-                            <strong>Arquivo:</strong> <?= $e->getFile() ?><br>
-                            <strong>Linha:</strong> <?= $e->getLine() ?><br>
-                            <strong>Tipo Processado:</strong> '<?= htmlspecialchars($tipo_operacao) ?>'
-                        </div>
-                        <hr>
-                        <h5>Ações Sugeridas:</h5>
-                        <ul>
-                            <li>A query foi ajustada para seguir a ordem exata da sua tabela.</li>
-                            <li>Verifique se o banco de dados não possui gatilhos (triggers) que impedem a inserção.</li>
-                        </ul>
-                        <a href="javascript:history.back()" class="btn btn-primary">Voltar e Corrigir</a>
-                    </div>
-                </div>
-            </div>
-        </body>
-        </html>
-        <?php
-        exit;
+function inserirVistoriaChecklist(
+    mysqli $conn,
+    int $veiculoId,
+    int $usuarioId,
+    string $tipoOperacao,
+    int $kmRegistro,
+    string $respostasJson,
+    ?string $fotoFrontal,
+    ?string $fotoMotorista,
+    ?string $fotoTraseira,
+    ?string $fotoPassageiro,
+    ?string $fotoOdometro,
+    string $observacoes
+): void {
+    $stmt = $conn->prepare(
+        'INSERT INTO vistorias_veiculos
+            (veiculo_id, usuario_id, tipo_operacao, data_hora, km_inicio, respostas,
+             foto_frontal, foto_motorista, foto_traseira, foto_passageiro, foto_odometro, observacoes)
+         VALUES (?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    if (!$stmt) {
+        throw new RuntimeException('Não foi possível preparar o registro do checklist.');
     }
+
+    $stmt->bind_param(
+        'iisisssssss',
+        $veiculoId,
+        $usuarioId,
+        $tipoOperacao,
+        $kmRegistro,
+        $respostasJson,
+        $fotoFrontal,
+        $fotoMotorista,
+        $fotoTraseira,
+        $fotoPassageiro,
+        $fotoOdometro,
+        $observacoes
+    );
+    if (!$stmt->execute()) {
+        throw new RuntimeException('Não foi possível registrar o checklist.');
+    }
+    $stmt->close();
+}
+
+function redirecionarChecklist(string $mensagem, string $tipo = 'success'): void
+{
+    $_SESSION['flash_frota'] = ['mensagem' => $mensagem, 'tipo' => $tipo];
+    header('Location: frota.php');
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !isset($_POST['finalizar_checklist'])) {
+    http_response_code(405);
+    exit('Método não permitido.');
+}
+
+$csrfToken = $_POST['csrf_token'] ?? '';
+if (!is_string($csrfToken) || !validateCsrfToken($csrfToken)) {
+    redirecionarChecklist('Sessão expirada. Atualize a página e tente novamente.', 'danger');
+}
+
+$veiculoIdInput = $_POST['veiculo_id'] ?? null;
+$kmInput = $_POST['km_registro'] ?? null;
+$usuarioIdInput = $_SESSION['usuario_id'] ?? null;
+$veiculoId = is_scalar($veiculoIdInput) ? filter_var($veiculoIdInput, FILTER_VALIDATE_INT) : false;
+$kmRegistro = is_scalar($kmInput) ? filter_var($kmInput, FILTER_VALIDATE_INT) : false;
+$usuarioId = is_scalar($usuarioIdInput) ? filter_var($usuarioIdInput, FILTER_VALIDATE_INT) : false;
+$tipoOperacao = $_POST['tipo_operacao'] ?? '';
+if (!is_string($tipoOperacao)
+    || !in_array($tipoOperacao, ['saida', 'baixa', 'inspecao'], true)
+    || !$veiculoId
+    || $veiculoId < 1
+    || $kmRegistro === false
+    || $kmRegistro < 0
+    || !$usuarioId
+    || $usuarioId < 1) {
+    redirecionarChecklist('Os dados do checklist são inválidos.', 'danger');
+}
+
+$respostas = [];
+foreach ($_POST as $key => $value) {
+    if (strpos((string)$key, 'item_') === 0 && is_string($value)
+        && in_array($value, ['Sim', 'Não'], true)) {
+        $num = substr((string)$key, 5);
+        if (ctype_digit($num)) {
+            $respostas[$num] = $value;
+        }
+    }
+}
+$respostasJson = json_encode($respostas, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+if ($respostasJson === false) {
+    redirecionarChecklist('Não foi possível processar as respostas do checklist.', 'danger');
+}
+
+$observacoes = $_POST['observacoes'] ?? '';
+$observacoes = is_string($observacoes) ? trim($observacoes) : '';
+$fotoFrontal = prepararFotoChecklist('foto_frontal');
+$fotoMotorista = prepararFotoChecklist('foto_motorista');
+$fotoTraseira = prepararFotoChecklist('foto_traseira');
+$fotoPassageiro = prepararFotoChecklist('foto_passageiro');
+$fotoOdometro = prepararFotoChecklist('foto_odometro');
+$usuarioNome = trim((string)($_SESSION['nome_completo'] ?? $_SESSION['usuario_nome'] ?? $_SESSION['nome'] ?? 'Funcionário'));
+if ($usuarioNome === '') {
+    $usuarioNome = 'Funcionário';
+}
+$usuarioNome = mb_substr($usuarioNome, 0, 100);
+$transacaoAberta = false;
+
+try {
+    $conn->begin_transaction();
+    $transacaoAberta = true;
+
+    $stmtVeiculo = $conn->prepare(
+        'SELECT id, prefixo, km_atual, status_veiculo, responsavel_atual
+         FROM frota_alugada WHERE id = ? FOR UPDATE'
+    );
+    if (!$stmtVeiculo) {
+        throw new RuntimeException('Não foi possível consultar o veículo.');
+    }
+    $stmtVeiculo->bind_param('i', $veiculoId);
+    $stmtVeiculo->execute();
+    $veiculo = $stmtVeiculo->get_result()->fetch_assoc();
+    $stmtVeiculo->close();
+    if (!$veiculo) {
+        throw new DomainException('Veículo não encontrado.');
+    }
+
+    $stmtOperacao = $conn->prepare(
+        "SELECT id, usuario_id, tipo_operacao
+         FROM vistorias_veiculos
+         WHERE veiculo_id = ? AND tipo_operacao IN ('saida', 'baixa')
+         ORDER BY data_hora DESC, id DESC
+         LIMIT 1"
+    );
+    if (!$stmtOperacao) {
+        throw new RuntimeException('Não foi possível verificar a última retirada do veículo.');
+    }
+    $stmtOperacao->bind_param('i', $veiculoId);
+    $stmtOperacao->execute();
+    $ultimaOperacao = $stmtOperacao->get_result()->fetch_assoc();
+    $stmtOperacao->close();
+
+    $emUso = ($veiculo['status_veiculo'] ?? '') === 'Em Uso';
+    $retiradaAtiva = is_array($ultimaOperacao) && ($ultimaOperacao['tipo_operacao'] ?? '') === 'saida';
+    $responsavelSaidaId = $retiradaAtiva ? (int)$ultimaOperacao['usuario_id'] : 0;
+
+    if ($tipoOperacao === 'baixa') {
+        if (!$emUso || !$retiradaAtiva) {
+            throw new DomainException('O veículo não possui uma retirada ativa para dar baixa.');
+        }
+        if ($responsavelSaidaId !== $usuarioId) {
+            throw new DomainException(
+                'Somente o funcionário que retirou o veículo pode registrar a baixa. Para assumir o veículo, inicie uma nova saída.'
+            );
+        }
+    } elseif ($tipoOperacao === 'saida') {
+        if ($emUso && !$retiradaAtiva) {
+            throw new DomainException(
+                'Não foi possível identificar com segurança quem está com o veículo. Solicite a verificação administrativa.'
+            );
+        }
+        if (!$emUso && !in_array($veiculo['status_veiculo'], ['Disponível'], true)) {
+            throw new DomainException('O veículo não está disponível para retirada.');
+        }
+        if ($emUso && $responsavelSaidaId === $usuarioId) {
+            throw new DomainException('Você já é o responsável pela retirada ativa deste veículo. Registre a baixa antes de uma nova saída.');
+        }
+
+        if ($emUso) {
+            $stmtResponsavel = $conn->prepare('SELECT nome_completo FROM usuarios WHERE id = ? LIMIT 1');
+            if (!$stmtResponsavel) {
+                throw new RuntimeException('Não foi possível identificar o responsável pela retirada atual.');
+            }
+            $stmtResponsavel->bind_param('i', $responsavelSaidaId);
+            $stmtResponsavel->execute();
+            $responsavelAtual = $stmtResponsavel->get_result()->fetch_assoc();
+            $stmtResponsavel->close();
+            $nomeResponsavelAtual = is_array($responsavelAtual)
+                ? (string)$responsavelAtual['nome_completo']
+                : 'responsável anterior';
+
+            $observacaoBaixaAutomatica = sprintf(
+                'Devolução automática ao transferir o veículo. Retirada anterior: %s. Transferência registrada por %s; KM informado na transferência: %s.',
+                $nomeResponsavelAtual,
+                $usuarioNome,
+                number_format($kmRegistro, 0, ',', '.')
+            );
+            inserirVistoriaChecklist(
+                $conn,
+                $veiculoId,
+                $usuarioId,
+                'baixa',
+                $kmRegistro,
+                '{}',
+                null,
+                null,
+                null,
+                null,
+                null,
+                $observacaoBaixaAutomatica
+            );
+        }
+    } elseif ($tipoOperacao === 'inspecao' && ($veiculo['status_veiculo'] ?? '') === 'Devolvido') {
+        throw new DomainException('Não é possível inspecionar um veículo devolvido à locadora.');
+    }
+
+    inserirVistoriaChecklist(
+        $conn,
+        $veiculoId,
+        $usuarioId,
+        $tipoOperacao,
+        $kmRegistro,
+        $respostasJson,
+        $fotoFrontal,
+        $fotoMotorista,
+        $fotoTraseira,
+        $fotoPassageiro,
+        $fotoOdometro,
+        $observacoes
+    );
+
+    if ($tipoOperacao === 'saida') {
+        $stmtAtualizaVeiculo = $conn->prepare(
+            "UPDATE frota_alugada SET km_atual = ?, responsavel_atual = ?, status_veiculo = 'Em Uso' WHERE id = ?"
+        );
+        if (!$stmtAtualizaVeiculo) {
+            throw new RuntimeException('Não foi possível preparar a atualização da retirada.');
+        }
+        $stmtAtualizaVeiculo->bind_param('isi', $kmRegistro, $usuarioNome, $veiculoId);
+    } elseif ($tipoOperacao === 'baixa') {
+        $responsavelPatio = '-- PÁTIO --';
+        $stmtAtualizaVeiculo = $conn->prepare(
+            "UPDATE frota_alugada SET km_atual = ?, responsavel_atual = ?, status_veiculo = 'Disponível' WHERE id = ?"
+        );
+        if (!$stmtAtualizaVeiculo) {
+            throw new RuntimeException('Não foi possível preparar a atualização da devolução.');
+        }
+        $stmtAtualizaVeiculo->bind_param('isi', $kmRegistro, $responsavelPatio, $veiculoId);
+    } else {
+        $stmtAtualizaVeiculo = $conn->prepare('UPDATE frota_alugada SET km_atual = ? WHERE id = ?');
+        if (!$stmtAtualizaVeiculo) {
+            throw new RuntimeException('Não foi possível preparar a atualização do hodômetro.');
+        }
+        $stmtAtualizaVeiculo->bind_param('ii', $kmRegistro, $veiculoId);
+    }
+    if (!$stmtAtualizaVeiculo->execute()) {
+        throw new RuntimeException('Não foi possível atualizar o veículo.');
+    }
+    $stmtAtualizaVeiculo->close();
+
+    if (!$conn->commit()) {
+        throw new RuntimeException('Não foi possível concluir a operação do veículo.');
+    }
+    $transacaoAberta = false;
+
+    $mensagem = $tipoOperacao === 'saida'
+        ? ($emUso
+            ? 'A devolução automática foi registrada com o KM informado e a nova saída foi registrada em seu nome.'
+            : 'Retirada registrada com sucesso.')
+        : ($tipoOperacao === 'baixa' ? 'Devolução registrada com sucesso.' : 'Inspeção registrada com sucesso.');
+    redirecionarChecklist($mensagem);
+} catch (DomainException $e) {
+    if ($transacaoAberta) {
+        $conn->rollback();
+    }
+    redirecionarChecklist($e->getMessage(), 'danger');
+} catch (Throwable $e) {
+    if ($transacaoAberta) {
+        $conn->rollback();
+    }
+    error_log('Falha ao salvar operação de veículo: ' . $e->getMessage());
+    redirecionarChecklist('Não foi possível salvar a operação do veículo. Tente novamente ou contate o administrador.', 'danger');
 }

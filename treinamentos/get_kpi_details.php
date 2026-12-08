@@ -13,6 +13,7 @@ $kpi = sanitizeInput($_GET['kpi'] ?? '');
 $data_ini = sanitizeInput($_GET['data_ini'] ?? '');
 $data_fim = sanitizeInput($_GET['data_fim'] ?? '');
 $data_vencimento_sql = expressaoDataVencimentoTreinamento('t', 'mtc_venc');
+$filtro_treinamento_ges = expressaoFiltroTreinamentoGes();
 
 if (empty($kpi)) {
     echo '<p style="color:var(--danger); padding:1rem;">KPI não informado.</p>';
@@ -52,7 +53,7 @@ switch ($kpi) {
                         <td style="color:var(--ore); font-weight:700;">' . htmlspecialchars($row['codigo_nr']) . '</td>
                         <td>' . htmlspecialchars($row['nome_treinamento']) . '<br><small style="color:var(--mist);">' . htmlspecialchars($row['publico_alvo'] ?? '') . '</small></td>
                         <td><span class="badge cat-badge cat-' . $row['categoria'] . '">' . $row['categoria'] . '</span></td>
-                        <td>' . htmlspecialchars($row['carga_horaria']) . '</td>
+                        <td>' . htmlspecialchars(formatarCargaHoraria($row['carga_horaria'] ?? null)) . '</td>
                         <td>' . htmlspecialchars($row['periodicidade']) . '</td>
                       </tr>';
             }
@@ -92,7 +93,7 @@ switch ($kpi) {
                         <td>' . htmlspecialchars($row['nome_completo'] ?? '—') . '</td>
                         <td style="color:var(--mist);">' . htmlspecialchars($row['setor'] ?? '—') . '</td>
                         <td>' . date('d/m/Y', strtotime($row['data_treinamento'])) . '</td>
-                        <td>' . htmlspecialchars($row['carga_horaria'] ?? '—') . '</td>
+                        <td>' . htmlspecialchars(formatarCargaHoraria($row['carga_horaria'] ?? null)) . '</td>
                       </tr>';
             }
         } else {
@@ -140,7 +141,7 @@ switch ($kpi) {
                         <td>' . htmlspecialchars($row['nome_completo'] ?? '—') . '</td>
                         <td style="color:var(--mist);">' . htmlspecialchars($row['setor'] ?? '—') . '</td>
                         <td>' . date('d/m/Y', strtotime($row['data_treinamento'])) . '</td>
-                        <td>' . htmlspecialchars($row['carga_horaria'] ?? '—') . '</td>
+                        <td>' . htmlspecialchars(formatarCargaHoraria($row['carga_horaria'] ?? null)) . '</td>
                       </tr>';
             }
         } else {
@@ -193,7 +194,7 @@ switch ($kpi) {
         break;
 
     case 'vencidos':
-                $sql = "SELECT u.nome_completo, u.setor, t.nome_treinamento,
+                $sql = "SELECT u.matricula, u.nome_completo, u.setor, t.nome_treinamento,
                                              ({$data_vencimento_sql}) AS data_vencimento
                 FROM seguranca_treinamentos t 
                 INNER JOIN usuarios u ON u.matricula = t.matricula 
@@ -203,6 +204,7 @@ switch ($kpi) {
                   AND t.tipo_registro = 'R'
                                     AND ({$data_vencimento_sql}) IS NOT NULL
                                     AND ({$data_vencimento_sql}) < CURDATE()
+                  $filtro_treinamento_ges
                   AND t.id = (
                       SELECT r2.id
                       FROM seguranca_treinamentos r2
@@ -215,26 +217,52 @@ switch ($kpi) {
                       ORDER BY r2.data_treinamento DESC, r2.id DESC
                       LIMIT 1
                   )
-                ORDER BY data_vencimento ASC";
+                ORDER BY u.nome_completo ASC, data_vencimento ASC";
         $res = $conn->query($sql);
+        if (!$res) {
+            error_log('Falha ao consultar detalhes dos treinamentos vencidos: ' . $conn->error);
+            echo '<p style="color:var(--danger); padding:1rem;">Erro ao carregar os treinamentos vencidos.</p>';
+            break;
+        }
+        $colaboradores = [];
+        while ($row = $res->fetch_assoc()) {
+            $matricula = (string)$row['matricula'];
+            if (!isset($colaboradores[$matricula])) {
+                $colaboradores[$matricula] = [
+                    'nome_completo' => $row['nome_completo'],
+                    'setor' => $row['setor'],
+                    'treinamentos' => [],
+                ];
+            }
+            $colaboradores[$matricula]['treinamentos'][] = [
+                'nome' => $row['nome_treinamento'],
+                'vencimento' => $row['data_vencimento'],
+            ];
+        }
 
         echo '<table class="data-table">
                 <thead>
                     <tr>
                         <th>Colaborador</th>
                         <th>Setor</th>
-                        <th>Treinamento Vencido</th>
-                        <th>Vencimento</th>
+                        <th>Treinamentos Vencidos</th>
+                        <th>Total</th>
                     </tr>
                 </thead>
                 <tbody>';
-        if ($res && $res->num_rows > 0) {
-            while ($row = $res->fetch_assoc()) {
+        if (!empty($colaboradores)) {
+            foreach ($colaboradores as $colaborador) {
+                $treinamentos_html = [];
+                foreach ($colaborador['treinamentos'] as $treinamento) {
+                    $treinamentos_html[] = htmlspecialchars($treinamento['nome'])
+                        . ' <span style="color:var(--danger);">('
+                        . date('d/m/Y', strtotime($treinamento['vencimento'])) . ')</span>';
+                }
                 echo '<tr>
-                        <td style="font-weight:500;">' . htmlspecialchars($row['nome_completo']) . '</td>
-                        <td>' . htmlspecialchars($row['setor'] ?? '—') . '</td>
-                        <td style="color:var(--danger);">' . htmlspecialchars($row['nome_treinamento']) . '</td>
-                        <td><span class="badge badge-vencido">' . date('d/m/Y', strtotime($row['data_vencimento'])) . '</span></td>
+                        <td style="font-weight:500;">' . htmlspecialchars($colaborador['nome_completo']) . '</td>
+                        <td>' . htmlspecialchars($colaborador['setor'] ?? '—') . '</td>
+                        <td style="color:var(--danger);">' . implode('<br>', $treinamentos_html) . '</td>
+                        <td><span class="badge badge-vencido">' . count($colaborador['treinamentos']) . '</span></td>
                       </tr>';
             }
         } else {
@@ -254,6 +282,7 @@ switch ($kpi) {
                   AND u.visibilidade != 'fantasma' 
                   AND t.tipo_registro = 'R'
                                     AND ({$data_vencimento_sql}) BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+                  $filtro_treinamento_ges
                   AND t.id = (
                       SELECT r2.id
                       FROM seguranca_treinamentos r2
@@ -268,6 +297,11 @@ switch ($kpi) {
                   )
                 ORDER BY data_vencimento ASC";
         $res = $conn->query($sql);
+        if (!$res) {
+            error_log('Falha ao consultar detalhes dos treinamentos vencendo: ' . $conn->error);
+            echo '<p style="color:var(--danger); padding:1rem;">Erro ao carregar os treinamentos que estão vencendo.</p>';
+            break;
+        }
 
         echo '<table class="data-table">
                 <thead>
