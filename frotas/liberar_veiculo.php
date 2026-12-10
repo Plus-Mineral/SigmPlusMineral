@@ -17,10 +17,7 @@ if ($id > 0) {
     $stmt->bind_param("i", $id);
     
     if ($stmt->execute()) {
-        // Registra quem liberou no log
-        $user_id = $_SESSION['usuario_id'];
-        $log = "Veículo ID $id desbloqueado manualmente pelo gestor.";
-        $conn->query("INSERT INTO logs_sistema (usuario_id, acao, data_hora) VALUES ($user_id, '$log', NOW())");
+        registrarLog($conn, "LIBERAR_VEICULO", "frota_alugada", "Veículo ID {$id} liberado manualmente.");
         
         header("Location: frota.php?msg=veiculo_liberado");
     }

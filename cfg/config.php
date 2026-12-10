@@ -442,29 +442,85 @@ function FormatarHora($hora) {
  */
 function registrarLog($conn, $acao, $tabela_afetada = '', $dados_extra = '') {
     try {
-        $user_id = $_SESSION['usuario_id'] ?? 0;
-        $ip_usuario = getUserIP();
-        $dados_extra = sanitizeInput($dados_extra);
-        
-        $stmt = $conn->prepare("INSERT INTO logs_sistema (usuario_id, acao, tabela_afetada, ip_usuario, dados_extra) VALUES (?, ?, ?, ?, ?)");
-        
+        $user_id = (int)($_SESSION['usuario_id'] ?? $_SESSION['id'] ?? 0);
+        $matricula = trim((string)($_SESSION['matricula'] ?? ''));
+        $nome = trim((string)($_SESSION['nome'] ?? ''));
+
+        if ($user_id > 0 && ($matricula === '' || $nome === '')) {
+            $stmt_usuario = $conn->prepare("SELECT matricula, nome_completo FROM usuarios WHERE id = ?");
+            if (!$stmt_usuario) {
+                throw new Exception("Erro ao preparar consulta do usuário: " . $conn->error);
+            }
+            $stmt_usuario->bind_param("i", $user_id);
+            if (!$stmt_usuario->execute()) {
+                throw new Exception("Erro ao consultar usuário: " . $stmt_usuario->error);
+            }
+            $usuario = $stmt_usuario->get_result()->fetch_assoc();
+            $stmt_usuario->close();
+
+            if ($usuario) {
+                $matricula = $matricula !== '' ? $matricula : (string)$usuario['matricula'];
+                $nome = $nome !== '' ? $nome : (string)$usuario['nome_completo'];
+                $_SESSION['matricula'] = $matricula;
+                $_SESSION['nome'] = $nome;
+            }
+        }
+
+        $ip_usuario = filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: null;
+        $acao = mb_substr(trim((string)$acao), 0, 2000, 'UTF-8');
+        $tabela_afetada = mb_substr(trim((string)$tabela_afetada), 0, 100, 'UTF-8');
+        $dados_extra = mb_substr(trim(strip_tags((string)$dados_extra)), 0, 2000, 'UTF-8');
+        $usuario_id = $user_id > 0 ? $user_id : null;
+        $matricula = $matricula !== '' ? $matricula : null;
+        $nome = $nome !== '' ? $nome : null;
+
+        $stmt = $conn->prepare(
+            "INSERT INTO logs_sistema (usuario_id, matricula, nome_usuario, acao, tabela_afetada, ip_usuario, dados_extra)
+             VALUES (?, ?, ?, ?, ?, ?, ?)"
+        );
         if (!$stmt) {
             throw new Exception("Erro ao preparar log: " . $conn->error);
         }
-        
-        $stmt->bind_param("isss", $user_id, $acao, $tabela_afetada, $dados_extra);
-        
+
+        $stmt->bind_param("issssss", $usuario_id, $matricula, $nome, $acao, $tabela_afetada, $ip_usuario, $dados_extra);
         if (!$stmt->execute()) {
             throw new Exception("Erro ao executar log: " . $stmt->error);
         }
-        
+
         $stmt->close();
+        $GLOBALS['SIGM_AUDIT_EXPLICIT_LOGGED'] = true;
         return true;
-        
     } catch (Exception $e) {
         error_log("Falha ao registrar log: " . $e->getMessage());
         return false;
     }
+}
+
+function registrarAuditoriaRequisicao($conn): void {
+    $script = $_SERVER['SCRIPT_FILENAME'] ?? '';
+    $diretorio = $script !== '' ? basename(dirname($script)) : '';
+    $modulos = [
+        'almoxarifado', 'dp', 'frotas', 'manutencao', 'perfil', 'producao',
+        'qualidade', 'rdo', 'RelatorioDiario', 'relatorios', 'seguranca', 'treinamentos',
+    ];
+
+    if (!in_array($diretorio, $modulos, true)
+        || (empty($_SESSION['usuario_id']) && empty($_SESSION['id']))
+        || !empty($GLOBALS['SIGM_AUDIT_EXPLICIT_LOGGED'])) {
+        return;
+    }
+
+    $arquivo = basename($script);
+    $metodo = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $status = http_response_code();
+    $status = is_int($status) && $status >= 100 ? $status : 200;
+
+    registrarLog(
+        $conn,
+        "{$metodo} {$arquivo}",
+        $diretorio,
+        "Recurso: {$arquivo}; resposta HTTP {$status}"
+    );
 }
 
 // ============================================
@@ -515,6 +571,10 @@ if (session_status() === PHP_SESSION_NONE) {
 if (!isset($_SESSION['user_ip'])) {
     $_SESSION['user_ip'] = getUserIP();
 }
+
+register_shutdown_function(function () use ($conn): void {
+    registrarAuditoriaRequisicao($conn);
+});
 
 // Headers de segurança (prevenir XSS e clickjacking)
 if (!headers_sent()) {

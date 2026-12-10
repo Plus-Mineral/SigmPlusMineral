@@ -22,6 +22,7 @@ storage/frotas/abastecimentos/
 
 # Backup de banco de dados
 *.sql
+!sql/migracao_auditoria_modulos.sql
 !sql/migracao_imagem_abastecimento.sql
 !sql/migracao_abastecimento_nfce.sql
 !sql/migracao_cnpj_consumidor_abastecimento.sql

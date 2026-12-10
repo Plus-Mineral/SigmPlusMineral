@@ -74,6 +74,10 @@ O **SIGM** é uma plataforma web corporativa desenvolvida para otimizar a gestã
 
 Execute `sql/migracao_parametros_equipamento.sql` no banco SIGM antes de usar os módulos. Se as tabelas de histórico já foram criadas, execute novamente a migração atualizada para criar o histórico global e importar o último mapa de operação como padrão inicial, quando houver. As criações e cargas iniciais são idempotentes. Novos RDOs herdam o mapa global mais recente; cada alteração por operação permanece em histórico separado. Cada versão dos bicos de pato mantém um retrato dos parâmetros da operação, medições e amostras disponíveis ao salvar. As amostras de qualidade são associadas pela data, pois atualmente não possuem campo de turno.
 
+### Auditoria de ações dos módulos
+
+Execute `sql/migracao_auditoria_modulos.sql` uma vez no banco SIGM existente. A partir da implantação, cada requisição autenticada nos módulos Almoxarifado, DP, Frotas, Manutenção, Perfil, Produção, Qualidade, RDO, Relatório Diário, Relatórios, Segurança e Treinamentos será registrada em `logs_sistema`, com data/hora, IP remoto, matrícula, nome, módulo, arquivo acessado, método HTTP e resposta. Eventos de negócio já registrados manualmente mantêm sua descrição específica. A tela `admin/logs_sistema.php` exibe os registros; parâmetros de URL e conteúdo de formulários não são armazenados.
+
 ---
 
 ## 🏗 Arquitetura Técnica

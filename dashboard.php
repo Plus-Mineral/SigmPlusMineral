@@ -453,7 +453,7 @@ while ($row = $result_alerta->fetch_assoc()) {
         <?php if (in_array($cargo_usuario, $acesso_master)): ?>
         <div class="nav-section" style="margin-top:0.5rem;color:var(--danger);">Master</div>
         <a href="admin/admin_usuarios.php" class="nav-item" style="color:rgba(244,160,160,0.7)"><i class="bi bi-shield-lock-fill" style="color:var(--danger)"></i> Gerenciar Usuários</a>
-        <a href="admin/logs_sistema.php" class="nav-item" style="color:rgba(244,160,160,0.7)"><i class="bi bi-terminal" style="color:var(--danger)"></i> Logs de Erros</a>
+        <a href="admin/logs_sistema.php" class="nav-item" style="color:rgba(244,160,160,0.7)"><i class="bi bi-terminal" style="color:var(--danger)"></i> Logs</a>
         <?php endif; ?>
 
         <div class="nav-section" style="margin-top:0.5rem;">Canais</div>

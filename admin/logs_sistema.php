@@ -128,19 +128,22 @@ $filtro_busca = sanitizeInput($_GET['busca'] ?? '');
 $abas = sanitizeInput($_GET['aba'] ?? 'auditoria'); // 'auditoria' ou 'erros'
 
 // Busca logs da auditoria (tabela logs_sistema)
-$sqlAuditoria = "SELECT l.*, u.nome_completo, u.funcao 
+$sqlAuditoria = "SELECT l.*, COALESCE(l.nome_usuario, u.nome_completo) AS nome_completo,
+        COALESCE(l.matricula, u.matricula) AS matricula, u.funcao
         FROM logs_sistema l 
         LEFT JOIN usuarios u ON l.usuario_id = u.id 
         WHERE 1=1";
 
 if (!empty($filtro_usuario)) {
-    $stmt = $conn->prepare("SELECT l.*, u.nome_completo, u.funcao 
+    $stmt = $conn->prepare("SELECT l.*, COALESCE(l.nome_usuario, u.nome_completo) AS nome_completo,
+        COALESCE(l.matricula, u.matricula) AS matricula, u.funcao
         FROM logs_sistema l 
         LEFT JOIN usuarios u ON l.usuario_id = u.id 
-        WHERE u.nome_completo LIKE ? 
+        WHERE COALESCE(l.nome_usuario, u.nome_completo) LIKE ?
+           OR COALESCE(l.matricula, u.matricula) LIKE ?
         ORDER BY l.data_hora DESC LIMIT 500");
     $search = "%{$filtro_usuario}%";
-    $stmt->bind_param('s', $search);
+    $stmt->bind_param('ss', $search, $search);
     $stmt->execute();
     $logsAuditoria = $stmt->get_result();
     $stmt->close();
@@ -415,7 +418,7 @@ $countErros = count($errosArquivo);
                 <small>Monitoramento de Auditoria e Erros | Plus Mineral</small>
             </div>
             <div class="col-md-3 text-md-end mt-3 mt-md-0">
-                <a href="dashboard.php" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-left"></i> Painel Admin</a>
+                <a href="../dashboard.php" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-left"></i> Painel</a>
             </div>
         </div>
     </div>
@@ -502,6 +505,9 @@ $countErros = count($errosArquivo);
                                 <div class="fw-bold" style="font-size: 0.95rem;">
                                     <i class="bi bi-person-circle me-1"></i><?= htmlspecialchars($l['nome_completo'] ?? 'Sistema/Removido') ?>
                                 </div>
+                                <span class="badge bg-light text-dark border" style="font-size: 0.65rem;">
+                                    Matrícula: <?= htmlspecialchars($l['matricula'] ?? 'N/A') ?>
+                                </span>
                                 <span class="badge bg-light text-dark border text-uppercase" style="font-size: 0.65rem;">
                                     <?= htmlspecialchars($l['funcao'] ?? 'N/A') ?>
                                 </span>
@@ -520,7 +526,10 @@ $countErros = count($errosArquivo);
                                 <?php endif; ?>
                             </td>
                             <td class="small text-secondary">
-                                <strong>Tabela:</strong> <?= htmlspecialchars($l['tabela_afetada'] ?? 'N/A') ?>
+                                <strong>Módulo:</strong> <?= htmlspecialchars($l['tabela_afetada'] ?? 'N/A') ?>
+                                <?php if (!empty($l['dados_extra'])): ?>
+                                    <br><?= htmlspecialchars($l['dados_extra']) ?>
+                                <?php endif; ?>
                                 <?php if (!empty($l['registro_id'])): ?>
                                     <br><strong>ID:</strong> <?= $l['registro_id'] ?>
                                 <?php endif; ?>

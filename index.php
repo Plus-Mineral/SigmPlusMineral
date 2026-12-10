@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $matricula = sanitizeInput($_POST['matricula'] ?? '');
         $senha = $_POST['senha'] ?? '';
 
-        $stmt = $conn->prepare("SELECT id, nome_completo, senha, funcao, status_conta, tentativas_erradas, bloqueado_ate, status_bloqueio FROM usuarios WHERE matricula = ?");
+        $stmt = $conn->prepare("SELECT id, matricula, nome_completo, senha, funcao, status_conta, tentativas_erradas, bloqueado_ate, status_bloqueio FROM usuarios WHERE matricula = ?");
         $stmt->bind_param("s", $matricula);
         $stmt->execute();
         $result = $stmt->get_result();
@@ -43,6 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                     session_regenerate_id(true);
                     $_SESSION['usuario_id'] = $user['id'];
+                    $_SESSION['matricula'] = $user['matricula'];
                     $_SESSION['nome'] = $user['nome_completo'];
                     $_SESSION['funcao'] = $user['funcao'];
                     $_SESSION['nivel'] = $user['funcao'];
