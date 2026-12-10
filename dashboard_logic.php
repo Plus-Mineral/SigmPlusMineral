@@ -15,6 +15,12 @@ date_default_timezone_set('America/Sao_Paulo');
 $id_logado   = $_SESSION['usuario_id'] ?? $_SESSION['id'];
 $nome_usuario = $_SESSION['nome'] ?? 'Usuário';
 $cargo_usuario = $_SESSION['funcao'] ?? 'Não Definido';
+$stmt_matricula = $conn->prepare('SELECT matricula FROM usuarios WHERE id = ? LIMIT 1');
+$stmt_matricula->bind_param('i', $id_logado);
+$stmt_matricula->execute();
+$usuario_dashboard = $stmt_matricula->get_result()->fetch_assoc();
+$stmt_matricula->close();
+$mat = (string)($usuario_dashboard['matricula'] ?? '');
 $hoje         = date('Y-m-d');
 $mes_atual    = date('m');
 $ano_atual    = date('Y');
@@ -44,7 +50,8 @@ $metas_cards = DashboardHelper::gerarMetasCards($metas, $prod_mes);
 // -------------------------------------------------------------------------
 // 3. INDICADORES DO PERÍODO SELECIONADO (FILTRO)
 // -------------------------------------------------------------------------
-$per_dias_sel = isset($_GET['periodo']) ? (int)$_GET['periodo'] : 7;
+$periodo_solicitado = isset($_GET['periodo']) ? (int)$_GET['periodo'] : 7;
+$per_dias_sel = in_array($periodo_solicitado, [7, 15, 30], true) ? $periodo_solicitado : 7;
 $per_data_ini = date('Y-m-d', strtotime("-$per_dias_sel days"));
 $data_transicao_24h = "2026-05-05";
 
@@ -64,6 +71,7 @@ $per_p1_pct = $periodo_indicadores['per_p1_pct'];
 $per_p2_pct = $periodo_indicadores['per_p2_pct'];
 $per_ut_pct = $periodo_indicadores['per_ut_pct'];
 $per_cor_meta = $periodo_indicadores['per_cor_meta'];
+$per_res = $periodo_indicadores['per_res'];
 
 // -------------------------------------------------------------------------
 // 4. PROCESSAMENTO DO ÚLTIMO RDO (Dinâmico 12h/24h)
@@ -75,11 +83,16 @@ $ultimo_rdo_indicadores = DashboardHelper::calcularUltimoRdoIndicadores(
     $per_min_cal
 );
 
-$ult_df_pct = $ultimo_rdo_indicadores['ult_df_pct'] ?? null;
-$ult_hm_pct = $ultimo_rdo_indicadores['ult_hm_pct'] ?? null;
-$ult_ut_pct = $ultimo_rdo_indicadores['ult_ut_pct'] ?? null;
-$ult_p1_pct = $ultimo_rdo_indicadores['ult_p1_pct'] ?? null;
-$ult_p2_pct = $ultimo_rdo_indicadores['ult_p2_pct'] ?? null;
+$ult_df_pct = $ultimo_rdo_indicadores['ult_df_pct'];
+$ult_hm_pct = $ultimo_rdo_indicadores['ult_hm_pct'];
+$ult_ut_pct = $ultimo_rdo_indicadores['ult_ut_pct'];
+$ult_p1_pct = $ultimo_rdo_indicadores['ult_p1_pct'];
+$ult_p2_pct = $ultimo_rdo_indicadores['ult_p2_pct'];
+$ult_id = $ultimo_rdo_indicadores['ult_id'];
+$ult_data = $ultimo_rdo_indicadores['ult_data'];
+$ult_min_cal = $ultimo_rdo_indicadores['ult_min_cal'];
+$ult_res = $ultimo_rdo_indicadores['ult_res'];
+$query_paradas = $ultimo_rdo_indicadores['query_paradas'];
 
 // -------------------------------------------------------------------------
 // 5. STATUS OPERACIONAL E CLIMA
@@ -92,6 +105,8 @@ $clima_desc = $clima['clima_desc'];
 $status_operacional = DashboardHelper::buscarStatusOperacionalAtual($conn);
 $tem_obstrucao = $status_operacional['tem_obstrucao'];
 $mapa_bicos = $status_operacional['mapa_bicos'];
+$mapa_configurado_bicos = $status_operacional['mapa_configurado'];
+$rdo_obstrucao_id = $status_operacional['rdo_id'];
 $data_ultima_rdo = $status_operacional['data_ultima_rdo'];
 
 // -------------------------------------------------------------------------

@@ -163,6 +163,28 @@ function obterUltimoMapaBicosPato(mysqli $conn): array
     return ['mapa' => [], 'origem_global_versao' => null];
 }
 
+function obterMapaBicosPatoRdo(mysqli $conn, int $rdoId): array
+{
+    $stmt = $conn->prepare(
+        "SELECT mapa_json FROM rdo_bicos_pato_historico
+         WHERE rdo_id = ?
+         ORDER BY versao DESC LIMIT 1"
+    );
+    $stmt->bind_param('i', $rdoId);
+    $stmt->execute();
+    $registro = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    if (!$registro) {
+        return [];
+    }
+
+    $mapa = json_decode((string)$registro['mapa_json'], true);
+    return is_array($mapa) && mapaBicosPatoFormatoAtual($mapa)
+        ? normalizarMapaBicosPato($mapa)
+        : [];
+}
+
 function obterContextoBicosPato(mysqli $conn, array $rdo): array
 {
     $rdoId = (int)$rdo['id'];

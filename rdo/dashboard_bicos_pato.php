@@ -8,6 +8,28 @@ function h($value): string
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
 
+function normalizarIdObstrucao(string $id): ?string
+{
+    if (preg_match('/^F(\d{2})([LR])-B(\d{2})$/', $id, $partes) === 1) {
+        $fileira = (int)$partes[1];
+        $bico = (int)$partes[3];
+        return $fileira >= 1 && $fileira <= 22 && $bico >= 1 && $bico <= 11
+            ? sprintf('F%02d%s-B%02d', $fileira, $partes[2], $bico)
+            : null;
+    }
+
+    if (preg_match('/^F(\d{2})C$/', $id, $partes) === 1) {
+        $fileira = (int)$partes[1];
+        return $fileira >= 1 && $fileira <= 22 ? sprintf('F%02dC', $fileira) : null;
+    }
+
+    if (preg_match('/^C([1-9]|1[01])([LR])-B([1-9]|1[01])$/', $id, $partes) === 1) {
+        return sprintf('F%02d%s-B%02d', (int)$partes[1], $partes[2], (int)$partes[3]);
+    }
+
+    return null;
+}
+
 $mensagens = [
     'success' => ['success', 'Mapa global salvo no histórico.'],
     'invalid' => ['error', 'Não foi possível salvar. Selecione um estado para todos os bicos e confira a observação.'],
@@ -15,13 +37,116 @@ $mensagens = [
 $flash = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $isResolveObstruction = ($_POST['action'] ?? '') === 'resolve_obstruction';
     if (
         !isset($_POST['csrf_token'])
         || !is_string($_POST['csrf_token'])
         || !validateCsrfToken($_POST['csrf_token'])
     ) {
         http_response_code(400);
+        if ($isResolveObstruction) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'message' => 'Token de segurança inválido.']);
+            exit;
+        }
         exit('Token CSRF inválido.');
+    }
+
+    if ($isResolveObstruction) {
+        header('Content-Type: application/json; charset=utf-8');
+        $rdoId = filter_var($_POST['rdo_id'] ?? null, FILTER_VALIDATE_INT);
+        $nozzleId = isset($_POST['bico_id']) && is_string($_POST['bico_id'])
+            ? normalizarIdObstrucao(trim($_POST['bico_id']))
+            : null;
+        $observacao = isset($_POST['observacao']) && is_string($_POST['observacao'])
+            ? trim($_POST['observacao'])
+            : '';
+
+        if (!$rdoId || !$nozzleId || mb_strlen($observacao, 'UTF-8') > 500) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'message' => 'Dados da ocorrência inválidos.']);
+            exit;
+        }
+
+        try {
+            $conn->begin_transaction();
+            $stmt = $conn->prepare(
+                "SELECT mapa_obstrucao, obstrucao_bicos
+                 FROM rdo_mineracao WHERE id = ? FOR UPDATE"
+            );
+            $stmt->bind_param('i', $rdoId);
+            $stmt->execute();
+            $rdoOcorrencia = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            if (!$rdoOcorrencia || (int)$rdoOcorrencia['obstrucao_bicos'] !== 1) {
+                throw new DomainException('A ocorrência de obstrução não foi encontrada.');
+            }
+
+            $bicosRegistrados = [];
+            foreach (explode('|', (string)$rdoOcorrencia['mapa_obstrucao']) as $idRegistrado) {
+                $idNormalizado = normalizarIdObstrucao(trim($idRegistrado));
+                if ($idNormalizado !== null) {
+                    $bicosRegistrados[] = $idNormalizado;
+                }
+            }
+            if (!in_array($nozzleId, $bicosRegistrados, true)) {
+                throw new DomainException('Este bico não consta na ocorrência selecionada.');
+            }
+
+            $stmt = $conn->prepare(
+                "SELECT id FROM rdo_bicos_pato_auditoria
+                 WHERE rdo_id = ? AND nozzle_id = ? AND acao = 'desobstruido'
+                 LIMIT 1"
+            );
+            $stmt->bind_param('is', $rdoId, $nozzleId);
+            $stmt->execute();
+            $jaResolvido = (bool)$stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            if ($jaResolvido) {
+                $conn->rollback();
+                http_response_code(409);
+                echo json_encode(['ok' => false, 'message' => 'Esta ocorrência já foi registrada como desobstruída.']);
+                exit;
+            }
+
+            $usuarioId = isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null;
+            $observacaoDb = $observacao !== '' ? $observacao : null;
+            $stmt = $conn->prepare(
+                "INSERT INTO rdo_bicos_pato_auditoria
+                    (rdo_id, nozzle_id, acao, estado_anterior, estado_novo, usuario_id, observacao)
+                 VALUES (?, ?, 'desobstruido', 'obstruido', 'desobstruido', ?, ?)"
+            );
+            $stmt->bind_param('isis', $rdoId, $nozzleId, $usuarioId, $observacaoDb);
+            $stmt->execute();
+            $stmt->close();
+            $conn->commit();
+
+            echo json_encode([
+                'ok' => true,
+                'message' => 'Desobstrução registrada no histórico de auditoria.',
+                'audit' => [
+                    'rdo_id' => (int)$rdoId,
+                    'nozzle_id' => $nozzleId,
+                    'usuario' => (string)($_SESSION['nome'] ?? ('Usuário #' . $usuarioId)),
+                    'criado_em' => date('d/m/Y H:i:s'),
+                    'observacao' => $observacaoDb,
+                ],
+            ]);
+            exit;
+        } catch (DomainException $e) {
+            $conn->rollback();
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'message' => $e->getMessage()]);
+            exit;
+        } catch (Throwable $e) {
+            $conn->rollback();
+            error_log('Falha ao registrar desobstrução de bico: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'message' => 'Não foi possível registrar a desobstrução.']);
+            exit;
+        }
     }
 
     $mapaEnviado = $_POST['mapa_bicos'] ?? null;
@@ -74,7 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $conn->begin_transaction();
             $stmt = $conn->prepare(
-                "SELECT versao FROM rdo_bicos_pato_global_historico
+                "SELECT versao, mapa_json FROM rdo_bicos_pato_global_historico
                  ORDER BY versao DESC LIMIT 1 FOR UPDATE"
             );
             $stmt->execute();
@@ -82,6 +207,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->close();
 
             $versao = $ultimaVersao ? (int)$ultimaVersao['versao'] + 1 : 1;
+            $mapaAnterior = $ultimaVersao ? json_decode((string)$ultimaVersao['mapa_json'], true) : [];
+            $mapaAnterior = is_array($mapaAnterior) ? $mapaAnterior : [];
             $mapaJson = json_encode($mapa, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
             $usuarioId = isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null;
             $observacaoDb = $observacao !== '' ? $observacao : null;
@@ -93,6 +220,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->bind_param('iiss', $versao, $usuarioId, $mapaJson, $observacaoDb);
             $stmt->execute();
             $stmt->close();
+
+            $rdoAuditId = null;
+            $acaoAuditoria = 'mapa_alterado';
+            $stmtAuditoria = $conn->prepare(
+                "INSERT INTO rdo_bicos_pato_auditoria
+                    (rdo_id, mapa_versao, nozzle_id, acao, estado_anterior, estado_novo, usuario_id, observacao)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            );
+            foreach ($mapa as $idBico => $novo) {
+                $anterior = $mapaAnterior[$idBico] ?? null;
+                if (is_array($anterior)) {
+                    $estadoAnterior = (string)($anterior['estado'] ?? '');
+                    $direcaoAnterior = $anterior['direcao'] ?? null;
+                } elseif (is_string($anterior) && strpos($anterior, ':') !== false) {
+                    [$estadoAnterior, $direcaoAnterior] = explode(':', $anterior, 2);
+                } else {
+                    $estadoAnterior = is_string($anterior) ? $anterior : '';
+                    $direcaoAnterior = null;
+                }
+                $estadoAnteriorLog = $estadoAnterior !== ''
+                    ? $estadoAnterior . ($estadoAnterior === 'aberto' && $direcaoAnterior ? ':' . $direcaoAnterior : '')
+                    : 'não registrado';
+                $estadoNovoLog = $novo['estado']
+                    . ($novo['estado'] === 'aberto' && $novo['direcao'] ? ':' . $novo['direcao'] : '');
+
+                if ($estadoAnteriorLog === $estadoNovoLog) {
+                    continue;
+                }
+
+                $stmtAuditoria->bind_param(
+                    'iissssis',
+                    $rdoAuditId,
+                    $versao,
+                    $idBico,
+                    $acaoAuditoria,
+                    $estadoAnteriorLog,
+                    $estadoNovoLog,
+                    $usuarioId,
+                    $observacaoDb
+                );
+                $stmtAuditoria->execute();
+            }
+            $stmtAuditoria->close();
             $conn->commit();
 
             header('Location: dashboard_bicos_pato.php?msg=success');
@@ -250,6 +420,70 @@ $stmt->execute();
 $historicoOperacoes = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
+$stmt = $conn->prepare(
+    "SELECT id, data_rdo, turno, lider_turno, mapa_obstrucao
+     FROM rdo_mineracao
+     WHERE obstrucao_bicos = 1
+       AND mapa_obstrucao IS NOT NULL
+       AND mapa_obstrucao <> ''
+     ORDER BY data_rdo DESC, id DESC"
+);
+$stmt->execute();
+$rdosObstruidos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$stmt->close();
+
+$stmt = $conn->prepare(
+    "SELECT rdo_id, nozzle_id
+     FROM rdo_bicos_pato_auditoria
+     WHERE acao = 'desobstruido'"
+);
+$stmt->execute();
+$resolucoesObstrucao = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$stmt->close();
+$obstrucoesResolvidas = [];
+foreach ($resolucoesObstrucao as $resolucao) {
+    $obstrucoesResolvidas[(int)$resolucao['rdo_id'] . '|' . $resolucao['nozzle_id']] = true;
+}
+
+$casosObstrucao = [];
+foreach ($rdosObstruidos as $rdoObstruido) {
+    foreach (array_filter(array_map('trim', explode('|', (string)$rdoObstruido['mapa_obstrucao']))) as $idObstruido) {
+        $idObstruido = normalizarIdObstrucao($idObstruido);
+        if ($idObstruido === null) {
+            continue;
+        }
+        if (isset($obstrucoesResolvidas[(int)$rdoObstruido['id'] . '|' . $idObstruido])) {
+            continue;
+        }
+        if (!isset($casosObstrucao[$idObstruido])) {
+            $casosObstrucao[$idObstruido] = [];
+        }
+        $casosObstrucao[$idObstruido][] = [
+            'rdo_id' => (int)$rdoObstruido['id'],
+            'data' => date('d/m/Y', strtotime($rdoObstruido['data_rdo'])),
+            'turno' => (string)$rdoObstruido['turno'],
+            'lider' => (string)$rdoObstruido['lider_turno'],
+        ];
+    }
+}
+$casosObstrucaoJson = json_encode(
+    $casosObstrucao,
+    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+);
+
+$stmt = $conn->prepare(
+    "SELECT a.id, a.rdo_id, a.mapa_versao, a.nozzle_id, a.acao,
+            a.estado_anterior, a.estado_novo, a.observacao, a.criado_em,
+            u.nome_completo, r.data_rdo, r.turno
+     FROM rdo_bicos_pato_auditoria a
+     LEFT JOIN usuarios u ON u.id = a.usuario_id
+     LEFT JOIN rdo_mineracao r ON r.id = a.rdo_id
+     ORDER BY a.criado_em DESC, a.id DESC"
+);
+$stmt->execute();
+$historicoAuditoria = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$stmt->close();
+
 $qualidadePorData = [];
 foreach ($historicoOperacoes as $registro) {
     $contexto = json_decode($registro['contexto_json'], true);
@@ -383,6 +617,8 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
         .vs-svg .cb.cb-no-nozzle { fill:#3b2a16; stroke:#e8a838; }
         .vs-svg .cb:hover { stroke:#fff; }
         .vs-svg .nz,.vs-svg .cb { cursor:pointer; }
+        .vs-svg .nz.has-obstruction .col,
+        .vs-svg .cb.has-obstruction { stroke:#ff6b6b; stroke-width:2.8; filter:drop-shadow(0 0 4px rgba(217,79,79,.9)); }
         .vs-svg[data-layer="direcao"] .nz-closed { opacity:.1; }
         .vs-svg[data-layer="direcao"] .nz-open.nodir { opacity:.35; }
         .vs-svg[data-layer="direcao"] .nz-open.in .col,
@@ -414,9 +650,9 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
         .map-edit-bar,.dialog-head { display:flex; justify-content:space-between; align-items:center; gap:.7rem; flex-wrap:wrap; }
         .map-edit-bar { margin-top:.8rem; padding-top:.7rem; border-top:1px solid var(--border); }
         .field { display:flex; flex-direction:column; gap:.35rem; margin:.6rem 0; color:var(--mist); font-size:.72rem; text-transform:uppercase; }
-        .field textarea,.map-dialog select { padding:.55rem; background:var(--steel); color:var(--white); border:1px solid var(--border); border-radius:5px; font:inherit; }
+        .field textarea,.map-dialog select,.map-dialog textarea { padding:.55rem; background:var(--steel); color:var(--white); border:1px solid var(--border); border-radius:5px; font:inherit; }
         .map-dialog { width:min(440px,calc(100% - 2rem)); max-width:none; padding:1.1rem; color:var(--cloud); background:var(--slate); border:1px solid var(--border); border-radius:10px; }
-        #edit-nozzle-dialog { position:fixed; inset:auto; margin:0; max-height:calc(100vh - 1.5rem); overflow:auto; }
+        #edit-nozzle-dialog,#obstruction-cases-dialog { position:fixed; inset:auto; margin:0; max-height:calc(100vh - 1.5rem); overflow:auto; }
         .map-dialog::backdrop { background:rgba(4,8,14,.78); }
         .map-dialog h2 { margin:0; color:var(--ore); }
         .map-dialog .actions { justify-content:flex-end; margin-top:.8rem; }
@@ -555,6 +791,9 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
             <p class="muted" id="edit-nozzle-location"></p>
             <label class="field" for="edit-nozzle-state">Estado</label>
             <select id="edit-nozzle-state"></select>
+            <button class="btn" type="button" id="show-obstruction-cases" style="display:none;">
+                <i class="bi bi-exclamation-octagon"></i> <span>Ver ocorrências</span>
+            </button>
             <div class="actions">
                 <button class="btn" value="cancel">Cancelar</button>
                 <button class="btn primary" id="apply-nozzle-state" value="apply">Aplicar</button>
@@ -583,6 +822,25 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
             <table class="history-map-details">
                 <thead><tr><th>Bloco</th><th>Fileiras</th><th>Altura</th><th>Abertos</th><th>Fechados</th><th>Sem bico</th><th>Centro · aberto/fechado/sem bico</th></tr></thead>
                 <tbody id="history-map-table"></tbody>
+            </table>
+        </div>
+    </dialog>
+
+    <dialog class="map-dialog" id="obstruction-cases-dialog" aria-labelledby="obstruction-cases-title">
+        <div class="dialog-head">
+            <div>
+                <h2 id="obstruction-cases-title">Casos de obstrução</h2>
+                <p class="muted" id="obstruction-cases-location"></p>
+            </div>
+            <button class="btn" type="button" data-close-dialog="obstruction-cases-dialog">Fechar</button>
+        </div>
+        <div class="table-wrap" style="margin-top:.8rem">
+            <label class="field" for="obstruction-resolution-note">Observação da desobstrução (opcional)</label>
+            <textarea id="obstruction-resolution-note" maxlength="500" placeholder="Detalhes úteis para auditoria"></textarea>
+            <p class="muted" id="obstruction-resolution-status" role="status" aria-live="polite"></p>
+            <table>
+                <thead><tr><th>RDO</th><th>Data</th><th>Turno</th><th>Líder</th><th>Ação</th><th></th></tr></thead>
+                <tbody id="obstruction-cases-table"></tbody>
             </table>
         </div>
     </dialog>
@@ -692,6 +950,41 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
                 </table>
             </div>
         </section>
+
+        <section class="panel" style="grid-column:1/-1;">
+            <h2>Auditoria de alterações e desobstruções</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Data e hora</th><th>Usuário</th><th>Ação</th><th>Bico</th><th>RDO / versão</th><th>Estado anterior</th><th>Estado novo</th><th>Observação</th></tr>
+                    </thead>
+                    <tbody id="audit-log-table">
+                    <?php if (!$historicoAuditoria): ?>
+                        <tr><td colspan="8" class="muted">Nenhum evento de auditoria registrado.</td></tr>
+                    <?php else: foreach ($historicoAuditoria as $evento): ?>
+                        <tr>
+                            <td><?= h(date('d/m/Y H:i:s', strtotime($evento['criado_em']))) ?></td>
+                            <td><?= h($evento['nome_completo'] ?? 'Usuário não identificado') ?></td>
+                            <td><?= $evento['acao'] === 'desobstruido' ? 'Desobstrução registrada' : 'Mapa global alterado' ?></td>
+                            <td><?= h($evento['nozzle_id']) ?></td>
+                            <td>
+                                <?php if ($evento['rdo_id'] !== null): ?>
+                                    <a href="ver_rdo.php?id=<?= (int)$evento['rdo_id'] ?>">RDO #<?= (int)$evento['rdo_id'] ?></a>
+                                <?php elseif ($evento['mapa_versao'] !== null): ?>
+                                    Mapa v<?= (int)$evento['mapa_versao'] ?>
+                                <?php else: ?>
+                                    —
+                                <?php endif; ?>
+                            </td>
+                            <td><?= h($evento['estado_anterior'] ?? '—') ?></td>
+                            <td><?= h($evento['estado_novo'] ?? '—') ?></td>
+                            <td><?= h($evento['observacao'] ?? '—') ?></td>
+                        </tr>
+                    <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </section>
     </div>
 </main>
 <script>
@@ -702,6 +995,7 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
     if (!root || !dataEl) { return; }
 
     var D = JSON.parse(dataEl.textContent);
+    var casosObstrucao = <?= $casosObstrucaoJson ?>;
     var NS = 'http://www.w3.org/2000/svg';
     var P = D.porLado, N = D.fileiras;
     var C = { cw: 36, rh: 24, gap: 14, side: 104, cen: 84, top: 64, bot: 66, r: 6 };
@@ -853,6 +1147,12 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
         var h = document.createElement('b');
         h.textContent = 'Fileira ' + f + ' · ' + b.nome + ' (' + b.altura + ' mm)';
         tip.appendChild(h);
+        var caseId = s === 'C'
+            ? 'F' + pad(f) + 'C'
+            : bicoId(f, s, +target.getAttribute('data-k'));
+        if (casosObstrucao[caseId] && casosObstrucao[caseId].length) {
+            line(tip, casosObstrucao[caseId].length + ' caso(s) de obstrução · clique para consultar', 'no');
+        }
         if (s === 'C') {
             var estadoCentral = info(f, 'C', 0).estado;
             line(tip, 'Bico central · F' + pad(f), null);
@@ -897,6 +1197,12 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
     var editDialog = document.getElementById('edit-nozzle-dialog');
     var editSelect = document.getElementById('edit-nozzle-state');
     var editLocation = document.getElementById('edit-nozzle-location');
+    var showCasesButton = document.getElementById('show-obstruction-cases');
+    var casesDialog = document.getElementById('obstruction-cases-dialog');
+    var casesTable = document.getElementById('obstruction-cases-table');
+    var casesStatus = document.getElementById('obstruction-resolution-status');
+    var casesNote = document.getElementById('obstruction-resolution-note');
+    var casesAnchor = null;
     var selectedNozzle = null;
     var editAnchor = null;
     var src = null;
@@ -951,6 +1257,72 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
             mk('circle', { r: 2, 'class': 'dot' }, target);
         }
     }
+    function updateObstructionMarker(nozzleId, enabled, targetSvg) {
+        var center = nozzleId.match(/^F(\d{2})C$/);
+        var marker = null;
+        if (center) {
+            marker = targetSvg.querySelector('.cb[data-f="' + Number(center[1]) + '"]');
+        } else {
+            var lateral = nozzleId.match(/^F(\d{2})([LR])-B(\d{2})$/);
+            if (lateral) {
+                marker = targetSvg.querySelector(
+                    '.nz[data-f="' + Number(lateral[1]) + '"][data-s="' + lateral[2] +
+                    '"][data-k="' + Number(lateral[3]) + '"]'
+                );
+            }
+        }
+        if (marker) { marker.classList.toggle('has-obstruction', enabled); }
+    }
+    function renderObstructionCases(nozzleId, anchor) {
+        var cases = casosObstrucao[nozzleId] || [];
+        document.getElementById('obstruction-cases-location').textContent =
+            nozzleId + ' · ' + cases.length + ' ocorrência(s) ativa(s)';
+        casesStatus.textContent = '';
+        casesNote.value = '';
+        casesTable.textContent = '';
+        cases.forEach(function (caso) {
+            var row = document.createElement('tr');
+            [caso.rdo_id ? 'RDO #' + caso.rdo_id : '—', caso.data, 'T' + caso.turno, caso.lider || '—']
+                .forEach(function (value) {
+                    var cell = document.createElement('td');
+                    cell.textContent = value;
+                    row.appendChild(cell);
+                });
+            var actionCell = document.createElement('td');
+            var resolveButton = document.createElement('button');
+            resolveButton.type = 'button';
+            resolveButton.className = 'btn primary resolve-obstruction';
+            resolveButton.dataset.rdoId = String(caso.rdo_id);
+            resolveButton.dataset.nozzleId = nozzleId;
+            resolveButton.textContent = 'Registrar desobstrução';
+            actionCell.appendChild(resolveButton);
+            row.appendChild(actionCell);
+
+            var linkCell = document.createElement('td');
+            var link = document.createElement('a');
+            link.className = 'btn';
+            link.href = 'ver_rdo.php?id=' + caso.rdo_id;
+            link.textContent = 'Abrir RDO';
+            linkCell.appendChild(link);
+            row.appendChild(linkCell);
+            casesTable.appendChild(row);
+        });
+        casesAnchor = anchor;
+        casesDialog.showModal();
+        positionDialogAt(casesDialog, casesAnchor);
+    }
+    function positionDialogAt(dialog, anchor) {
+        if (!anchor || !dialog.open) { return; }
+        var rect = dialog.getBoundingClientRect();
+        var margin = 12;
+        var gap = 14;
+        var left = anchor.x + gap;
+        var top = anchor.y + gap;
+        if (left + rect.width > window.innerWidth - margin) { left = anchor.x - rect.width - gap; }
+        if (top + rect.height > window.innerHeight - margin) { top = anchor.y - rect.height - gap; }
+        dialog.style.left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin)) + 'px';
+        dialog.style.top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin)) + 'px';
+    }
     function storeNozzle(f, side, k, value) {
         var central = side === 'C';
         var id = central ? 'F' + pad(f) + 'C' : bicoId(f, side, k);
@@ -965,18 +1337,7 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
         if (src) { src.textContent = sourceDescription + (mapDirty ? ' · Há alterações ainda não salvas.' : ''); }
     }
     function positionEditDialog() {
-        if (!editAnchor || !editDialog.open) { return; }
-        var rect = editDialog.getBoundingClientRect();
-        var margin = 12;
-        var gap = 14;
-        var left = editAnchor.x + gap;
-        var top = editAnchor.y + gap;
-        if (left + rect.width > window.innerWidth - margin) { left = editAnchor.x - rect.width - gap; }
-        if (top + rect.height > window.innerHeight - margin) { top = editAnchor.y - rect.height - gap; }
-        left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
-        top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
-        editDialog.style.left = left + 'px';
-        editDialog.style.top = top + 'px';
+        positionDialogAt(editDialog, editAnchor);
     }
     svg.addEventListener('click', function (e) {
         var target = hit(e);
@@ -985,6 +1346,10 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
         var f = +target.getAttribute('data-f');
         var side = target.getAttribute('data-s');
         var k = side === 'C' ? 0 : +target.getAttribute('data-k');
+        var nozzleId = side === 'C'
+            ? 'F' + pad(f) + 'C'
+            : bicoId(f, side, k);
+        var casos = casosObstrucao[nozzleId];
         editAnchor = { x: e.clientX, y: e.clientY };
         var currentCode = side === 'C'
             ? D.centrais['F' + pad(f) + 'C']
@@ -1018,10 +1383,108 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
             editSelect.appendChild(option);
         });
         editSelect.value = valueFromCode(currentCode, side === 'C');
+        showCasesButton.style.display = casos && casos.length ? 'inline-flex' : 'none';
+        showCasesButton.querySelector('span').textContent =
+            'Ver ocorrências de obstrução' + (casos && casos.length ? ' (' + casos.length + ')' : '');
         editDialog.showModal();
         positionEditDialog();
     });
     window.addEventListener('resize', positionEditDialog);
+    window.addEventListener('resize', function () { positionDialogAt(casesDialog, casesAnchor); });
+    showCasesButton.addEventListener('click', function () {
+        if (!selectedNozzle) { return; }
+        var id = selectedNozzle.side === 'C'
+            ? 'F' + pad(selectedNozzle.f) + 'C'
+            : bicoId(selectedNozzle.f, selectedNozzle.side, selectedNozzle.k);
+        renderObstructionCases(id, editAnchor);
+    });
+    casesTable.addEventListener('click', async function (event) {
+        var target = event.target;
+        var button = target && target.closest ? target.closest('.resolve-obstruction') : null;
+        if (!button) { return; }
+        button.disabled = true;
+        casesStatus.textContent = 'Registrando no histórico de auditoria...';
+        var payload = new URLSearchParams();
+        payload.set('action', 'resolve_obstruction');
+        payload.set('csrf_token', document.querySelector('#global-map-form [name="csrf_token"]').value);
+        payload.set('rdo_id', button.dataset.rdoId);
+        payload.set('bico_id', button.dataset.nozzleId);
+        payload.set('observacao', casesNote.value.trim());
+        try {
+            var response = await fetch('dashboard_bicos_pato.php', {
+                method:'POST',
+                headers:{ 'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8' },
+                body:payload.toString(),
+                credentials:'same-origin'
+            });
+            var result = await response.json();
+            if (!response.ok || !result.ok) {
+                throw new Error(result.message || 'Não foi possível registrar a desobstrução.');
+            }
+
+            var nozzleId = button.dataset.nozzleId;
+            var rdoId = Number(button.dataset.rdoId);
+            casosObstrucao[nozzleId] = (casosObstrucao[nozzleId] || []).filter(function (caso) {
+                return Number(caso.rdo_id) !== rdoId;
+            });
+            var row = button.closest('tr');
+            if (row) { row.remove(); }
+            if (!casosObstrucao[nozzleId].length) {
+                delete casosObstrucao[nozzleId];
+                updateObstructionMarker(nozzleId, false, svg);
+            }
+            document.getElementById('obstruction-cases-location').textContent =
+                nozzleId + ' · ' + (casosObstrucao[nozzleId] || []).length + ' ocorrência(s) ativa(s)';
+            var activeCases = casosObstrucao[nozzleId] || [];
+            showCasesButton.style.display = activeCases.length ? 'inline-flex' : 'none';
+            showCasesButton.querySelector('span').textContent =
+                'Ver ocorrências de obstrução' + (activeCases.length ? ' (' + activeCases.length + ')' : '');
+            casesStatus.textContent = result.message;
+            prependAuditEntry(result.audit);
+            if (!casesTable.querySelector('tr')) {
+                var emptyRow = document.createElement('tr');
+                var emptyCell = document.createElement('td');
+                emptyCell.colSpan = 6;
+                emptyCell.className = 'muted';
+                emptyCell.textContent = 'Todas as ocorrências deste bico foram registradas como desobstruídas.';
+                emptyRow.appendChild(emptyCell);
+                casesTable.appendChild(emptyRow);
+            }
+        } catch (error) {
+            button.disabled = false;
+            casesStatus.textContent = error.message || 'Falha ao registrar a desobstrução.';
+        }
+    });
+    function prependAuditEntry(entry) {
+        if (!entry) { return; }
+        var tbody = document.getElementById('audit-log-table');
+        if (!tbody) { return; }
+        var row = document.createElement('tr');
+        var values = [
+            entry.criado_em,
+            entry.usuario,
+            'Desobstrução registrada',
+            entry.nozzle_id,
+            'RDO #' + entry.rdo_id,
+            'obstruido',
+            'desobstruido',
+            entry.observacao || '—'
+        ];
+        values.forEach(function (value, index) {
+            var cell = document.createElement('td');
+            if (index === 4) {
+                var link = document.createElement('a');
+                link.href = 'ver_rdo.php?id=' + entry.rdo_id;
+                link.textContent = value;
+                cell.appendChild(link);
+            } else {
+                cell.textContent = value;
+            }
+            row.appendChild(cell);
+        });
+        if (tbody.firstElementChild && tbody.firstElementChild.querySelector('.muted')) { tbody.textContent = ''; }
+        tbody.insertBefore(row, tbody.firstChild);
+    }
     editDialog.querySelector('form').addEventListener('submit', function (e) {
         if (!selectedNozzle || e.submitter && e.submitter.value !== 'apply') { return; }
         e.preventDefault();
@@ -1112,6 +1575,11 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
         tf.appendChild(trf);
     }
     updateSummary();
+    for (var initialCaseId in casosObstrucao) {
+        if (Object.prototype.hasOwnProperty.call(casosObstrucao, initialCaseId)) {
+            updateObstructionMarker(initialCaseId, true, svg);
+        }
+    }
 
     /* ---------- Fonte ---------- */
     src = document.getElementById('vs-source');
@@ -1211,6 +1679,23 @@ $mediaFeHistorico = $quantidadeFeHistorico > 0
                 }
             });
             updateSvgNozzle(historySvg, f, 'C', 0, historical.centrais['F' + pad(f) + 'C']);
+        }
+        for (var caseId in casosObstrucao) {
+            if (!Object.prototype.hasOwnProperty.call(casosObstrucao, caseId)) { continue; }
+            var historyCenter = caseId.match(/^F(\d{2})C$/);
+            if (historyCenter) {
+                var historyCenterNode = historySvg.querySelector('.cb[data-f="' + Number(historyCenter[1]) + '"]');
+                if (historyCenterNode) { historyCenterNode.classList.add('has-obstruction'); }
+                continue;
+            }
+            var historyNozzle = caseId.match(/^F(\d{2})([LR])-B(\d{2})$/);
+            if (historyNozzle) {
+                var historyNode = historySvg.querySelector(
+                    '.nz[data-f="' + Number(historyNozzle[1]) + '"][data-s="' + historyNozzle[2] +
+                    '"][data-k="' + Number(historyNozzle[3]) + '"]'
+                );
+                if (historyNode) { historyNode.classList.add('has-obstruction'); }
+            }
         }
         var title = 'Mapa global · versão ' + button.getAttribute('data-map-version');
         document.getElementById('history-map-title').textContent = title;

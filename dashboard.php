@@ -340,6 +340,26 @@ while ($row = $result_alerta->fetch_assoc()) {
         }
         .msg-success { background: var(--success-bg); border: 1px solid rgba(76,175,80,0.25); color: #8FD493; }
         .msg-danger  { background: var(--danger-bg);  border: 1px solid rgba(217,79,79,0.25);  color: #F4A0A0; }
+
+        #container-espinha { overflow-x:auto; background:radial-gradient(ellipse at 50% 0%,#1d2a40 0%,#131b29 70%); border:1px solid rgba(200,169,110,.12); border-radius:9px; padding:.25rem; }
+        .rdo-bicos-svg { display:block; width:100%; min-width:820px; height:auto; }
+        .rdo-bicos-svg text { font-family:'Barlow',sans-serif; fill:#8899AA; }
+        .rdo-map-title { font:600 12px 'Barlow Condensed',sans-serif; letter-spacing:.14em; fill:#CDD5E0; }
+        .rdo-map-center-chip { font:700 11px 'Barlow Condensed',sans-serif; letter-spacing:.12em; fill:#0D1117; }
+        .rdo-map-num,.rdo-map-row { font:600 10px 'Barlow Condensed',sans-serif; fill:#CDD5E0; }
+        .rdo-map-block { font:700 11px 'Barlow Condensed',sans-serif; letter-spacing:.1em; fill:#C8A96E; }
+        .rdo-map-pipe { stroke:#8a7f4a; stroke-width:4; stroke-linecap:round; }
+        .rdo-map-flow { stroke:#6cb6ff; stroke-width:2; stroke-dasharray:10 8; }
+        .rdo-map-center-open { fill:#2fb8a6; stroke:#9ae8dc; }
+        .rdo-map-center-obstructed { fill:#d94f4f; stroke:#ff9a9a; stroke-width:2; }
+        .rdo-map-nozzle-circle { stroke-width:1.2; }
+        .rdo-map-open .rdo-map-nozzle-circle { fill:#3DAB6A; stroke:#a0e3bb; }
+        .rdo-map-closed .rdo-map-nozzle-circle { fill:#3a1c22; stroke:#c24747; }
+        .rdo-map-obstructed .rdo-map-nozzle-circle { fill:#d94f4f; stroke:#ff9a9a; }
+        .rdo-map-missing .rdo-map-nozzle-circle { fill:#3b2a16; stroke:#e8a838; }
+        .rdo-map-cap { stroke:#d94f4f; stroke-width:1.4; }
+        .rdo-map-missing-mark { stroke:#fde3a7; stroke-width:1.5; }
+        .rdo-map-beak { fill:#7fd9a0; stroke:#a0e3bb; stroke-width:.8; }
     </style>
 </head>
 <body>
@@ -411,7 +431,7 @@ while ($row = $result_alerta->fetch_assoc()) {
         <?php endif; ?>
 
         <?php if ($is_logistico || in_array($cargo_usuario, $acesso_logistico)): ?>
-        <a href="seguranca/visualizar_credencial.php?matricula=<?= $mat ?>" target="_blank" class="nav-item">
+        <a href="seguranca/visualizar_credencial.php?matricula=<?= rawurlencode($mat) ?>" target="_blank" class="nav-item">
             <i class="bi bi-person-badge"></i> Credencial Digital
             <span class="badge-nav">VIEW</span>
         </a>
@@ -765,7 +785,7 @@ while ($row = $result_alerta->fetch_assoc()) {
     <div class="card mb-3" style="animation-delay:0.1s;">
         <div class="card-header">
             <span class="card-title">Indicadores — Último RDO &nbsp;
-                <span style="color:var(--mist);font-weight:400;">#<?= $ult_id ?> · <?= date('d/m/Y', strtotime($ult_data)) ?></span>
+                <span style="color:var(--mist);font-weight:400;"><?php if ($ult_id !== null && $ult_data !== null): ?>#<?= (int)$ult_id ?> · <?= date('d/m/Y', strtotime($ult_data)) ?><?php else: ?>Sem RDO disponível<?php endif; ?></span>
             </span>
             <?php $ult_cor_meta = ($ult_ut_pct >= 80) ? 'success' : 'warning'; ?>
             <span class="badge <?= $ult_cor_meta ?>"><?= ($ult_ut_pct >= 80) ? 'Dentro da meta' : 'Abaixo da meta' ?></span>
@@ -787,7 +807,7 @@ while ($row = $result_alerta->fetch_assoc()) {
                 <div class="kpi-cell" style="border-radius:0 var(--radius) var(--radius) 0;">
                     <div class="kpi-label">Tempo Calendário</div>
                     <div class="kpi-value"><?= round($ult_min_cal / 60, 1) ?><small style="font-size:1rem;font-weight:400;color:var(--mist);">h</small></div>
-                    <div class="kpi-sub"><?= ($ult_data == date('Y-m-d')) ? 'Turno em andamento' : 'Turno encerrado' ?></div>
+                    <div class="kpi-sub"><?= $ult_data === null ? 'Sem dados do turno' : (($ult_data === date('Y-m-d')) ? 'Turno em andamento' : 'Turno encerrado') ?></div>
                 </div>
             </div>
 
@@ -1034,6 +1054,7 @@ while ($row = $result_alerta->fetch_assoc()) {
     </div>
 </main>
 
+<script src="js/mapa_bicos_pato.js"></script>
 <script>
 // ── RELÓGIO ──
 function atualizarRelogio() {
@@ -1073,39 +1094,13 @@ function closeEspinha() {
 }
 
 function gerarGradeVisualDashboard() {
-    const grid = document.getElementById('container-espinha');
-    if(!grid) return;
-    grid.innerHTML = '';
-
-    const mapaBruto = "<?= $rdo_status['mapa_obstrucao'] ?? '' ?>";
-    const bicosObstruidos = mapaBruto ? mapaBruto.split('|').map(s=>s.trim()) : [];
-
-    const criarColuna = (i, lado) => {
-        const wrapper = document.createElement('div');
-        const col = document.createElement('div');
-        col.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
-        for(let j=1;j<=11;j++){
-            const bico = document.createElement('div');
-            const id = `C${i}${lado}-B${j}`;
-            bico.className = bicosObstruidos.includes(id) ? 'bico-mapa obstruido' : 'bico-mapa';
-            bico.title = id;
-            col.appendChild(bico);
-        }
-        const lbl = document.createElement('div');
-        lbl.style.cssText = 'font-size:0.55rem;text-align:center;color:var(--mist);margin-top:4px;letter-spacing:0.05em;';
-        lbl.innerText = `C${String(i).padStart(2,'0')}${lado}`;
-        wrapper.appendChild(col);
-        wrapper.appendChild(lbl);
-        return wrapper;
-    };
-
-    for(let i=1;i<=11;i++) grid.appendChild(criarColuna(i,'L'));
-
-    const div = document.createElement('div');
-    div.style.cssText = 'width:4px;height:186px;background:var(--ore);margin:0 8px;border-radius:4px;';
-    grid.appendChild(div);
-
-    for(let i=11;i>=1;i--) grid.appendChild(criarColuna(i,'R'));
+    if(!window.RdoMapaBicos) return;
+    window.RdoMapaBicos.render({
+        containerId:'container-espinha',
+        map:<?= json_encode($mapa_configurado_bicos, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>,
+        obstructed:<?= json_encode(implode('|', $mapa_bicos), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>,
+        interactive:false
+    });
 }
 
 // ── CHARTS ──

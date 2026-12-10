@@ -159,7 +159,9 @@ class DashboardHelper {
     public static function getPendentesCount(mysqli $conn, int $usuario_id): int {
         $sql = "SELECT COUNT(m.id) AS pendentes
                 FROM almoxarifado_movimentacao m
-                INNER JOIN usuarios u ON u.matricula = m.usuario_matricula
+                INNER JOIN usuarios u
+                    ON u.matricula COLLATE utf8mb4_unicode_ci
+                     = m.usuario_matricula COLLATE utf8mb4_unicode_ci
                 WHERE u.id = ?
                   AND m.status_assinatura = 'pendente'";
 
@@ -293,11 +295,12 @@ class DashboardHelper {
 
         $indicadores = [
             'per_min_cal' => $per_min_cal,
-            'per_hm_pct' => null,
-            'per_df_pct' => null,
-            'per_p1_pct' => null,
-            'per_p2_pct' => null,
-            'per_ut_pct' => null,
+            'per_res' => $per_res,
+            'per_hm_pct' => 0,
+            'per_df_pct' => 0,
+            'per_p1_pct' => 0,
+            'per_p2_pct' => 0,
+            'per_ut_pct' => 0,
             'per_cor_meta' => 'danger',
         ];
 
@@ -321,9 +324,20 @@ class DashboardHelper {
     }
 
     public static function calcularUltimoRdoIndicadores(mysqli $conn, string $hoje, string $data_transicao_24h, int $per_min_cal): array {
+        $indicadores = [
+            'ult_id' => null,
+            'ult_data' => null,
+            'ult_min_cal' => 0,
+            'ult_res' => self::buildParadasPadrao(),
+            'ult_df_pct' => 0,
+            'ult_hm_pct' => 0,
+            'ult_ut_pct' => 0,
+            'ult_p1_pct' => 0,
+            'ult_p2_pct' => 0,
+            'query_paradas' => null,
+        ];
         $sql = "SELECT r.id, r.data_rdo
                 FROM rdo_mineracao r
-                INNER JOIN rdo_paradas p ON r.id = p.rdo_id
                 ORDER BY r.data_rdo DESC, r.id DESC
                 LIMIT 1";
 
@@ -331,10 +345,12 @@ class DashboardHelper {
         $ultimo = $res ? $res->fetch_assoc() : null;
 
         if (!$ultimo) {
-            return [];
+            return $indicadores;
         }
 
         $ult_data = $ultimo['data_rdo'];
+        $indicadores['ult_id'] = (int)$ultimo['id'];
+        $indicadores['ult_data'] = $ult_data;
         $base_ultimo_dia = ($ult_data >= $data_transicao_24h) ? 1440 : 720;
 
         if ($ult_data === $hoje) {
@@ -358,9 +374,15 @@ class DashboardHelper {
         $stmt->close();
 
         $ult_res = $res_paradas ? self::processarParadasUnificadas($res_paradas) : self::buildParadasPadrao();
+        if ($res_paradas) {
+            $res_paradas->data_seek(0);
+        }
+        $indicadores['ult_min_cal'] = $ult_min_cal;
+        $indicadores['ult_res'] = $ult_res;
+        $indicadores['query_paradas'] = $res_paradas;
 
         if ($ult_min_cal <= 0) {
-            return [];
+            return $indicadores;
         }
 
         $total_hm_minutos = $ult_res['mecanica'] + $ult_res['eletrica'] + $ult_res['processo'];
@@ -371,14 +393,14 @@ class DashboardHelper {
         $ult_p1_pct = ($ult_res['p1'] / $ult_min_cal) * 100;
         $ult_p2_pct = ($ult_res['p2'] / $ult_min_cal) * 100;
 
-        return [
+        return array_merge($indicadores, [
             'ult_min_cal' => $ult_min_cal,
             'ult_df_pct' => $ult_df_pct,
             'ult_hm_pct' => $ult_hm_pct,
             'ult_ut_pct' => $ult_ut_pct,
             'ult_p1_pct' => $ult_p1_pct,
             'ult_p2_pct' => $ult_p2_pct,
-        ];
+        ]);
     }
 
     public static function buscarClima(string $cidade): array {
@@ -401,7 +423,7 @@ class DashboardHelper {
     }
 
     public static function buscarStatusOperacionalAtual(mysqli $conn): array {
-        $sql = "SELECT obstrucao_bicos, mapa_obstrucao, data_rdo
+        $sql = "SELECT id, obstrucao_bicos, mapa_obstrucao, data_rdo
                 FROM rdo_mineracao
                 ORDER BY data_rdo DESC, id DESC
                 LIMIT 1";
@@ -410,15 +432,46 @@ class DashboardHelper {
         $registro = $res ? $res->fetch_assoc() : null;
 
         if (!$registro) {
-            return ['tem_obstrucao' => false, 'mapa_bicos' => [], 'data_ultima_rdo' => null];
+            return ['tem_obstrucao' => false, 'mapa_bicos' => [], 'mapa_configurado' => [], 'rdo_id' => null, 'data_ultima_rdo' => null];
         }
 
         $mapa_bruto = $registro['mapa_obstrucao'] ?? '';
         $mapa_bicos = array_filter(array_map('trim', explode(',', str_replace('|', ',', $mapa_bruto))));
 
+        $mapa_configurado = [];
+        $rdo_id = (int)$registro['id'];
+        $stmt = $conn->prepare(
+            "SELECT mapa_json FROM rdo_bicos_pato_historico
+             WHERE rdo_id = ?
+             ORDER BY versao DESC LIMIT 1"
+        );
+        $stmt->bind_param('i', $rdo_id);
+        $stmt->execute();
+        $historico = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$historico) {
+            $stmt = $conn->prepare(
+                "SELECT mapa_json FROM rdo_bicos_pato_global_historico
+                 ORDER BY versao DESC LIMIT 1"
+            );
+            $stmt->execute();
+            $historico = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+        }
+
+        if ($historico) {
+            $mapa_decodificado = json_decode((string)$historico['mapa_json'], true);
+            if (is_array($mapa_decodificado)) {
+                $mapa_configurado = $mapa_decodificado;
+            }
+        }
+
         return [
             'tem_obstrucao' => ((int)($registro['obstrucao_bicos'] ?? 0) === 1),
             'mapa_bicos' => $mapa_bicos,
+            'mapa_configurado' => $mapa_configurado,
+            'rdo_id' => $rdo_id,
             'data_ultima_rdo' => $registro['data_rdo'] ? date('d/m/Y', strtotime($registro['data_rdo'])) : null,
         ];
     }

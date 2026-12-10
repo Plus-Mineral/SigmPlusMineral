@@ -3,6 +3,7 @@ require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/../helpers/rdo_equipamento.php');
 require_once(__DIR__ . '/../helpers/bicos_pato.php');
+require_once(__DIR__ . '/../helpers/rdo_historico.php');
 
 // Validar token CSRF
 if (!isset($_POST['csrf_token']) || !validateCsrfToken($_POST['csrf_token'])) {
@@ -148,6 +149,13 @@ if (isset($_POST['dens_hora']) && is_array($_POST['dens_hora'])) {
         $rdo_id,
         'rdo',
         isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null
+    );
+    registrarVersaoRdo(
+        $conn,
+        $rdo_id,
+        'criacao',
+        isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null,
+        null
     );
 
     // Tudo certo! Grava permanentemente

@@ -1,12 +1,18 @@
 <?php
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
+require_once(__DIR__ . '/../helpers/bicos_pato.php');
 
 $id = $_GET['id'] ?? 0;
 $stmt = $conn->prepare("SELECT * FROM rdo_mineracao WHERE id = ?");
 $stmt->bind_param("i", $id); $stmt->execute();
 $rdo = $stmt->get_result()->fetch_assoc();
 if (!$rdo) die("RDO não encontrado.");
+
+$mapaBicosRdo = obterMapaBicosPatoRdo($conn, (int)$id);
+if (empty($mapaBicosRdo)) {
+    $mapaBicosRdo = obterUltimoMapaBicosPato($conn)['mapa'];
+}
 
 $stmt_e = $conn->prepare("SELECT p.status, u.nome_completo, u.funcao FROM rdo_presenca p JOIN usuarios u ON p.usuario_id = u.id WHERE p.rdo_id = ? ORDER BY u.nome_completo ASC");
 $stmt_e->bind_param("i", $id); $stmt_e->execute();
@@ -38,6 +44,16 @@ $paradas = $stmt_p->get_result();
 $stmt_m = $conn->prepare("SELECT * FROM rdo_fotos WHERE rdo_id = ?");
 $stmt_m->bind_param("i", $id); $stmt_m->execute();
 $midias = $stmt_m->get_result();
+
+$stmt_h = $conn->prepare(
+    "SELECT h.versao, h.acao, h.justificativa, h.snapshot_json, h.criado_em, u.nome_completo
+     FROM rdo_historico_edicoes h
+     LEFT JOIN usuarios u ON u.id = h.usuario_id
+     WHERE h.rdo_id = ?
+     ORDER BY h.versao DESC"
+);
+$stmt_h->bind_param("i", $id); $stmt_h->execute();
+$historico_rdo = $stmt_h->get_result();
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -171,7 +187,26 @@ $midias = $stmt_m->get_result();
     .chart-wrap { height: 220px; position: relative; }
 
     /* ESPINHA */
-    .espinha-view { display: flex; gap: 6px; justify-content: center; overflow-x: auto; padding: 1.25rem; background: var(--steel); border-radius: var(--radius); }
+    .espinha-view { display: flex; gap: 7px; justify-content: center; overflow-x: auto; padding: 1.25rem; background: var(--steel); border-radius: var(--radius); min-width: 1160px; }
+    .rdo-bicos-stage { overflow-x:auto; background:radial-gradient(ellipse at 50% 0%,#1d2a40 0%,#131b29 70%); border:1px solid rgba(200,169,110,.12); border-radius:9px; padding:.25rem; }
+    .rdo-bicos-svg { display:block; width:100%; min-width:820px; height:auto; }
+    .rdo-bicos-svg text { font-family:'Barlow',sans-serif; fill:#8899AA; }
+    .rdo-map-title { font:600 12px 'Barlow Condensed',sans-serif; letter-spacing:.14em; fill:#CDD5E0; }
+    .rdo-map-center-chip { font:700 11px 'Barlow Condensed',sans-serif; letter-spacing:.12em; fill:#0D1117; }
+    .rdo-map-num,.rdo-map-row { font:600 10px 'Barlow Condensed',sans-serif; fill:#CDD5E0; }
+    .rdo-map-block { font:700 11px 'Barlow Condensed',sans-serif; letter-spacing:.1em; fill:#C8A96E; }
+    .rdo-map-pipe { stroke:#8a7f4a; stroke-width:4; stroke-linecap:round; }
+    .rdo-map-flow { stroke:#6cb6ff; stroke-width:2; stroke-dasharray:10 8; }
+    .rdo-map-center-open { fill:#2fb8a6; stroke:#9ae8dc; }
+    .rdo-map-center-obstructed { fill:#d94f4f; stroke:#ff9a9a; stroke-width:2; }
+    .rdo-map-nozzle-circle { stroke-width:1.2; }
+    .rdo-map-open .rdo-map-nozzle-circle { fill:#3DAB6A; stroke:#a0e3bb; }
+    .rdo-map-closed .rdo-map-nozzle-circle { fill:#3a1c22; stroke:#c24747; }
+    .rdo-map-obstructed .rdo-map-nozzle-circle { fill:#d94f4f; stroke:#ff9a9a; }
+    .rdo-map-missing .rdo-map-nozzle-circle { fill:#3b2a16; stroke:#e8a838; }
+    .rdo-map-cap { stroke:#d94f4f; stroke-width:1.4; }
+    .rdo-map-missing-mark { stroke:#fde3a7; stroke-width:1.5; }
+    .rdo-map-beak { fill:#7fd9a0; stroke:#a0e3bb; }
     .espinha-centro-view { width: 3px; min-height: 150px; background: var(--ore); margin: 0 8px; border-radius: 4px; flex-shrink: 0; position: relative; }
     .espinha-centro-view::after { content: 'COLUNA CENTRAL'; position: absolute; top: 50%; left: 6px; writing-mode: vertical-rl; color: var(--ore); font-size: 8px; font-weight: 700; }
     .coluna-bicos { display: flex; flex-direction: column; gap: 3px; align-items: center; }
@@ -286,7 +321,7 @@ $midias = $stmt_m->get_result();
                     <span class="section-title" style="color:var(--danger);"><i class="bi bi-exclamation-octagon"></i> Mapa de Obstrução de Bicos</span>
                 </div>
                 <div class="card-body">
-                    <div class="espinha-view" id="mapaView"></div>
+                    <div class="rdo-bicos-stage"><div id="mapaView"></div></div>
                     <input type="hidden" id="dadosMapa" value="<?= htmlspecialchars($rdo['mapa_obstrucao']) ?>">
                     <div style="text-align:center;margin-top:10px;font-size:0.7rem;color:var(--mist);">
                         <span class="badge danger" style="margin-right:4px;">●</span> Bico obstruído
@@ -417,6 +452,35 @@ $midias = $stmt_m->get_result();
                 </div>
             </div>
 
+            <!-- HISTÓRICO -->
+            <div class="card">
+                <div class="card-header"><span class="section-title"><i class="bi bi-clock-history"></i> Histórico do RDO</span></div>
+                <div class="card-body">
+                    <?php if($historico_rdo && $historico_rdo->num_rows > 0): ?>
+                        <?php while($h = $historico_rdo->fetch_assoc()):
+                            $autor = $h['nome_completo'] ?: 'Sistema';
+                            $snapshot = json_decode((string)$h['snapshot_json'], true);
+                            $mapa = $snapshot['rdo']['mapa_obstrucao'] ?? '';
+                        ?>
+                        <div class="equipe-item" style="align-items:flex-start;">
+                            <div>
+                                <div class="equipe-nome">Versão <?= (int)$h['versao'] ?> · <?= $h['acao'] === 'edicao' ? 'Editado' : 'Criado' ?></div>
+                                <div class="equipe-cargo"><?= date('d/m/Y H:i', strtotime($h['criado_em'])) ?> · <?= htmlspecialchars($autor) ?></div>
+                                <?php if(!empty($h['justificativa'])): ?>
+                                    <div style="margin-top:6px;font-size:.75rem;color:var(--cloud);"><strong>Justificativa:</strong> <?= htmlspecialchars($h['justificativa']) ?></div>
+                                <?php endif; ?>
+                                <?php if($mapa !== ''): ?>
+                                    <div style="margin-top:4px;font-size:.65rem;color:var(--mist);">Mapa: <?= htmlspecialchars($mapa) ?></div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                        <?php endwhile; ?>
+                    <?php else: ?>
+                        <div style="text-align:center;color:var(--mist);font-size:.78rem;padding:1rem 0;">Nenhuma versão registrada.</div>
+                    <?php endif; ?>
+                </div>
+            </div>
+
             <!-- MÍDIAS -->
             <div class="card">
                 <div class="card-header"><span class="section-title"><i class="bi bi-camera"></i> Evidências Visuais</span></div>
@@ -455,37 +519,17 @@ $midias = $stmt_m->get_result();
     </div>
 </div>
 
+<script src="../js/mapa_bicos_pato.js"></script>
 <script>
 // MAPA
 function desenharMapaView() {
-    const container = document.getElementById('mapaView');
-    if(!container) return;
-    const valorMapa = document.getElementById('dadosMapa').value;
-    const bicosObstruidos = valorMapa ? valorMapa.split('|') : [];
-
-    const criarColunaView = (i, lado) => {
-        const col = document.createElement('div');
-        col.className = 'coluna-bicos';
-        for(let j=1;j<=11;j++){
-            const bico = document.createElement('div');
-            const idBico = `C${i}${lado}-B${j}`;
-            bico.className = 'bico-v' + (bicosObstruidos.includes(idBico) ? ' blocked' : '');
-            bico.title = idBico;
-            col.appendChild(bico);
-        }
-        const lbl = document.createElement('div');
-        lbl.className = 'label-c';
-        lbl.innerText = `C${String(i).padStart(2,'0')}`;
-        col.appendChild(lbl);
-        return col;
-    };
-
-    for(let i=1;i<=11;i++) container.appendChild(criarColunaView(i,'L'));
-    const eixo = document.createElement('div');
-    eixo.className = 'espinha-centro-view';
-    eixo.setAttribute('aria-label', 'Coluna Central');
-    container.appendChild(eixo);
-    for(let i=11;i>=1;i--) container.appendChild(criarColunaView(i,'R'));
+    if(!window.RdoMapaBicos) return;
+    window.RdoMapaBicos.render({
+        containerId:'mapaView',
+        map:<?= json_encode($mapaBicosRdo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>,
+        obstructed:document.getElementById('dadosMapa').value,
+        interactive:false
+    });
 }
 
 // CHART

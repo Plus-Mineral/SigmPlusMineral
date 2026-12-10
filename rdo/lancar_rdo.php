@@ -227,7 +227,7 @@ $mapaPadraoBicosPato = obterUltimoMapaBicosPato($conn);
 
     /* ── ESPINHA ── */
     .espinha-wrap { overflow-x: auto; }
-    .espinha-grid { display: flex; gap: 12px; justify-content: center; min-width: 860px; padding: 1.25rem; }
+    .espinha-grid { display: flex; gap: 7px; justify-content: center; min-width: 1160px; padding: 1.25rem; }
     .coluna-bicos { display: flex; flex-direction: column; gap: 5px; align-items: center; }
     .bico { width: 13px; height: 13px; background: rgba(200,169,110,0.08); border: 1px solid rgba(200,169,110,0.2); border-radius: 3px; cursor: pointer; transition: all 0.1s; }
     .bico:hover { border-color: var(--ore); background: var(--ore-lt); }
@@ -235,6 +235,27 @@ $mapaPadraoBicosPato = obterUltimoMapaBicosPato($conn);
     .col-lbl { font-size: 8px; color: var(--mist); margin-top: 4px; letter-spacing: 0.04em; }
     .espinha-eixo { width: 4px; min-height: 220px; background: var(--ore); border-radius: 4px; flex-shrink: 0; align-self: stretch; margin: 0 6px; position: relative; }
     .espinha-eixo::after { content: 'COLUNA CENTRAL'; position: absolute; top: 50%; left: 8px; writing-mode: vertical-rl; color: var(--ore); font-size: 8px; font-weight: 700; letter-spacing: .08em; }
+
+    .rdo-bicos-stage { overflow-x:auto; background:radial-gradient(ellipse at 50% 0%,#1d2a40 0%,#131b29 70%); border:1px solid rgba(200,169,110,.12); border-radius:9px; padding:.25rem; }
+    .rdo-bicos-svg { display:block; width:100%; min-width:820px; height:auto; }
+    .rdo-bicos-svg text { font-family:'Barlow',sans-serif; fill:#8899AA; }
+    .rdo-map-title { font:600 12px 'Barlow Condensed',sans-serif; letter-spacing:.14em; fill:#CDD5E0; }
+    .rdo-map-center-chip { font:700 11px 'Barlow Condensed',sans-serif; letter-spacing:.12em; fill:#0D1117; }
+    .rdo-map-num,.rdo-map-row { font:600 10px 'Barlow Condensed',sans-serif; fill:#CDD5E0; }
+    .rdo-map-block { font:700 11px 'Barlow Condensed',sans-serif; letter-spacing:.1em; fill:#C8A96E; }
+    .rdo-map-pipe { stroke:#8a7f4a; stroke-width:4; stroke-linecap:round; }
+    .rdo-map-flow { stroke:#6cb6ff; stroke-width:2; stroke-dasharray:10 8; }
+    .rdo-map-center-open { fill:#2fb8a6; stroke:#9ae8dc; cursor:pointer; }
+    .rdo-map-center-obstructed { fill:#d94f4f; stroke:#ff9a9a; stroke-width:2; cursor:pointer; }
+    .rdo-map-nozzle { cursor:pointer; }
+    .rdo-map-nozzle-circle { stroke-width:1.2; transition:fill .15s,stroke .15s; }
+    .rdo-map-open .rdo-map-nozzle-circle { fill:#3DAB6A; stroke:#a0e3bb; }
+    .rdo-map-closed .rdo-map-nozzle-circle { fill:#3a1c22; stroke:#c24747; }
+    .rdo-map-obstructed .rdo-map-nozzle-circle { fill:#d94f4f; stroke:#ff9a9a; }
+    .rdo-map-missing .rdo-map-nozzle-circle { fill:#3b2a16; stroke:#e8a838; }
+    .rdo-map-cap { stroke:#d94f4f; stroke-width:1.4; }
+    .rdo-map-missing-mark { stroke:#fde3a7; stroke-width:1.5; }
+    .rdo-map-beak { fill:#7fd9a0; stroke:#a0e3bb; stroke-width:.8; }
 
     /* ── UPLOAD AREA ── */
     .upload-area {
@@ -435,9 +456,7 @@ $mapaPadraoBicosPato = obterUltimoMapaBicosPato($conn);
                     <div style="font-size:0.62rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:var(--danger);margin-bottom:10px;">
                         <i class="bi bi-exclamation-octagon"></i> &nbsp;Mapa de Obstrução — clique nos bicos afetados
                     </div>
-                    <div class="espinha-wrap">
-                        <div class="espinha-grid" id="gridEspinha"></div>
-                    </div>
+                    <div class="rdo-bicos-stage"><div id="gridEspinha"></div></div>
                     <input type="hidden" name="mapa_obstrucao" id="mapa_obstrucao">
                 </div>
             </div>
@@ -536,6 +555,7 @@ $mapaPadraoBicosPato = obterUltimoMapaBicosPato($conn);
     </div>
 </div>
 
+<script src="../js/mapa_bicos_pato.js"></script>
 <script>
 // ── PRESENÇA (AJAX) ──
 function atualizarListaPresenca(turno) {
@@ -625,47 +645,20 @@ function calcularTempoReal(input) {
 }
 
 // ── ESPINHA ──
-function gerarGrade() {
-    const grid = document.getElementById('gridEspinha');
-    if(!grid) return;
-    grid.innerHTML = '';
-
-    const criarColuna = (i, lado) => {
-        const col = document.createElement('div');
-        col.className = 'coluna-bicos';
-        for(let j=1;j<=11;j++){
-            const b = document.createElement('div');
-            b.className = 'bico';
-            b.title = `C${i}${lado}-B${j}`;
-            b.onclick = function() { this.classList.toggle('selected'); atualizarMapa(); };
-            col.appendChild(b);
-        }
-        const lbl = document.createElement('div');
-        lbl.className = 'col-lbl';
-        lbl.innerText = `C${String(i).padStart(2,'0')}${lado}`;
-        col.appendChild(lbl);
-        return col;
-    };
-
-    for(let i=1;i<=11;i++) grid.appendChild(criarColuna(i,'L'));
-
-    const eixo = document.createElement('div');
-    eixo.className = 'espinha-eixo';
-    eixo.setAttribute('aria-label', 'Coluna Central');
-    grid.appendChild(eixo);
-
-    for(let i=11;i>=1;i--) grid.appendChild(criarColuna(i,'R'));
-}
-
 function toggleEspinha(show) {
     document.getElementById('container-espinha').style.display = show ? 'block' : 'none';
-    if(show) gerarGrade();
+    if(show) renderMapaObstrucao();
 }
 
-function atualizarMapa() {
-    const sels = [];
-    document.querySelectorAll('.bico.selected').forEach(b => sels.push(b.title));
-    document.getElementById('mapa_obstrucao').value = sels.join('|');
+function renderMapaObstrucao() {
+    if(!window.RdoMapaBicos) return;
+    window.RdoMapaBicos.render({
+        containerId:'gridEspinha',
+        hiddenInputId:'mapa_obstrucao',
+        map:<?= json_encode($mapaPadraoBicosPato['mapa'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>,
+        obstructed:'',
+        interactive:true
+    });
 }
 
 // ── INIT ──

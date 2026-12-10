@@ -2,6 +2,7 @@
 require_once('../auth.php');
 require_once(__DIR__ . '/../cfg/config.php');
 require_once(__DIR__ . '/../helpers/rdo_equipamento.php');
+require_once(__DIR__ . '/../helpers/rdo_historico.php');
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     // Validar token CSRF
@@ -10,11 +11,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     }
     
     $id = (int)$_POST['id'];
+    $justificativa = trim((string)($_POST['justificativa_edicao'] ?? ''));
+    if (mb_strlen($justificativa, 'UTF-8') < 10) {
+        die("Informe uma justificativa com pelo menos 10 caracteres.");
+    }
     
     // Iniciar transação para segurança dos dados
     $conn->begin_transaction();
 
     try {
+        garantirVersaoInicialRdo($conn, $id);
         // 1. DADOS MESTRES (RDO)
         $data_rdo       = $_POST['data_rdo'];
         $turno          = $_POST['turno'];
@@ -148,6 +154,13 @@ $valor_vazao_final = (float)$vazao_limpa;
             $id,
             'rdo',
             isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null
+        );
+        registrarVersaoRdo(
+            $conn,
+            $id,
+            'edicao',
+            isset($_SESSION['usuario_id']) ? (int)$_SESSION['usuario_id'] : null,
+            $justificativa
         );
 
         // Se chegou aqui, confirma todas as alterações
