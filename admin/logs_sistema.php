@@ -127,6 +127,34 @@ $filtro_data = sanitizeInput($_GET['data'] ?? '');
 $filtro_busca = sanitizeInput($_GET['busca'] ?? '');
 $abas = sanitizeInput($_GET['aba'] ?? 'auditoria'); // 'auditoria' ou 'erros'
 
+function formatarAcaoAuditoria(string $acao, string $detalhes = ''): string
+{
+    if (!preg_match('/^(GET|POST)\s+([A-Za-z0-9_.\/-]+)$/i', trim($acao), $match)) {
+        return $acao;
+    }
+
+    $metodo = strtoupper($match[1]);
+    $arquivo = basename($match[2]);
+
+    $acoes = [
+        'processar_rdo.php' => 'Processou um RDO',
+        'listar_rdos.php' => 'Consultou a lista de RDOs',
+        'dashboard_bicos_pato.php' => 'Consultou o mapa de bicos do Pato',
+        'lancar_rdo.php' => 'Abriu o formulário de lançamento de RDO',
+        'editar_rdo.php' => 'Abriu um RDO para edição',
+        'ver_rdo.php' => 'Consultou um RDO',
+        'checklist_veiculo.php' => 'Abriu o checklist de um veículo',
+        'salvar_checklist.php' => 'Registrou o checklist de um veículo',
+        'index.php' => str_contains(strtolower($detalhes), 'relatorio')
+            ? 'Consultou o Relatório Diário'
+            : 'Acessou uma página',
+    ];
+
+    return $acoes[$arquivo] ?? ($metodo === 'POST'
+        ? 'Realizou uma ação no sistema'
+        : 'Consultou uma página do sistema');
+}
+
 // Busca logs da auditoria (tabela logs_sistema)
 $sqlAuditoria = "SELECT l.*, COALESCE(l.nome_usuario, u.nome_completo) AS nome_completo,
         COALESCE(l.matricula, u.matricula) AS matricula, u.funcao
@@ -515,14 +543,15 @@ $countErros = count($errosArquivo);
                             <td>
                                 <?php 
                                 $acao = $l['acao'] ?? '';
-                                if (stripos($acao, 'excl') !== false): ?>
-                                    <span class="badge badge-error"><i class="bi bi-trash me-1"></i><?= htmlspecialchars($acao) ?></span>
-                                <?php elseif (stripos($acao, 'cria') !== false || stripos($acao, 'insert') !== false): ?>
-                                    <span class="badge badge-action"><i class="bi bi-plus-circle me-1"></i><?= htmlspecialchars($acao) ?></span>
-                                <?php elseif (stripos($acao, 'atualiz') !== false || stripos($acao, 'update') !== false): ?>
-                                    <span class="badge badge-info"><i class="bi bi-pencil me-1"></i><?= htmlspecialchars($acao) ?></span>
+                                $acaoExibida = formatarAcaoAuditoria((string)$acao, (string)($l['dados_extra'] ?? ''));
+                                if (stripos($acaoExibida, 'excl') !== false): ?>
+                                    <span class="badge badge-error"><i class="bi bi-trash me-1"></i><?= htmlspecialchars($acaoExibida) ?></span>
+                                <?php elseif (stripos($acaoExibida, 'cria') !== false || stripos($acaoExibida, 'lanç') !== false || stripos($acaoExibida, 'registr') !== false || stripos($acaoExibida, 'salv') !== false): ?>
+                                    <span class="badge badge-action"><i class="bi bi-plus-circle me-1"></i><?= htmlspecialchars($acaoExibida) ?></span>
+                                <?php elseif (stripos($acaoExibida, 'atualiz') !== false || stripos($acaoExibida, 'edit') !== false): ?>
+                                    <span class="badge badge-info"><i class="bi bi-pencil me-1"></i><?= htmlspecialchars($acaoExibida) ?></span>
                                 <?php else: ?>
-                                    <span class="badge badge-notice"><i class="bi bi-info-circle me-1"></i><?= htmlspecialchars($acao) ?></span>
+                                    <span class="badge badge-notice"><i class="bi bi-info-circle me-1"></i><?= htmlspecialchars($acaoExibida) ?></span>
                                 <?php endif; ?>
                             </td>
                             <td class="small text-secondary">

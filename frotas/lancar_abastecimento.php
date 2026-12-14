@@ -413,7 +413,7 @@ function formatarCnpjAbastecimento(string $valor): string
     <div class="page-header">
         <div>
             <h1 class="page-title mb-1"><i class="bi bi-fuel-pump" aria-hidden="true"></i> Lançar <span>abastecimento</span></h1>
-            <p class="page-sub mb-0">Envie uma foto da nota para leitura e revise os dados antes de salvar.</p>
+            <!-- <p class="page-sub mb-0">Envie uma foto da nota para leitura e revise os dados antes de salvar.</p> -->
         </div>
         <div class="d-flex flex-wrap gap-2">
             <a href="historico_abastecimentos.php" class="btn btn-ghost"><i class="bi bi-clock-history"></i> Histórico</a>
@@ -433,13 +433,13 @@ function formatarCnpjAbastecimento(string $valor): string
         <div class="alert alert-danger" role="alert"><?= htmlspecialchars($erro, ENT_QUOTES, 'UTF-8') ?></div>
     <?php endif; ?>
 
-    <div class="alert alert-info">
+    <!-- <div class="alert alert-info">
         Selecione ou fotografe a nota fiscal. A Groq sugere a chave de acesso, os CNPJs, o endereço do posto,
         o preço unitário e os dados do abastecimento; confira e corrija antes de registrar. A imagem é enviada à Groq para
         interpretação e, ao salvar, fica armazenada como comprovante privado no SIGM.
-    </div>
+    </div> -->
 
-    <section class="card shadow-sm step-card mb-3">
+    <!-- <section class="card shadow-sm step-card mb-3">
         <div class="card-body">
             <h2 class="step-title mb-3">1. Analisar imagem da nota</h2>
             <div class="d-flex flex-wrap gap-2 mb-3">
@@ -456,19 +456,19 @@ function formatarCnpjAbastecimento(string $valor): string
                 Use uma imagem JPG, PNG ou WEBP de até 6 MB. Revise os dados fiscais, o endereço do posto e os preços.
             </div>
         </div>
-    </section>
+    </section> -->
 
     <form method="POST" enctype="multipart/form-data" id="abastecimento-form" class="card shadow-sm step-card">
         <div class="card-body">
             <h2 class="step-title mb-3">2. Conferir os dados e registrar</h2>
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-            <div class="form-check mb-3">
+            <!-- <div class="form-check mb-3">
                 <input class="form-check-input" type="checkbox" name="confirmou_nota" id="confirmou_nota" value="1" required
                        <?= ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirmou_nota'] ?? '') === '1') ? 'checked' : '' ?>>
                 <label class="form-check-label" for="confirmou_nota">
                     Conferi na imagem a chave de acesso, os CNPJs, o posto, o preço unitário, a placa e os dados do abastecimento.
                 </label>
-            </div>
+            </div> -->
 
             <div class="row">
                 <div class="col-md-7 mb-3">

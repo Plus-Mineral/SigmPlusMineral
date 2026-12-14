@@ -41,6 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
+        registrarLog(
+            $conn,
+            'Cadastrou o item ' . $nome . ' no setor ' . $local_setor,
+            'almoxarifado_produtos',
+            'Produto #' . $produto_id . '; setor ' . $local_setor . '; estoque mínimo ' . $estoque_minimo
+        );
         header("Location: almoxarifado_dashboard.php?sucesso=1");
         exit;
     } else {

@@ -9,9 +9,7 @@ require_once(__DIR__ . '/../cfg/config.php');
 // Helper de segurança (mapeamentos e utilitários de EPI)
 require_once(__DIR__ . '/../cfg/seguranca_config.php');
 
-// --- Migração pendente: sql/migracao_oculos_amplavisao.sql
-//     Desvincula CA 35268 de "Óculos de Proteção" (id=25),
-//     cria "Óculos de ampla visão" e migra histórico
+
 
 function ensureColumnExists($conn, $table, $column, $definition) {
     $tableEsc = $conn->real_escape_string($table);
@@ -73,6 +71,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
     $data_final  = $data_manual . ' ' . date('H:i:s');
+    $descricao_log = '';
+    $dados_log = [];
     
     $conn->begin_transaction();
 
@@ -84,6 +84,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($modo_devolucao) {
             $id_origem = intval($_POST['id_origem'] ?? 0);
             $destino = sanitizeInput($_POST['destino'] ?? 'estoque');
+            $dados_destino = '';
+            $stmt_mov_origem = $conn->prepare("
+                SELECT m.quantidade, m.usuario_matricula, m.data_movimento,
+                       p.nome AS produto_nome, p.local_setor
+                FROM almoxarifado_movimentacao m
+                JOIN almoxarifado_produtos p ON p.id = m.produto_id
+                WHERE m.id = ?
+                LIMIT 1
+            ");
+            $stmt_mov_origem->bind_param('i', $id_origem);
+            $stmt_mov_origem->execute();
+            $mov_origem = $stmt_mov_origem->get_result()->fetch_assoc();
+            $stmt_mov_origem->close();
+
+            if ($mov_origem) {
+                $dados_destino = 'Produto: ' . $mov_origem['produto_nome']
+                    . '; quantidade: ' . (int)$mov_origem['quantidade']
+                    . '; setor: ' . ($mov_origem['local_setor'] ?: 'Almoxarifado')
+                    . '; matrícula: ' . $mov_origem['usuario_matricula']
+                    . '; data original: ' . date('d/m/Y', strtotime($mov_origem['data_movimento']))
+                    . '; devolução: ' . date('d/m/Y', strtotime($data_final));
+            }
+            $descricao_log = 'Registrou devolução' . ($dados_destino !== '' ? ' - ' . $dados_destino : '');
             $tamanho_formatado = trim($tamanho);
             $obs_final = 'Devolvido (' . ucfirst($destino) . ') | ' . $observacao;
 
@@ -150,6 +173,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt_prod->bind_param('i', $produto_id);
             $stmt_prod->execute();
             $prod_data = $stmt_prod->get_result()->fetch_assoc();
+            $produto_nome = trim((string)($prod_data['nome'] ?? 'Produto #' . $produto_id));
+            $setor_produto = trim((string)($prod_data['local_setor'] ?? 'Almoxarifado'));
+            $destinatario_nome = '';
+            $stmt_destinatario = $conn->prepare("SELECT nome_completo FROM usuarios WHERE matricula = ? LIMIT 1");
+            $stmt_destinatario->bind_param('s', $matricula);
+            $stmt_destinatario->execute();
+            $destinatario = $stmt_destinatario->get_result()->fetch_assoc();
+            $stmt_destinatario->close();
+            if ($destinatario) {
+                $destinatario_nome = trim((string)$destinatario['nome_completo']);
+            }
+            $destinatario_texto = $destinatario_nome !== ''
+                ? $destinatario_nome . ' (matrícula ' . $matricula . ')'
+                : 'matrícula ' . $matricula;
+            $descricao_log = 'Entregou ' . $produto_nome
+                . ' (quantidade ' . $qtd . ') para ' . $destinatario_texto
+                . ' | setor: ' . $setor_produto
+                . ' | data: ' . date('d/m/Y', strtotime($data_final));
 
             // Auto-devolução: pula produtos com "uniforme" no nome
             $eh_uniforme = $prod_data && stripos($prod_data['nome'] ?? '', 'uniforme') !== false;
@@ -180,6 +221,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         // 2. LÓGICA DE ENTRADA
         elseif ($tipo == 'Entrada') {
+            $stmt_produto = $conn->prepare("SELECT nome, local_setor FROM almoxarifado_produtos WHERE id = ? LIMIT 1");
+            $stmt_produto->bind_param('i', $produto_id);
+            $stmt_produto->execute();
+            $produto_entrada = $stmt_produto->get_result()->fetch_assoc();
+            $stmt_produto->close();
+            $produto_nome = trim((string)($produto_entrada['nome'] ?? 'Produto #' . $produto_id));
+            $setor_produto = trim((string)($produto_entrada['local_setor'] ?? 'Almoxarifado'));
+            $descricao_log = 'Registrou entrada de ' . $produto_nome
+                . ' (quantidade ' . $qtd . ')'
+                . ' | setor: ' . $setor_produto
+                . ' | data: ' . date('d/m/Y', strtotime($data_final));
+
             // Atualiza a variação de estoque exata quando o estoque_id estiver disponível
             if ($estoque_id > 0) {
                 $stmt_exists = $conn->prepare("SELECT id FROM almoxarifado_estoque WHERE id = ? LIMIT 1");
@@ -222,6 +275,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $conn->commit();
+        if ($descricao_log !== '') {
+            registrarLog(
+                $conn,
+                $descricao_log,
+                'almoxarifado_movimentacao',
+                'Produto/quantidade/setor registrados na movimentação'
+            );
+        }
         $url_retorno = $_POST['redirect_url'] ?? "almoxarifado_dashboard.php?sucesso=true";
         header("Location: " . $url_retorno);
         exit;

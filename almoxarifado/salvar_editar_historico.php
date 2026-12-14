@@ -45,6 +45,9 @@ if ($acao === 'editar') {
 
     $stmt = $conn->prepare("
         SELECT m.*,
+               p.nome AS produto_nome,
+               p.local_setor,
+               u.nome_completo AS destinatario_nome,
                (SELECT e.id
                 FROM almoxarifado_estoque e
                 WHERE e.produto_id = m.produto_id
@@ -52,6 +55,8 @@ if ($acao === 'editar') {
                   AND e.codigo_ca  = m.codigo_ca
                 LIMIT 1) AS estoque_id
         FROM almoxarifado_movimentacao m
+        LEFT JOIN almoxarifado_produtos p ON p.id = m.produto_id
+        LEFT JOIN usuarios u ON u.matricula COLLATE utf8mb4_unicode_ci = m.usuario_matricula COLLATE utf8mb4_unicode_ci
         WHERE m.id = ?
     ");
     $stmt->bind_param('i', $id_mov);
@@ -76,7 +81,13 @@ if ($acao === 'editar') {
         $stmt_up->bind_param('isi', $nova_qtd, $nova_obs, $id_mov);
     }
     $stmt_up->execute();
-    registrarLog($conn, 'EDITAR_MOVIMENTACAO', 'almoxarifado_movimentacao', "Movimentação #{$id_mov}: qtd {$qtd_antiga}→{$nova_qtd}");
+    $descricao_edicao = 'Editou movimentação #' . $id_mov
+        . ' de ' . ($dados['produto_nome'] ?? 'produto')
+        . ' | quantidade: ' . $qtd_antiga . ' para ' . $nova_qtd
+        . ' | setor: ' . ($dados['local_setor'] ?: 'Almoxarifado')
+        . ' | destinatário: ' . ($dados['destinatario_nome'] ?? $dados['usuario_matricula'] ?? 'não identificado')
+        . ' | data: ' . date('d/m/Y', strtotime($dados['data_movimento']));
+    registrarLog($conn, $descricao_edicao, 'almoxarifado_movimentacao', "Movimentação #{$id_mov}: quantidade alterada de {$qtd_antiga} para {$nova_qtd}");
 
     // Ajusta estoque apenas se houver diferença real
     if ($estoque_id > 0 && $diferenca !== 0) {
@@ -143,7 +154,30 @@ if ($acao === 'devolver') {
         }
     }
 
-    registrarLog($conn, 'DEVOLUCAO', 'almoxarifado_movimentacao', "Movimentação #{$id_origem} marcada como devolvida para produto #{$produto_id}, destino: {$destino}");
+    $stmt_info = $conn->prepare("
+        SELECT m.usuario_matricula, m.data_movimento, p.nome AS produto_nome, p.local_setor,
+               u.nome_completo AS destinatario_nome
+        FROM almoxarifado_movimentacao m
+        JOIN almoxarifado_produtos p ON p.id = m.produto_id
+        LEFT JOIN usuarios u ON u.matricula COLLATE utf8mb4_unicode_ci = m.usuario_matricula COLLATE utf8mb4_unicode_ci
+        WHERE m.id = ?
+        LIMIT 1
+    ");
+    $stmt_info->bind_param('i', $id_origem);
+    $stmt_info->execute();
+    $info_devolucao = $stmt_info->get_result()->fetch_assoc();
+    $stmt_info->close();
+
+    $produto_log = $info_devolucao['produto_nome'] ?? ('produto #' . $produto_id);
+    $setor_log = $info_devolucao['local_setor'] ?? 'Almoxarifado';
+    $destinatario_log = $info_devolucao['destinatario_nome'] ?? $matricula;
+    $descricao_devolucao = 'Registrou devolução de ' . $produto_log
+        . ' | quantidade: ' . $quantidade
+        . ' | setor: ' . $setor_log
+        . ' | destino da devolução: ' . ucfirst($destino)
+        . ' | pessoa: ' . $destinatario_log
+        . ' | data: ' . date('d/m/Y', strtotime($data_devolucao));
+    registrarLog($conn, $descricao_devolucao, 'almoxarifado_movimentacao', "Movimentação #{$id_origem}; destino {$destino}");
 
     header("Location: almoxarifado_historico.php?sucesso=devolvido" . $filtrosUrl);
     exit;

@@ -466,7 +466,7 @@ function registrarLog($conn, $acao, $tabela_afetada = '', $dados_extra = '') {
             }
         }
 
-        $ip_usuario = filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: null;
+        $ip_usuario = getUserIP();
         $acao = mb_substr(trim((string)$acao), 0, 2000, 'UTF-8');
         $tabela_afetada = mb_substr(trim((string)$tabela_afetada), 0, 100, 'UTF-8');
         $dados_extra = mb_substr(trim(strip_tags((string)$dados_extra)), 0, 2000, 'UTF-8');
@@ -514,12 +514,151 @@ function registrarAuditoriaRequisicao($conn): void {
     $metodo = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $status = http_response_code();
     $status = is_int($status) && $status >= 100 ? $status : 200;
+    $descricao = '';
+
+    $mapaArquivos = [
+        'lancar_rdo.php' => 'Abriu o formulário de lançamento de RDO',
+        'listar_rdos.php' => 'Consultou a lista de RDOs',
+        'dashboard_bicos_pato.php' => 'Consultou o mapa de bicos do equipamento',
+        'editar_rdo.php' => 'Abriu o formulário de edição de RDO',
+        'ver_rdo.php' => 'Consultou um RDO',
+        'configuracao_equipamento.php' => 'Consultou ou alterou os parâmetros de equipamento',
+        'processar_rdo.php' => 'Lançou um RDO',
+        'atualizar_rdo.php' => 'Atualizou um RDO',
+
+        'checklist_veiculo.php' => 'Abriu o formulário de checklist de um veículo',
+        'salvar_checklist.php' => 'Registrou um checklist de veículo',
+        'historico_vistorias.php' => 'Consultou o histórico de vistorias de veículos',
+        'frota.php' => 'Consultou o painel da frota',
+        'cadastrar_veiculo.php' => 'Cadastrou ou consultou veículos',
+        'liberar_veiculo.php' => 'Liberou um veículo',
+
+        'index.php' => $diretorio === 'RelatorioDiario'
+            ? 'Consultou o Relatório Diário'
+            : 'Acessou uma página do módulo',
+        'relatorio_performance.php' => 'Consultou o Relatório de Performance',
+        'relatorio_executivo.php' => 'Consultou o Relatório Executivo',
+        'relatorio_apresentacao.php' => 'Consultou a apresentação de relatórios',
+        'relatorio_ssma.php' => 'Consultou o relatório SSMA',
+        'relatorio_ssma_apresentacao.php' => 'Consultou a apresentação SSMA',
+
+        'solicitar_servico.php' => 'Solicitou ou consultou um serviço de manutenção',
+        'gerenciar_os.php' => 'Consultou a gestão de ordens de serviço',
+        'salvar_os.php' => 'Criou uma ordem de serviço',
+        'atualizar_os.php' => 'Atualizou uma ordem de serviço',
+        'atualizar_os_completa.php' => 'Editou uma ordem de serviço',
+        'atualizar_status_os.php' => 'Alterou o status de uma ordem de serviço',
+        'cancelar_ss.php' => 'Cancelou uma solicitação de serviço',
+        'passagem' => 'Registrou uma passagem de turno',
+
+        'almoxarifado_dashboard.php' => 'Consultou o painel do almoxarifado',
+        'almoxarifado_historico.php' => 'Consultou o histórico do almoxarifado',
+        'almoxarifado_movimentar.php' => 'Registrou uma movimentação no almoxarifado',
+        'almoxarifado_cadastrar.php' => 'Cadastrou ou consultou itens do almoxarifado',
+        'dar_baixa_ferramenta.php' => 'Deu baixa em ferramenta',
+        'excluir_historico.php' => 'Excluiu movimentação do histórico',
+        'salvar_editar_historico.php' => 'Editou ou devolveu uma movimentação',
+
+        'dashboard_qualidade.php' => 'Consultou o painel de qualidade',
+        'cadastrar_qualidade.php' => 'Cadastrou uma amostra de qualidade',
+        'editar_amostra.php' => 'Editou uma amostra de qualidade',
+        'excluir_amostra.php' => 'Excluiu uma amostra de qualidade',
+        'listar_amostras.php' => 'Consultou amostras de qualidade',
+
+        'producao.php' => $metodo === 'POST' ? 'Registrou dados de produção' : 'Consultou a produção',
+        'ponto.php' => 'Consultou o ponto',
+        'editar_ponto_individual.php' => 'Editou o ponto de um colaborador',
+        'escala.php' => 'Consultou a escala',
+        'ajax_salvar_escala.php' => 'Atualizou uma escala',
+        'gestao_dp.php' => 'Consultou a gestão de DP',
+        'processar_cargo.php' => 'Processou um cargo',
+        'rh_gestao_cargos.php' => 'Gerenciou cargos',
+
+        'perfil.php' => 'Consultou ou atualizou o perfil',
+        'processar_assinatura.php' => 'Registrou uma assinatura',
+        'assinatura_epi.php' => 'Consultou assinaturas de EPIs',
+
+        'seguranca_dashboard.php' => 'Consultou o painel de segurança',
+        'processar_epi_inspecao.php' => 'Processou inspeção de EPI',
+        'processar_epi_validade.php' => 'Atualizou validade de EPI',
+        'processar_treinamento.php' => 'Registrou um treinamento',
+        'cartao_bloqueio.php' => 'Consultou o cartão de bloqueio',
+        'importar_hht.php' => 'Importou dados de HHT',
+
+        'matriz.php' => 'Consultou a matriz de treinamentos',
+        'matriz_individual.php' => 'Consultou a matriz individual',
+        'cadastrar.php' => 'Cadastrou um treinamento',
+        'editar.php' => 'Editou um treinamento',
+        'excluir.php' => 'Excluiu um treinamento',
+        'exportar.php' => 'Exportou dados de treinamentos',
+    ];
+
+    $descricao = $mapaArquivos[$arquivo] ?? 'Acessou ' . $diretorio;
+
+    if (str_contains($arquivo, 'passagem') && str_contains($arquivo, 'turno')) {
+        $descricao = $metodo === 'POST'
+            ? 'Registrou uma passagem de turno'
+            : 'Consultou a passagem de turno';
+    }
+
+    if (isset($_GET['id']) && is_numeric($_GET['id'])) {
+        if (in_array($arquivo, ['editar_rdo.php', 'ver_rdo.php'], true)) {
+            $descricao .= ' #' . (int)$_GET['id'];
+        }
+    }
+
+    if ($arquivo === 'checklist_veiculo.php') {
+        $veiculoId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
+        $tipo = strtolower((string)($_GET['tipo'] ?? 'inspecao'));
+        if ($veiculoId) {
+            $stmtVeiculo = $conn->prepare("SELECT prefixo FROM frota_alugada WHERE id = ?");
+            if ($stmtVeiculo) {
+                $stmtVeiculo->bind_param('i', $veiculoId);
+                $stmtVeiculo->execute();
+                $veiculo = $stmtVeiculo->get_result()->fetch_assoc();
+                $stmtVeiculo->close();
+                if ($veiculo) {
+                    $rotuloTipo = match ($tipo) {
+                        'saida' => 'retirada',
+                        'baixa' => 'devolução',
+                        default => 'inspeção',
+                    };
+                    $descricao = "Abriu o checklist de {$rotuloTipo} do veículo {$veiculo['prefixo']}";
+                }
+            }
+        }
+    }
+
+    if ($diretorio === 'rdo' && $arquivo === 'processar_rdo.php' && $metodo === 'POST') {
+        $dataRdo = is_string($_POST['data_rdo'] ?? null) ? trim($_POST['data_rdo']) : '';
+        $turnoRdo = is_string($_POST['turno'] ?? null) ? trim($_POST['turno']) : '';
+        $detalhes = [];
+        if ($dataRdo !== '') $detalhes[] = "data {$dataRdo}";
+        if ($turnoRdo !== '') $detalhes[] = "turno {$turnoRdo}";
+        $descricao = 'Lançou um RDO';
+        if ($detalhes) $descricao .= ' (' . implode(', ', $detalhes) . ')';
+    }
+
+    if ($arquivo === 'atualizar_rdo.php' && $metodo === 'POST') {
+        $rdoId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+        $descricao = $rdoId ? 'Atualizou o RDO #' . (int)$rdoId : 'Atualizou um RDO';
+    }
+
+    if ($diretorio === 'RelatorioDiario' && $arquivo === 'index.php') {
+        $dataRelatorio = is_string($_POST['data'] ?? ($_GET['data'] ?? null))
+            ? trim((string)($_POST['data'] ?? ($_GET['data'] ?? '')))
+            : '';
+        $descricao = $metodo === 'POST'
+            ? 'Salvou o Relatório Diário'
+            : 'Consultou o Relatório Diário';
+        if ($dataRelatorio !== '') $descricao .= ' de ' . $dataRelatorio;
+    }
 
     registrarLog(
         $conn,
-        "{$metodo} {$arquivo}",
+        $descricao,
         $diretorio,
-        "Recurso: {$arquivo}; resposta HTTP {$status}"
+        "Recurso acessado: {$arquivo}; resposta HTTP {$status}"
     );
 }
 

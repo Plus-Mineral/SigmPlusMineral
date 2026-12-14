@@ -536,6 +536,17 @@ while ($row = $result_alerta->fetch_assoc()) {
     </div>
 
     <!-- ── ALERTS ── -->
+
+    <?php if ($exibir_alerta_senha_inicial): ?>
+    <div class="alert-box warning mb-2" role="alert">
+        <i class="bi bi-exclamation-triangle-fill alert-icon"></i>
+        <div>
+            <div class="alert-title">Alteração obrigatória da senha inicial</div>
+            <div class="alert-desc">Sua senha inicial ainda está ativa. Altere-a agora no perfil antes de continuar usando a senha padrão.</div>
+        </div>
+        <a href="perfil/perfil.php" class="btn-alert warning">Alterar senha</a>
+    </div>
+    <?php endif; ?>
     
     <?php if (($is_dp || $is_master) && $exibir_alerta_assinaturas_geral): ?>
     <section class="sig-alert">

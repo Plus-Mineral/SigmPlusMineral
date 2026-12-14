@@ -438,6 +438,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mensagemErro === '') {
             ];
 
             salvarRelatorioDiario($conn, $dataRelatorio, $dados, (int)$_SESSION['usuario_id']);
+            registrarLog(
+                $conn,
+                'Salvou o Relatório Diário de ' . $dataRelatorio,
+                'relatorio_diario',
+                'Data do relatório: ' . $dataRelatorio
+            );
             $url = 'index.php?data=' . rawurlencode($dataRelatorio) . '&salvo=1';
             if (isset($_POST['imprimir'])) {
                 $url .= '&imprimir=1';

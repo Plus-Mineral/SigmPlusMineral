@@ -268,6 +268,16 @@ try {
     }
     $transacaoAberta = false;
 
+    $rotuloTipo = $tipoOperacao === 'saida'
+        ? 'retirada'
+        : ($tipoOperacao === 'baixa' ? 'devolução' : 'inspeção');
+    registrarLog(
+        $conn,
+        'Registrou o checklist de ' . $rotuloTipo . ' do veículo ' . $veiculo['prefixo'],
+        'frota_alugada',
+        'Veículo #' . $veiculoId . ' (' . $veiculo['prefixo'] . ')'
+    );
+
     $mensagem = $tipoOperacao === 'saida'
         ? ($emUso
             ? 'A devolução automática foi registrada com o KM informado e a nova saída foi registrada em seu nome.'

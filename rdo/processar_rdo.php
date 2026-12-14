@@ -160,6 +160,12 @@ if (isset($_POST['dens_hora']) && is_array($_POST['dens_hora'])) {
 
     // Tudo certo! Grava permanentemente
     $conn->commit();
+    registrarLog(
+        $conn,
+        'Lançou o RDO #' . $rdo_id . ' do turno ' . $turno . ' em ' . $data_rdo,
+        'rdo_mineracao',
+        'RDO #' . $rdo_id . ', turno ' . $turno . ', data ' . $data_rdo
+    );
     header("Location: listar_rdos.php?status=sucesso");
     exit();
 

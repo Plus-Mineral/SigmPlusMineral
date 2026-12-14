@@ -99,6 +99,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && ($_POST['a
         }
 
         $conn->commit();
+        registrarLog(
+            $conn,
+            ($id > 0 ? 'Editou o item ' : 'Cadastrou o item ') . $nome . ' no setor ' . ($_POST['local_setor'] ?? 'Almoxarifado'),
+            'almoxarifado_produtos',
+            'Produto #' . $produto_id . '; setor ' . ($_POST['local_setor'] ?? 'Almoxarifado')
+        );
         $msg = ($id > 0) ? "edit" : "add";
         header("Location: almoxarifado_dashboard.php?sucesso=$msg");
 

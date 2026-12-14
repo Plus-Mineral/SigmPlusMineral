@@ -365,8 +365,8 @@ $veiculos = $conn->query($sql_veiculos);
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <a href="lancar_abastecimento.php" class="btn btn-info-o"><i class="bi bi-fuel-pump"></i> Abastecimento</a>
-            <a href="historico_abastecimentos.php" class="btn btn-info-o"><i class="bi bi-file-earmark-bar-graph"></i> Relatório de Abastecimentos</a>
             <?php if (in_array($cargo_user, $acesso_administrativo, true)): ?>
+                <a href="historico_abastecimentos.php" class="btn btn-info-o"><i class="bi bi-file-earmark-bar-graph"></i> Relatório de Abastecimentos</a>
                 <a href="alertas_abastecimento.php" class="btn btn-warning-o"><i class="bi bi-bell"></i> Alertas</a>
                 <a href="atualizar_precos_anp.php" class="btn btn-warning-o"><i class="bi bi-fuel-pump"></i> Preços ANP</a>
             <?php endif; ?>

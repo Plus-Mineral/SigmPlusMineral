@@ -15,13 +15,14 @@ $stmt = $conn->prepare($query);
 $stmt->bind_param("i", $id_usuario);
 $stmt->execute();
 $usuario = $stmt->get_result()->fetch_assoc();
+$senha_inicial = password_verify('123456', $usuario['senha']);
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
     $email             = $_POST['email'] ?? $usuario['email']; 
     $telefone          = $_POST['telefone'] ?? '';
     $pergunta_secreta  = $_POST['pergunta_secreta'] ?? $usuario['pergunta_secreta'];
-    $senha_atual       = $_POST['senha_atual'] ?? '';
-    $nova_senha        = $_POST['nova_senha'] ?? '';
+    $senha_atual       = is_string($_POST['senha_atual'] ?? null) ? $_POST['senha_atual'] : '';
+    $nova_senha        = is_string($_POST['nova_senha'] ?? null) ? $_POST['nova_senha'] : '';
     $pin_atual         = $_POST['pin_atual'] ?? '';
     $novo_pin          = $_POST['senha_assinatura'] ?? '';
     $assinatura_base64 = $_POST['assinatura_base64'] ?? '';
@@ -32,7 +33,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
     $params = [$email, $telefone, $pergunta_secreta];
     $types = "sss";
 
-    if (!empty($nova_senha)) {
+    if ($senha_inicial && (empty($senha_atual) || empty($nova_senha))) {
+        $msg = "<div class='alert alert-danger'>Altere a senha inicial antes de salvar as alterações do perfil.</div>";
+        $erro = true;
+    } elseif ($senha_inicial && strlen($nova_senha) < 8) {
+        $msg = "<div class='alert alert-danger'>A nova senha deve ter pelo menos 8 caracteres.</div>";
+        $erro = true;
+    } elseif ($senha_inicial && password_verify($nova_senha, $usuario['senha'])) {
+        $msg = "<div class='alert alert-danger'>A nova senha deve ser diferente da senha inicial.</div>";
+        $erro = true;
+    }
+
+    if (!$erro && !empty($nova_senha)) {
         if (password_verify($senha_atual, $usuario['senha'])) {
             $sql_parts[] = "senha = ?";
             $params[] = password_hash($nova_senha, PASSWORD_DEFAULT);
@@ -60,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
         }
     }
 
-    if (isset($_FILES['foto_3x4']) && $_FILES['foto_3x4']['error'] === 0) {
+    if (!$erro && isset($_FILES['foto_3x4']) && $_FILES['foto_3x4']['error'] === 0) {
         $ext = pathinfo($_FILES['foto_3x4']['name'], PATHINFO_EXTENSION);
         $nome_foto = "foto_" . $usuario['matricula'] . "_" . time() . "." . $ext;
         if (move_uploaded_file($_FILES['foto_3x4']['tmp_name'], "img/" . $nome_foto)) {
@@ -155,6 +167,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
             
             <div id="msg-container"><?= $msg ?></div>
 
+            <?php if ($senha_inicial): ?>
+            <div class="alert alert-warning">Sua senha inicial ainda está ativa. Altere-a antes de salvar qualquer outra alteração do perfil.</div>
+            <?php endif; ?>
+
             <?php if (!empty($_GET['atualizado']) && $_GET['atualizado'] == '1'): ?>
             <div class="alert alert-success animate__animated animate__fadeIn">Dados atualizados com sucesso!</div>
             <?php endif; ?>
@@ -198,12 +214,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['atualizar_perfil'])) {
                                 <h6 class="text-ore border-bottom border-secondary pb-2 mb-3 small fw-bold">ALTERAÇÃO DE SENHA</h6>
                                 <div class="row g-3">
                                     <div class="col-md-6">
-                                        <label class="form-label">Senha Atual</label>
-                                        <input type="password" name="senha_atual" class="form-control">
+                                        <label class="form-label">Senha Atual<?= $senha_inicial ? ' (obrigatória)' : '' ?></label>
+                                        <input type="password" name="senha_atual" class="form-control" <?= $senha_inicial ? 'required' : '' ?> autocomplete="current-password">
                                     </div>
                                     <div class="col-md-6">
-                                        <label class="form-label">Nova Senha</label>
-                                        <input type="password" name="nova_senha" class="form-control">
+                                        <label class="form-label">Nova Senha<?= $senha_inicial ? ' (obrigatória, mínimo 8 caracteres)' : '' ?></label>
+                                        <input type="password" name="nova_senha" class="form-control" <?= $senha_inicial ? 'required minlength="8"' : '' ?> autocomplete="new-password">
                                     </div>
                                 </div>
                             </div>
